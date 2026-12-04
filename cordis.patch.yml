@@ -1,0 +1,4 @@
+- insert:
+    - id: dsh-agent-foundry
+      name: '@local/dsh-agent-foundry'
+      config: {}

@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "智能体工坊",
+    "description": "预定义子智能体：把系统提示词、模型和工具白名单存成可复用的模板，主会话用 dispatch_preset_agent 一键派发。派发的子智能体走原生子智能体树，可用 send_message 沟通并接入 Agent Teams 协作。"
+  }
+}
