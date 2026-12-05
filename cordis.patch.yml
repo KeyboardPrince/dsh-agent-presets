@@ -1,4 +1,4 @@
 - insert:
     - id: dsh-agent-presets
-      name: '@local/dsh-agent-presets'
+      name: 'dsh-agent-presets'
       config: {}

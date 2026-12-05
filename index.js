@@ -12,7 +12,7 @@
  * - 发现 = systemPrompt.section：主会话提示词里只注入精简清单
  *   （id / name / description），绝不注入完整 systemPrompt。
  *
- * @module @local/dsh-agent-presets
+ * @module dsh-agent-presets
  */
 
 import { Config, KNOWN_TOOLS, validateConfig } from './src/config.js'

@@ -11,7 +11,7 @@
  */
 
 window.__ModuleLoader__.load({
-	id: '@local/dsh-agent-presets',
+	id: 'dsh-agent-presets',
 	factory(require) {
 		const React = require('react')
 		const h = React.createElement

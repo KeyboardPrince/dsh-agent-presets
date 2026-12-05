@@ -22,13 +22,15 @@ dsh plugin --profile <你的 profile 名> add github:KeyboardPrince/dsh-agent-pr
 
 想锁定版本就钉住 commit：`github:KeyboardPrince/dsh-agent-presets#<40 位 sha>`。
 
-### 方式二：npm 包名（发布之后）
+### 方式二：npm 包名（即将发布）
 
-这个插件还没发布到 npm。发布后包名就是 **Add plugin** 里要填的东西，CLI 形式：
+包名 `dsh-agent-presets`。发布后，在侧栏「插件」页 **Add plugin** 里填这个包名，或用 CLI：
 
 ```sh
-dsh plugin --profile <你的 profile 名> add <npm 包名>
+dsh plugin --profile <你的 profile 名> add dsh-agent-presets
 ```
+
+> 还没发布到 npm 之前请用方式一。
 
 ### 方式三：本地目录（开发改代码用）
 

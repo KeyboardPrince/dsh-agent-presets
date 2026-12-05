@@ -5,7 +5,7 @@
  * 所以用本地转换器：registry 消费的是转换后的 JSON-Schema 形态，
  * 这个最小实现产出的就是它接受的形状。
  *
- * @module @local/dsh-agent-presets/define-tool
+ * @module dsh-agent-presets/define-tool
  */
 
 const PARAMETER_TYPES = new Set(['string', 'number', 'integer', 'boolean', 'array', 'object'])

@@ -7,7 +7,7 @@
  * - connection 是可选服务：没有它的 profile 丢面板但保派发工具，
  *   插件本体照常激活。
  *
- * @module @local/dsh-agent-presets/panel
+ * @module dsh-agent-presets/panel
  */
 
 import { validateConfig, KNOWN_TOOLS } from './config.js'

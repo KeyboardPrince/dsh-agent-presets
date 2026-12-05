@@ -1,7 +1,6 @@
 {
-  "name": "@local/dsh-agent-presets",
+  "name": "dsh-agent-presets",
   "version": "0.1.0",
-  "private": true,
   "description": "Preset subagents for DeepSeek Harness: manage reusable child-agent templates (system prompt, model, tool allowlist) and dispatch them from the main session with one tool call.",
   "license": "MIT",
   "author": "KeyboardPrince",

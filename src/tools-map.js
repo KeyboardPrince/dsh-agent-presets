@@ -8,7 +8,7 @@
  * 注意：预设里挂的是"插件行"，不是工具本身。行挂上去之后，工具的
  * 注册、作用域、可见性全部走官方插件的正常流程。
  *
- * @module @local/dsh-agent-presets/tools-map
+ * @module dsh-agent-presets/tools-map
  */
 
 /**

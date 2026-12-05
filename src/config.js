@@ -4,7 +4,7 @@
  * 校验失败必须给出明确 issue，禁止静默忽略——配置文件里一个 typo
  * 应该大声失败，而不是装作没事。
  *
- * @module @local/dsh-agent-presets/config
+ * @module dsh-agent-presets/config
  */
 
 /** 预设 ID 的合法形态：小写字母开头，小写字母/数字/连字符。 */
