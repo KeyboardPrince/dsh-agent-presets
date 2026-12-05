@@ -1,0 +1,11 @@
+node_modules/
+
+# 锁文件是本机状态，不是仓库约定（link 依赖的解析结果因机器而异）
+package-lock.json
+pnpm-lock.yaml
+
+*.log
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

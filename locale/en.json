@@ -1,6 +1,6 @@
 {
   "meta": {
-    "title": "Agent Foundry",
+    "title": "Agent Presets",
     "description": "Preset subagents: manage reusable child-agent templates (system prompt, model, tool allowlist) and dispatch them from the main session with one dispatch_preset_agent call. Children run on the native subagent tree and work with send_message and Agent Teams."
   }
 }

@@ -1,5 +1,5 @@
 /** Host 端回归测试：不启动 DSH，用内存服务复现真实调用路径。 */
-import { apply, buildDispatchTool, buildSavePresetTool, listAvailableModels, presetListText } from '../index.js'
+import { apply, buildDeletePresetTool, buildDispatchTool, buildSavePresetTool, buildSavePresetsTool, listAvailableModels, presetListText, verifyLandedPresets } from '../index.js'
 import { defineTool } from '../src/define-tool.js'
 import { buildPresetPlugins } from '../src/tools-map.js'
 
@@ -59,7 +59,7 @@ function fakeAgent(id, origin) {
 	return { id, session: { header: origin ? { origin } : {} }, ctx, state }
 }
 
-function applyHarness({ presets = [], liveAgents = [], register, agentTeams, orchestration = false } = {}) {
+function applyHarness({ presets = [], liveAgents = [], register, agentTeams, orchestration = false, globalScope, configEditor, fiberEntry } = {}) {
 	const cleanups = []
 	const warnings = []
 	const sections = []
@@ -71,9 +71,11 @@ function applyHarness({ presets = [], liveAgents = [], register, agentTeams, orc
 		agents: { list: () => liveAgents },
 		logger: { warn: (message) => warnings.push(message) },
 		effect: (fn) => { const dispose = fn(); cleanups.push(dispose); return dispose },
-		inject: () => {},
+		// 只有带 tools 依赖的注入才接 globalScope；connection 那条注入照旧忽略。
+		inject: (deps, callback) => { if (globalScope && deps[0] === 'tools') callback(globalScope) },
 		on: (_event, listener) => { created = listener; return () => {} },
-		get: (name) => (name === 'agentTeams' ? agentTeams : undefined),
+		get: (name) => (name === 'agentTeams' ? agentTeams : name === 'configEditor' ? configEditor : undefined),
+		fiber: fiberEntry ? { entry: fiberEntry } : undefined,
 	}
 	apply(ctx, { presets, orchestration })
 	return { cleanups, warnings, sections, created: (agent) => created({ agent }) }
@@ -84,14 +86,14 @@ function applyHarness({ presets = [], liveAgents = [], register, agentTeams, orc
 	const root = fakeAgent('root')
 	const child = fakeAgent('child', 'subagent')
 	const harness = applyHarness({ liveAgents: [root, child] })
-	assert('apply 立即补挂现有根 Agent', root.state.count === 2)
+	assert('apply 立即补挂现有根 Agent', root.state.count === 4)
 	assert('现有子 Agent 不挂派发与创建工具', child.state.count === 0)
 	harness.created(root)
 	harness.created(child)
-	assert('重复 created 不重复注册', root.state.count === 2 && child.state.count === 0)
+	assert('重复 created 不重复注册', root.state.count === 4 && child.state.count === 0)
 	const newRoot = fakeAgent('new-root')
 	harness.created(newRoot)
-	assert('未来根 Agent 正常注册', newRoot.state.count === 2)
+	assert('未来根 Agent 正常注册', newRoot.state.count === 4)
 }
 
 // 模拟官方注册表：先占 ID，activation 完成后再给 disposer。
@@ -115,7 +117,7 @@ function applyHarness({ presets = [], liveAgents = [], register, agentTeams, orc
 	const current = applyHarness({ presets: [preset], register })
 	await flush()
 	assert('慢注册后同 ID 重载不 Duplicate', !current.warnings.some((line) => line.includes('Duplicate')))
-	assert('慢注册重载后预设仍存在', definitions.has('agent-foundry-p'))
+	assert('慢注册重载后预设仍存在', definitions.has('agent-presets-p'))
 }
 
 const orchestratedPrompt = presetListText([preset], true)
@@ -298,6 +300,174 @@ assert('无启用预设时仍提示可用 save_preset_agent 创建预设', empty
 		description: 'x',
 	})
 	assert('save_preset_agent 新建缺 system_prompt 被拒', missingPrompt.ok === false && store.length === 2)
+}
+
+// delete_preset_agent 删除存在的预设，找不到或 id 空白时拒绝且不动配置。
+{
+	let store = [
+		{ ...preset },
+		{ id: 'unit-tester', name: '单元测试员', description: 'x', systemPrompt: 'x', enabled: true, tools: ['read'] },
+	]
+	const deleteTool = defineTool(buildDeletePresetTool(async (update) => {
+		store = update(store)
+	}))
+	const removed = await deleteTool.execute({ id: 'unit-tester' })
+	assert('delete_preset_agent 删除存在的预设且保留其余',
+		removed.ok === true &&
+		removed.action === 'deleted' &&
+		removed.name === '单元测试员' &&
+		store.length === 1 &&
+		store[0].id === preset.id)
+
+	const missing = await deleteTool.execute({ id: 'nope' })
+	assert('delete_preset_agent 找不到预设时拒绝且不改配置', missing.ok === false && store.length === 1)
+
+	const blank = await deleteTool.execute({ id: '   ' })
+	assert('delete_preset_agent 拒绝空白 id 且不改配置',
+		blank.ok === false && blank.code === 'invalid_id' && store.length === 1)
+}
+
+
+// save_preset_agents 一次写多份：整批校验、整批失败，同 ID 默认不覆盖。
+{
+	let store = [{ ...preset }]
+	const batchTool = defineTool(buildSavePresetsTool(async (update) => {
+		store = update(store)
+	}))
+	const saved = await batchTool.execute({
+		presets: [
+			{ id: 'a', name: '甲', description: 'x', systemPrompt: '你是甲。', tools: ['read'] },
+			{ id: 'b', name: '乙', description: 'y', systemPrompt: '你是乙。' },
+		],
+	})
+	assert('save_preset_agents 一次写入两份',
+		saved.ok === true &&
+		store.length === 3 &&
+		store[1].id === 'a' &&
+		store[1].tools[0] === 'read' &&
+		store[2].id === 'b' &&
+		Object.values(store[1]).every((v) => v !== undefined))
+
+	const clash = await batchTool.execute({
+		presets: [{ id: 'a', name: '覆盖甲', description: 'x', systemPrompt: 'x' }],
+	})
+	assert('save_preset_agents 默认不覆盖已有 ID', clash.ok === false && store[1].name === '甲' && store.length === 3)
+
+	const bad = await batchTool.execute({
+		presets: [
+			{ id: 'c', name: '丙', description: 'z', systemPrompt: '你是丙。' },
+			{ id: 'd', name: '丁', description: 'w', systemPrompt: 'x', tools: ['rm_rf'] },
+		],
+	})
+	assert('save_preset_agents 任一份不合法则整批不写入', bad.ok === false && store.length === 3)
+
+	const dup = await batchTool.execute({
+		presets: [
+			{ id: 'e', name: '戊', description: 'x', systemPrompt: 'x' },
+			{ id: 'e', name: '戊二', description: 'x', systemPrompt: 'x' },
+		],
+	})
+	assert('save_preset_agents 拒绝批内重复 ID', dup.ok === false && store.length === 3)
+
+	const overwrite = await batchTool.execute({
+		presets: [{ id: 'a', name: '甲二', description: 'x', systemPrompt: '你是甲二。', overwrite: true }],
+	})
+	assert('save_preset_agents 显式 overwrite 原地替换且不残留旧字段',
+		overwrite.ok === true &&
+		store.length === 3 &&
+		store[1].name === '甲二' &&
+		!Object.keys(store[1]).includes('tools'))
+}
+
+// 注册撞名等失败不能冒泡：一旦冒泡插件整体 FAILED，连派发工具都一起没了。
+{
+	const root = fakeAgent('root')
+	const warnings = []
+	const throwingAgent = fakeAgent('boom')
+	throwingAgent.ctx.tools.register = () => { throw new Error('tool "x" is already registered in this scope') }
+	const agentHarness = applyHarness({ liveAgents: [root, throwingAgent] })
+	assert('单个 Agent 注册失败不影响其它 Agent', root.state.count === 4 && throwingAgent.state.count === 0)
+
+	let registered = 0
+	let undone = 0
+	const globalHarness = applyHarness({
+		globalScope: {
+			effect: (fn) => fn(),
+			tools: {
+				register: () => {
+					if (++registered > 2) throw new Error('Duplicate tool')
+					return () => { undone++ }
+				},
+			},
+		},
+	})
+	assert('全局注册中途失败被兜住、已注册的已收回、插件未崩',
+		globalHarness.warnings.length === 1 &&
+		globalHarness.warnings[0].includes('全局注册工具失败') &&
+		registered === 3 &&
+		undone === 2 &&
+		globalHarness.sections.length === 1)
+
+	// 半截注册必须自己收干净：否则同名残留会让下次重载再撞一次。
+	const partial = fakeAgent('partial')
+	let calls = 0
+	partial.ctx.tools.register = () => {
+		if (++calls > 2) throw new Error('Duplicate')
+		partial.state.count++
+		return () => { partial.state.count-- }
+	}
+	applyHarness({ liveAgents: [partial] })
+	assert('Agent 半截注册失败后不残留注册', partial.state.count === 0)
+}
+
+
+// 写后对账：工具返回成功但磁盘没变，必须报错，不能静默成功。
+// 必须走 apply() 里真实的 writePresets（对账就在那里面），所以从全局注册里抓工具。
+{
+	const make = ({ loseWrite = false, unreadable = false } = {}) => {
+		let disk = [{ ...preset }]
+		const captured = []
+		const configEditor = {
+			edit: async (_entry, change) => {
+				const next = change({ presets: disk })
+				// loseWrite：模拟写丢失——回调算出了新值，但磁盘没跟着变。
+				if (!loseWrite) disk = next.presets
+			},
+			configuration: () => {
+				if (unreadable) throw new Error('读不到')
+				return [{ entry: { options: { id: 'dsh-agent-presets' } }, override: { presets: disk } }]
+			},
+		}
+		applyHarness({
+			presets: [],
+			configEditor,
+			fiberEntry: { options: { id: 'dsh-agent-presets' } },
+			globalScope: {
+				effect: (fn) => fn(),
+				tools: { register: (tool) => { captured.push(tool); return () => {} } },
+			},
+		})
+		return { saveTool: captured.find((tool) => tool.name === 'save_preset_agent'), disk: () => disk }
+	}
+	const args = { id: 'q', name: '新来的', description: 'x', system_prompt: 'x' }
+
+	const okCase = make()
+	const okResult = await okCase.saveTool.execute(args)
+	assert('写后对账通过时工具正常返回', okResult.ok === true && okCase.disk().length === 2)
+
+	const lostCase = make({ loseWrite: true })
+	const lost = await lostCase.saveTool.execute(args)
+	assert('写后对账失败时工具返回失败而不是静默成功',
+		lost.ok === false && lost.code === 'save_failed' && lost.message.includes('对账失败'))
+
+	const unknownCase = make({ unreadable: true })
+	const unknown = await unknownCase.saveTool.execute(args)
+	assert('读不到落地值时跳过对账不误报', unknown.ok === true)
+
+	assert('对账忽略键顺序差异',
+		verifyLandedPresets([{ id: 'a', name: '甲' }], [{ name: '甲', id: 'a' }]) === null)
+	assert('对账能识别真实差异',
+		typeof verifyLandedPresets([{ id: 'a', name: '甲' }], [{ id: 'b', name: '乙' }]) === 'string')
 }
 
 console.log('done')

@@ -1,5 +1,5 @@
 /**
- * Agent Foundry —— 预定义子智能体。
+ * Agent Presets —— 预定义子智能体。
  *
  * 核心思路：把"子智能体的静态设定"（系统提示词 / 模型 / 工具白名单）
  * 做成可配置的预设，主会话派发时只传 preset_id + 本次任务范围。
@@ -12,7 +12,7 @@
  * - 发现 = systemPrompt.section：主会话提示词里只注入精简清单
  *   （id / name / description），绝不注入完整 systemPrompt。
  *
- * @module @local/dsh-agent-foundry
+ * @module @local/dsh-agent-presets
  */
 
 import { Config, KNOWN_TOOLS, validateConfig } from './src/config.js'
@@ -50,7 +50,7 @@ export function apply(ctx, config) {
 						plugins: buildPresetPlugins(preset),
 					})
 				} catch (error) {
-					ctx.logger?.warn?.(`agent-foundry: 预设 ${preset.id} 注册失败：${String(error?.message ?? error)}`)
+					ctx.logger?.warn?.(`agent-presets: 预设 ${preset.id} 注册失败：${String(error?.message ?? error)}`)
 					return undefined
 				}
 			})()
@@ -59,10 +59,10 @@ export function apply(ctx, config) {
 					const dispose = await pending
 					await dispose?.()
 				} catch (error) {
-					ctx.logger?.warn?.(`agent-foundry: 预设 ${preset.id} 注销失败：${String(error?.message ?? error)}`)
+					ctx.logger?.warn?.(`agent-presets: 预设 ${preset.id} 注销失败：${String(error?.message ?? error)}`)
 				}
 			}
-		}, `agent-foundry: preset ${preset.id}`)
+		}, `agent-presets: preset ${preset.id}`)
 	}
 
 	// ── 2. 主会话发现：提示词里注入精简清单（不含完整 systemPrompt）────
@@ -70,7 +70,7 @@ export function apply(ctx, config) {
 	// mid-session 漂移；即使当前没有启用预设，也保留创建引导。
 	ctx.effect(
 		() => ctx.systemPrompt.section({
-			name: 'agent-foundry:presets',
+			name: 'agent-presets:presets',
 			order: 850,
 			interpolate: false,
 			text: (params) => {
@@ -80,7 +80,7 @@ export function apply(ctx, config) {
 				})
 			},
 		}),
-		'agent-foundry: preset list section',
+		'agent-presets: preset list section',
 	)
 
 	// ── 3. 派发与创建工具：仅给主会话（根 Agent），子 Agent 不挂 ─────────
@@ -89,15 +89,25 @@ export function apply(ctx, config) {
 	// 全局那份给 standalone/programmatic 调用，agent 那份给模型。
 	const dispatchTool = defineTool(buildDispatchTool(ctx, presets))
 	const savePresetTool = defineTool(buildSavePresetTool(writePresets))
+	const deletePresetTool = defineTool(buildDeletePresetTool(writePresets))
+	const batchPresetTool = defineTool(buildSavePresetsTool(writePresets))
 	ctx.inject(['tools'], (scope) => {
 		scope.effect(() => {
-			const offDispatch = scope.tools.register(dispatchTool)
-			const offSave = scope.tools.register(savePresetTool)
-			return () => {
-				offSave()
-				offDispatch()
+			const offs = []
+			try {
+				for (const tool of [dispatchTool, savePresetTool, deletePresetTool, batchPresetTool]) {
+					offs.push(scope.tools.register(tool))
+				}
+			} catch (error) {
+				// 注册撞名等失败绝不能冒泡：apply 抛错会让整个插件 FAILED，连派发工具都一起没了。
+				for (const off of offs) off()
+				ctx.logger?.warn?.(`agent-presets: 全局注册工具失败：${String(error?.message ?? error)}`)
+				return () => {}
 			}
-		}, 'agent-foundry: tools (global)')
+			return () => {
+				for (const off of offs.reverse()) off()
+			}
+		}, 'agent-presets: tools (global)')
 	})
 	ctx.effect(() => {
 		// agent 销毁时 effect 自动注销并从 Map 移除；插件卸载时遍历 Map
@@ -109,16 +119,28 @@ export function apply(ctx, config) {
 			if (!agent || agent.session?.header?.origin === 'subagent' || agentDisposers.has(agent.id)) return
 			const agentCtx = agent.ctx
 			if (!agentCtx || typeof agentCtx.tools?.register !== 'function') return
-			const dispose = agentCtx.effect(() => {
-				const offDispatch = agentCtx.tools.register(dispatchTool)
-				const offSave = agentCtx.tools.register(savePresetTool)
-				return () => {
-					agentDisposers.delete(agent.id)
-					offSave()
-					offDispatch()
-				}
-			}, 'agent-foundry: tools (agent)')
-			agentDisposers.set(agent.id, dispose)
+			// 同样不能冒泡，理由同全局注册：插件整体 FAILED 比少一个工具严重得多。
+			try {
+				const dispose = agentCtx.effect(() => {
+					const offs = []
+					try {
+						for (const tool of [dispatchTool, savePresetTool, deletePresetTool, batchPresetTool]) {
+							offs.push(agentCtx.tools.register(tool))
+						}
+					} catch (error) {
+						// 半截注册自己收干净，否则同名残留会让下次重载再撞一次。
+						for (const off of offs) off()
+						throw error
+					}
+					return () => {
+						agentDisposers.delete(agent.id)
+						for (const off of offs.reverse()) off()
+					}
+				}, 'agent-presets: tools (agent)')
+				agentDisposers.set(agent.id, dispose)
+			} catch (error) {
+				ctx.logger?.warn?.(`agent-presets: 给 Agent ${agent.id} 挂工具失败：${String(error?.message ?? error)}`)
+			}
 		}
 		// 先订阅再补挂，避免创建与遍历之间漏 Agent；Map 保证重复事件幂等。
 		const off = ctx.on('agent/created', ({ agent }) => attach(agent))
@@ -128,7 +150,7 @@ export function apply(ctx, config) {
 			for (const dispose of agentDisposers.values()) void dispose?.()
 			agentDisposers.clear()
 		}
-	}, 'agent-foundry: tool mirroring')
+	}, 'agent-presets: tool mirroring')
 
 	// ── 4. 管理面板 API：GET 读清单，POST 改配置 ──────────────────────
 	ctx.inject(['connection'], (scope) => {
@@ -140,17 +162,39 @@ export function apply(ctx, config) {
 				writePresets,
 				writeOrchestration,
 			}),
-			'agent-foundry: panel route',
+			'agent-presets: panel route',
 		)
 	})
 
-	/** 在串行写回调里基于最新 presets 计算下一份清单，避免并发覆盖。 */
+	/**
+	 * 在串行写回调里基于最新 presets 计算下一份清单，避免并发覆盖。
+	 *
+	 * 写完必须对账：实测出现过「工具返回成功、配置却没变」。静默成功比失败更危险，
+	 * 所以拿磁盘上实际落地的值和意图值比一遍，对不上就抛错，让调用方看到失败。
+	 */
 	async function writePresets(update) {
-		return editConfig((current) => ({
-			...current,
+		let intended
+		await editConfig((current) => {
 			// 首次保存时 patch 可能还没显式写 presets，回退到当前生效的默认清单。
-			presets: update(current.presets ?? presets),
-		}))
+			intended = { ...current, presets: update(current.presets ?? presets) }
+			return intended
+		})
+		const problem = verifyLandedPresets(intended.presets, readLandedPresets())
+		if (problem) throw new Error(problem)
+	}
+
+	/** 读磁盘上实际落地的 presets；读不到就返回 undefined（无法对账，不因此判失败）。 */
+	function readLandedPresets() {
+		const editor = ctx.get('configEditor')
+		const id = ctx.fiber?.entry?.options?.id
+		if (typeof editor?.configuration !== 'function' || id === undefined) return undefined
+		try {
+			const row = editor.configuration().find((item) => item?.entry?.options?.id === id)
+			return row?.override?.presets
+		} catch (error) {
+			ctx.logger?.warn?.(`agent-presets: 写后对账读取失败，跳过对账：${String(error?.message ?? error)}`)
+			return undefined
+		}
 	}
 
 	/** 开关编排模式；presets 与其它插件配置原样保留。 */
@@ -167,6 +211,30 @@ export function apply(ctx, config) {
 		}
 		await editor.edit(entry, update)
 	}
+}
+
+/**
+ * 写后对账：意图写入的 presets 与磁盘上实际落地的 presets 是否一致。
+ *
+ * @param intended - 这次写入打算落地的 presets（已通过校验）。
+ * @param landed - 从磁盘读回的 presets；undefined 表示读不到，无法对账。
+ * @returns 一致或无法对账时返回 null；不一致时返回一句可读的问题描述。
+ */
+export function verifyLandedPresets(intended, landed) {
+	if (!Array.isArray(intended)) return null
+	if (landed === undefined || landed === null) return null
+	if (stableStringify(intended) === stableStringify(landed)) return null
+	const ids = (list) => list.map((item) => item?.id).join(', ')
+	return `配置写入后对账失败：磁盘上实际是 ${landed.length} 份预设（${ids(landed)}），本次意图是 ${intended.length} 份（${ids(intended)}）。写入可能丢失，请重试一次。`
+}
+
+/** 键序无关的稳定序列化，避免 YAML 往返后键顺序不同造成误报。 */
+function stableStringify(value) {
+	if (Array.isArray(value)) return `[${value.map(stableStringify).join(',')}]`
+	if (value !== null && typeof value === 'object') {
+		return `{${Object.keys(value).sort().map((key) => `${JSON.stringify(key)}:${stableStringify(value[key])}`).join(',')}}`
+	}
+	return JSON.stringify(value)
 }
 
 /**
@@ -273,8 +341,10 @@ function isTeamModeEnabled(ctx, agent) {
 export function presetListText(enabled, orchestration = false, options = {}) {
 	const { teamMode = false } = options
 	const lines = [
-		'# 预定义子智能体（Agent Foundry）',
-		'当用户要求新建或修改可复用的预设子智能体时，调用 `save_preset_agent` 保存（保存后立即生效并在「智能体工坊」面板可见；不提供删除权限）。',
+		'# 预定义子智能体（Agent Presets）',
+		'当用户要求新建或修改可复用的预设子智能体时，调用 `save_preset_agent` 保存（保存后立即生效并在「智能体预设」面板可见）。',
+		'当用户明确要求删除某个预设时，调用 `delete_preset_agent`（删除不可撤销，只在用户明确要求时调用；只是暂时不用请改用 save_preset_agent 把 enabled 设为 false）。',
+		'要一次保存多份预设时用 `save_preset_agents`（一次调用只写一次配置）。写配置会让插件重启，当前步骤手里的工具表随即失效，同一步骤里再调用保存、删除或派发都会报 unknown tool，下一个步骤才恢复；所以不要在同一步骤里连续调用写操作。',
 	]
 	if (enabled.length === 0) return lines.join('\n')
 	lines.push(
@@ -319,7 +389,7 @@ export function presetListText(enabled, orchestration = false, options = {}) {
 }
 
 /**
- * 构造 save_preset_agent 工具定义：让主会话能替用户新建或修改预设子智能体（不提供删除权限）。
+ * 构造 save_preset_agent 工具定义：让主会话能替用户新建或修改预设子智能体（删除见 buildDeletePresetTool）。
  *
  * @param writePresets - 串行写回配置的函数。
  */
@@ -327,8 +397,8 @@ export function buildSavePresetTool(writePresets) {
 	return {
 		name: 'save_preset_agent',
 		description:
-			'新建或修改一个可复用的子智能体预设并保存到「智能体工坊」。' +
-			'保存后立即生效，面板可查看，主会话也可马上用 dispatch_preset_agent 派发；不提供删除权限。',
+			'新建或修改一个可复用的子智能体预设并保存到「智能体预设」。' +
+			'保存后立即生效，面板可查看，主会话也可马上用 dispatch_preset_agent 派发；删除请用 delete_preset_agent。',
 		parameters: {
 			id: {
 				type: 'string',
@@ -426,7 +496,172 @@ export function buildSavePresetTool(writePresets) {
 					},
 					message: existed
 						? `已更新预设「${savedPreset.name}」（${savedPreset.id}），配置已立即生效。`
-						: `已创建预设「${savedPreset.name}」（${savedPreset.id}），可在「智能体工坊」面板查看，也可直接派发。`,
+						: `已创建预设「${savedPreset.name}」（${savedPreset.id}），可在「智能体预设」面板查看，也可直接派发。`,
+				}
+			} catch (error) {
+				return { ok: false, code: 'save_failed', message: String(error?.message ?? error) }
+			}
+		},
+	}
+}
+
+/**
+ * 构造 delete_preset_agent 工具定义：让主会话能按用户明确要求删除预设子智能体。
+ *
+ * 删除不可撤销，所以只在用户明确要求时调用；只是暂时不用应改用
+ * save_preset_agent 把 enabled 设为 false（停用后清单里不出现，面板仍可见）。
+ *
+ * @param writePresets - 串行写回配置的函数。
+ */
+export function buildDeletePresetTool(writePresets) {
+	return {
+		name: 'delete_preset_agent',
+		description:
+			'从「智能体预设」删除一个预设子智能体。删除不可撤销，只在用户明确要求删除时调用；' +
+			'若只是暂时不用，请改用 save_preset_agent 把 enabled 设为 false。',
+		parameters: {
+			id: {
+				type: 'string',
+				required: true,
+				description: '要删除的预设短 ID，见系统提示词「预定义子智能体」清单。',
+			},
+		},
+		output: {
+			schema: { type: 'object' },
+			render: (_args, value) => [{ type: 'text', text: JSON.stringify(value) }],
+		},
+		isConcurrencySafe: () => false,
+		async execute(args) {
+			const id = typeof args.id === 'string' ? args.id.trim() : ''
+			if (id === '') {
+				return { ok: false, code: 'invalid_id', message: 'id 不能为空，请传要删除的预设短 ID。' }
+			}
+			try {
+				let removed
+				await writePresets((current) => {
+					const list = Array.isArray(current) ? current : []
+					removed = list.find((item) => item.id === id)
+					if (!removed) {
+						throw new Error(`没有找到预设 ${JSON.stringify(id)}，先看清单再删除。`)
+					}
+					const validated = validateConfig({ presets: list.filter((item) => item.id !== id) })
+					if (validated.issues) {
+						throw new Error(validated.issues.map((issue) => issue.message).join('；'))
+					}
+					return validated.value.presets
+				})
+				return {
+					ok: true,
+					action: 'deleted',
+					id,
+					name: removed.name,
+					message: `已删除预设「${removed.name}」（${id}），配置已立即生效。`,
+				}
+			} catch (error) {
+				return { ok: false, code: 'delete_failed', message: String(error?.message ?? error) }
+			}
+		},
+	}
+}
+
+/**
+ * 构造 save_preset_agents 工具定义：一次调用写多份预设，只触发一次配置写入。
+ *
+ * 为什么要它：写配置会让插件重启，宿主按「注册对象身份」校验当前步骤的工具表，
+ * 所以同一步骤里第二次写操作必然报 unknown tool。逐个调 save_preset_agent
+ * 会被这个机制卡住；把多份合成一次写入就绕开了。
+ *
+ * 整批校验、整批失败：任何一份不合法都不写配置，避免留下半截清单。
+ *
+ * @param writePresets - 串行写回配置的函数。
+ */
+export function buildSavePresetsTool(writePresets) {
+	return {
+		name: 'save_preset_agents',
+		description:
+			'一次新建或修改多个预设子智能体，整批校验后只写一次配置（插件只重启一次）。' +
+			'同 ID 已存在时按 overwrite 决定是否覆盖；任一份不合法则整批不写入。' +
+			'单份请用 save_preset_agent；需要批量导入或批量改提示词时用本工具。',
+		parameters: {
+			presets: {
+				type: 'array',
+				required: true,
+				items: {
+					type: 'object',
+					properties: {
+						id: { type: 'string', description: '预设短 ID（小写字母开头，仅含小写字母/数字/连字符）。' },
+						name: { type: 'string', description: '预设显示名称。' },
+						description: { type: 'string', description: '一句话用途说明。' },
+						systemPrompt: { type: 'string', description: '子智能体的完整系统提示词。' },
+						tools: { type: 'array', items: { type: 'string' }, description: '工具白名单，可选：' + KNOWN_TOOLS.join(', ') + '；空数组表示纯推理。' },
+						model: { type: 'string', description: '可选模型，格式 provider/model；省略则继承主会话模型。' },
+						reasoningEffort: { type: 'string', description: '可选思考强度（如 low / medium / high / max）。' },
+						enabled: { type: 'boolean', description: '是否启用，默认 true。' },
+						overwrite: { type: 'boolean', description: '同 ID 已存在时是否覆盖，默认 false。' },
+					},
+					required: ['id', 'name', 'description', 'systemPrompt'],
+				},
+				description: '要保存的预设列表。overwrite 为 true 时整批替换同 ID 的预设（不保留未提供的字段）。',
+			},
+		},
+		output: {
+			schema: { type: 'object' },
+			render: (_args, value) => [{ type: 'text', text: JSON.stringify(value) }],
+		},
+		isConcurrencySafe: () => false,
+		async execute(args) {
+			const incoming = args.presets
+			const summary = []
+			try {
+				await writePresets((current) => {
+					const list = Array.isArray(current) ? current : []
+					const next = list.slice()
+					const seen = new Set()
+					const issues = []
+					incoming.forEach((raw, index) => {
+						const id = typeof raw.id === 'string' ? raw.id.trim() : ''
+						const at = `第 ${index + 1} 份`
+						if (id === '') {
+							issues.push(`${at}缺少 id`)
+							return
+						}
+						if (seen.has(id)) {
+							issues.push(`${at}的 id ${JSON.stringify(id)} 在本批里重复`)
+							return
+						}
+						seen.add(id)
+						const existed = next.findIndex((item) => item.id === id)
+						if (existed >= 0 && raw.overwrite !== true) {
+							issues.push(`预设 ${id} 已存在；如需覆盖请在该份上带 overwrite: true`)
+							return
+						}
+						const candidate = {
+							id,
+							name: raw.name,
+							description: raw.description,
+							systemPrompt: raw.systemPrompt,
+						}
+						if (raw.enabled !== undefined) candidate.enabled = raw.enabled
+						if (typeof raw.model === 'string' && raw.model.trim() !== '') candidate.model = raw.model.trim()
+						if (typeof raw.reasoningEffort === 'string' && raw.reasoningEffort.trim() !== '') {
+							candidate.reasoningEffort = raw.reasoningEffort.trim()
+						}
+						if (Array.isArray(raw.tools)) candidate.tools = raw.tools
+						if (existed >= 0) next[existed] = candidate
+						else next.push(candidate)
+						summary.push({ id, action: existed >= 0 ? 'updated' : 'created' })
+					})
+					if (issues.length > 0) throw new Error(issues.join('；'))
+					const validated = validateConfig({ presets: next })
+					if (validated.issues) {
+						throw new Error(validated.issues.map((issue) => issue.message).join('；'))
+					}
+					return validated.value.presets
+				})
+				return {
+					ok: true,
+					presets: summary,
+					message: `已保存 ${summary.length} 份预设，配置只写一次并立即生效。`,
 				}
 			} catch (error) {
 				return { ok: false, code: 'save_failed', message: String(error?.message ?? error) }

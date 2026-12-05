@@ -8,7 +8,14 @@ import { agentOptionsOf } from '../index.js'
 
 let handler
 const scope = { connection: { fetch: { register: (r) => { handler = r.fetch; return () => {} } } } }
-let presets = structuredClone(DEFAULT_PRESETS)
+// 面板测试自带种子预设：插件本身不内置任何预设（DEFAULT_PRESETS 为空）。
+const SEED = [
+	{ id: 'researcher', name: '资料搜集员', description: '种子', systemPrompt: '你是资料搜集员。', tools: ['read'], enabled: true },
+	{ id: 'coder', name: '代码实现手', description: '种子', systemPrompt: '你是代码实现手。', tools: ['read'], enabled: true },
+	{ id: 'reviewer', name: '代码审查员', description: '种子', systemPrompt: '你是代码审查员。', tools: ['read'], enabled: true },
+	{ id: 'writer', name: '写作与总结助手', description: '种子', systemPrompt: '你是写作助手。', tools: [], enabled: true },
+]
+let presets = structuredClone(SEED)
 let saved = null
 let orchestration = false
 registerPanel(scope, {
@@ -21,7 +28,7 @@ registerPanel(scope, {
 	writeOrchestration: async (enabled) => { orchestration = enabled },
 })
 
-const url = 'http://x/api/agent-foundry/presets'
+const url = 'http://x/api/agent-presets/presets'
 const get = async () => (await handler(new Request(url))).json()
 const post = async (body) => {
 	const r = await handler(new Request(url, { method: 'POST', body: JSON.stringify(body) }))
@@ -33,7 +40,7 @@ const assert = (name, cond) => {
 }
 
 const g = await get()
-assert('GET 返回内置 4 个预设', g.ok && g.presets.length === 4 && g.presets[0].id === 'researcher')
+assert('GET 返回当前清单', g.ok && g.presets.length === 4 && g.presets[0].id === 'researcher')
 assert('GET 返回已知工具表', Array.isArray(g.knownTools) && g.knownTools.includes('web_search'))
 assert('GET 默认返回空可用模型数组', Array.isArray(g.availableModels) && g.availableModels.length === 0)
 assert('GET 默认关闭编排模式', g.orchestration === false)
@@ -76,7 +83,7 @@ const r5 = await post({ action: 'upsert', preset: { ...p2, enabled: false } })
 assert('停用生效', saved.find(p => p.id === 'tester').enabled === false)
 
 const r6 = await post({ action: 'delete', id: 'tester' })
-assert('删除后剩默认预设', r6.data.ok && saved.length === 4 && saved[0].id === 'researcher')
+assert('删除后剩种子预设', r6.data.ok && saved.length === 4 && saved[0].id === 'researcher')
 
 // 改 ID：originalId 定位旧行，新 ID 替换且总数不变
 await post({ action: 'upsert', preset: p2 })
@@ -96,6 +103,9 @@ const rCreateClash = await post({ action: 'upsert', originalId: null, preset: { 
 assert('新建撞已有 ID 被拒且不覆盖', rCreateClash.status === 400 && JSON.stringify(presets) === JSON.stringify(beforeCreateClash))
 
 assert('空预设数组合法', validateConfig({ presets: [] }).value.presets.length === 0)
+// 干净安装：插件不内置任何预设，配置里没写 presets 就是空清单。
+assert('插件不内置预设', DEFAULT_PRESETS.length === 0)
+assert('配置省略 presets 时是空清单', validateConfig({}).value.presets.length === 0 && validateConfig(undefined).value.presets.length === 0)
 assert('非对象 config 拒绝', !!validateConfig('x').issues)
 
 // 两个请求同时读旧清单时，更新必须在串行写锁内基于最新 current 计算。
@@ -127,7 +137,7 @@ await gate
 await Promise.all([concurrentA, concurrentB])
 assert('并发 POST 不丢先完成的修改', ['a', 'b', 'c'].every((id) => concurrentPresets.some((p) => p.id === id)))
 const orchestrationConfig = validateConfig({ orchestration: true })
-assert('配置接受布尔编排开关', !orchestrationConfig.issues && orchestrationConfig.value.orchestration === true && orchestrationConfig.value.presets.length === 4)
+assert('配置接受布尔编排开关', !orchestrationConfig.issues && orchestrationConfig.value.orchestration === true && orchestrationConfig.value.presets.length === 0)
 assert('配置拒绝非布尔编排开关', !!validateConfig({ orchestration: 'yes' }).issues)
 
 let modelHandler

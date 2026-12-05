@@ -1,8 +1,8 @@
 /**
- * Agent Foundry 的浏览器半边：侧边栏图标 + 中央管理面板。
+ * Agent Presets 的浏览器半边：侧边栏图标 + 中央管理面板。
  *
  * 挂法与 soul 一致：sidebar.panellist 注册图标，main 槽按同一个 key
- * 注册面板。数据走 Host 的 /api/agent-foundry/presets（GET 读、POST 改），
+ * 注册面板。数据走 Host 的 /api/agent-presets/presets（GET 读、POST 改），
  * 改完配置插件自动重启，面板重新拉一次清单就是最新状态。
  *
  * 全部用 React.createElement，不引任何 Harness 内部组件包；样式遵循
@@ -11,22 +11,22 @@
  */
 
 window.__ModuleLoader__.load({
-	id: '@local/dsh-agent-foundry',
+	id: '@local/dsh-agent-presets',
 	factory(require) {
 		const React = require('react')
 		const h = React.createElement
 		const { useCallback, useEffect, useLayoutEffect, useRef, useState } = React
 
-		const API = '/api/agent-foundry/presets'
-		const STYLE_ID = 'dsh-agent-foundry-css'
+		const API = '/api/agent-presets/presets'
+		const STYLE_ID = 'dsh-agent-presets-css'
 
 		const CSS = `
 .af-shell {
   --dsh-plugin-accent: var(--dsw-alias-state-business-primary, #4176e6);
-  --dsh-plugin-on-accent: var(--dsw-alias-label-primary-foreground, #fff);
   --dsh-plugin-elevation-menu: var(--dsw-elevation-prominent, 0 0 0 .5px #00000029, 0 3px 8px 0 #0000000a, 0 0 20px 0 #0000000d);
 
   height: 100%;
+  overflow-x: hidden;
   overflow-y: auto;
   scrollbar-gutter: stable;
   box-sizing: border-box;
@@ -131,7 +131,7 @@ window.__ModuleLoader__.load({
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 6px;
+  gap: 4px;
   height: 36px;
   padding: 0 14px;
   border: 0;
@@ -160,18 +160,9 @@ window.__ModuleLoader__.load({
   background: var(--dsw-alias-button-primary-fill);
   color: var(--dsw-alias-label-primary-foreground);
 }
-.af-btn-primary:hover:not(:disabled) {
-  background: var(--dsw-alias-button-primary-hover);
-}
 .af-btn-outline {
-  border: .5px solid var(--dsw-alias-border-l3);
+  box-shadow: inset 0 0 0 .5px var(--dsw-alias-border-l3);
   background: transparent;
-}
-.af-btn-outline:hover:not(:disabled) {
-  background: var(--dsw-alias-interactive-bg-hover);
-}
-.af-btn-ghost:hover:not(:disabled) {
-  background: var(--dsw-alias-interactive-bg-hover);
 }
 .af-btn-ghost:active:not(:disabled) {
   background: var(--dsw-alias-interactive-bg-active);
@@ -179,16 +170,25 @@ window.__ModuleLoader__.load({
 .af-btn-danger-ghost {
   color: var(--dsw-alias-label-secondary);
 }
-.af-btn-danger-ghost:hover:not(:disabled) {
-  background: var(--dsw-alias-interactive-bg-hover-danger);
-  color: var(--dsw-alias-state-error-primary);
-}
 .af-btn-danger {
   background: var(--dsw-alias-state-error-primary);
   color: var(--dsw-alias-label-primary-foreground);
 }
-.af-btn-danger:hover:not(:disabled) {
-  opacity: .9;
+@media (hover: hover) {
+  .af-btn-primary:hover:not(:disabled) {
+    background: var(--dsw-alias-button-primary-hover);
+  }
+  .af-btn-outline:hover:not(:disabled),
+  .af-btn-ghost:hover:not(:disabled) {
+    background: var(--dsw-alias-interactive-bg-hover);
+  }
+  .af-btn-danger-ghost:hover:not(:disabled) {
+    background: var(--dsw-alias-interactive-bg-hover-danger);
+    color: var(--dsw-alias-state-error-primary);
+  }
+  .af-btn-danger:hover:not(:disabled) {
+    opacity: .9;
+  }
 }
 
 /* 开关（5.4）：轨道 36x20 无过渡，滑块 16x16 .12s ease */
@@ -293,8 +293,13 @@ window.__ModuleLoader__.load({
   border-radius: var(--dsw-radius-xl, 20px);
   cursor: pointer;
 }
-.af-row:hover {
-  background: var(--dsw-alias-interactive-bg-hover);
+.af-row:active {
+  background: var(--dsw-alias-interactive-bg-active);
+}
+@media (hover: hover) {
+  .af-row:hover {
+    background: var(--dsw-alias-interactive-bg-hover);
+  }
 }
 .af-row-hit {
   padding: 0;
@@ -544,6 +549,12 @@ window.__ModuleLoader__.load({
   outline: none;
   border-color: var(--dsh-plugin-accent);
 }
+.af-input[aria-invalid="true"], .af-textarea[aria-invalid="true"] {
+  border-color: var(--dsw-alias-state-error-primary);
+}
+.af-input:disabled, .af-textarea:disabled {
+  color: var(--dsw-alias-label-dimmed);
+}
 
 /* 自绘下拉菜单（5.5）：不用原生 <select> */
 .af-select-wrap {
@@ -568,15 +579,14 @@ window.__ModuleLoader__.load({
   text-align: left;
   outline-offset: 2px;
 }
-.af-select-trigger:hover {
-  background: var(--dsw-alias-interactive-bg-hover);
-}
 .af-select-trigger:disabled {
   opacity: .4;
   cursor: not-allowed;
 }
-.af-select-trigger:disabled:hover {
-  background: var(--dsw-alias-bg-module-platform);
+@media (hover: hover) {
+  .af-select-trigger:hover:not(:disabled) {
+    background: var(--dsw-alias-interactive-bg-hover);
+  }
 }
 .af-select-trigger-text {
   overflow: hidden;
@@ -623,8 +633,10 @@ window.__ModuleLoader__.load({
   cursor: pointer;
   outline-offset: -2px;
 }
-.af-menu-item:hover {
-  background: var(--dsw-alias-interactive-bg-hover);
+@media (hover: hover) {
+  .af-menu-item:hover {
+    background: var(--dsw-alias-interactive-bg-hover);
+  }
 }
 .af-menu-item-main {
   min-width: 0;
@@ -693,9 +705,11 @@ window.__ModuleLoader__.load({
   cursor: pointer;
   outline-offset: 2px;
 }
-.af-chip-toggle:hover {
-  background: var(--dsw-alias-interactive-bg-hover);
-  color: var(--dsw-alias-label-primary);
+@media (hover: hover) {
+  .af-chip-toggle:hover {
+    background: var(--dsw-alias-interactive-bg-hover);
+    color: var(--dsw-alias-label-primary);
+  }
 }
 .af-chip-toggle[aria-pressed="true"] {
   background: var(--dsw-alias-interactive-bg-hover);
@@ -710,6 +724,43 @@ window.__ModuleLoader__.load({
   padding-top: 4px;
 }
 
+/* 轻提示（5.8）：顶部居中，z-index 1100 */
+.af-toast {
+  position: fixed;
+  top: 40px;
+  left: 50%;
+  transform: translate(-50%);
+  z-index: 1100;
+  pointer-events: none;
+  width: max-content;
+  max-width: min(640px, 100vw - 48px);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 16px;
+  border-radius: var(--dsw-radius-lg, 16px);
+  font-size: 14px;
+  line-height: 22px;
+  background: var(--dsw-alias-toast-bg);
+  color: var(--dsw-alias-toast-label);
+  box-shadow: var(--dsw-shadow-lv3);
+  animation: af-toast-in .16s ease-out, af-toast-out 1s ease-in var(--dsh-toast-hold, 3000ms) forwards;
+}
+@keyframes af-toast-in {
+  from { opacity: 0; transform: translate(-50%, -6px); }
+  to { opacity: 1; transform: translate(-50%, 0); }
+}
+@keyframes af-toast-out {
+  from { opacity: 1; }
+  to { opacity: 0; }
+}
+
+@media (width <= 767px) {
+  .af-shell {
+    padding-left: 20px;
+    padding-right: 20px;
+  }
+}
 @media (width <= 560px) {
   .af-grid-2 {
     grid-template-columns: 1fr;
@@ -728,6 +779,9 @@ window.__ModuleLoader__.load({
   .af-skeleton-box {
     animation: none;
     transition: none;
+  }
+  .af-toast {
+    animation: af-toast-out .01s linear var(--dsh-toast-hold, 3000ms) forwards;
   }
 }
 `
@@ -835,8 +889,27 @@ window.__ModuleLoader__.load({
 		}
 
 		/** 侧边栏图标：简洁的智能体机器人轮廓。 */
-		function FoundryIcon(props) {
+		function PresetsIcon(props) {
 			return h(Icon, { name: 'bot', size: (props && props.size) || 20, strokeWidth: 1.6 })
+		}
+
+		/** 轻提示（5.8）。 */
+		function Toast(props) {
+			const toast = props.toast
+			if (!toast) return null
+			const holdMs = Math.min(8000, Math.max(3000, toast.text.length * 80))
+			return h('div', {
+				key: toast.id,
+				className: 'af-toast',
+				role: 'alert',
+				style: { '--dsh-toast-hold': holdMs + 'ms' },
+				onAnimationEnd: (e) => {
+					if (e.animationName === 'af-toast-out') props.onDone(toast.id)
+				},
+			},
+				h(Icon, { name: 'check', size: 15 }),
+				h('span', null, toast.text),
+			)
 		}
 
 		/** 按钮（5.1）。 */
@@ -855,6 +928,7 @@ window.__ModuleLoader__.load({
 				type: 'button',
 				className: 'af-btn' + variant + sizeClass,
 				disabled: props.disabled,
+				'aria-busy': props.ariaBusy || undefined,
 				onClick: props.onClick,
 				title: props.title,
 				'aria-label': props.ariaLabel,
@@ -994,17 +1068,16 @@ window.__ModuleLoader__.load({
 					return
 				}
 				updatePosition()
-				let rafId = 0
-				const sync = () => {
-					cancelAnimationFrame(rafId)
-					rafId = requestAnimationFrame(updatePosition)
+				let observer = null
+				if (typeof ResizeObserver !== 'undefined') {
+					observer = new ResizeObserver(updatePosition)
+					if (triggerRef.current) observer.observe(triggerRef.current)
+					if (menuRef.current) observer.observe(menuRef.current)
 				}
-				window.addEventListener('resize', sync)
-				window.addEventListener('scroll', sync, true)
+				window.addEventListener('resize', updatePosition)
 				return () => {
-					cancelAnimationFrame(rafId)
-					window.removeEventListener('resize', sync)
-					window.removeEventListener('scroll', sync, true)
+					if (observer) observer.disconnect()
+					window.removeEventListener('resize', updatePosition)
 				}
 			}, [open, updatePosition])
 
@@ -1052,6 +1125,8 @@ window.__ModuleLoader__.load({
 				} else if (e.key === 'Escape') {
 					e.preventDefault()
 					closeAndRestoreFocus()
+				} else if (e.key === 'Tab') {
+					setOpen(false)
 				}
 			}
 
@@ -1157,7 +1232,11 @@ window.__ModuleLoader__.load({
 			const [draft, setDraft] = useState(props.initial)
 			const [busy, setBusy] = useState(false)
 			const [error, setError] = useState('')
-			const set = (key, value) => setDraft((old) => ({ ...old, [key]: value }))
+			const [fieldErrors, setFieldErrors] = useState({})
+			const set = (key, value) => {
+				setDraft((old) => ({ ...old, [key]: value }))
+				setFieldErrors((old) => (old[key] ? { ...old, [key]: '' } : old))
+			}
 			const knownTools = props.knownTools || []
 			const toolGroups = groupTools(knownTools)
 			const availableModels = props.availableModels || []
@@ -1218,13 +1297,28 @@ window.__ModuleLoader__.load({
 			}
 
 			const save = async () => {
+				const errs = {}
+				const trimmedId = draft.id.trim()
+				const trimmedName = draft.name.trim()
+				const trimmedDesc = draft.description.trim()
+				if (!trimmedName) errs.name = '请填写显示名称'
+				if (!trimmedId) errs.id = '请填写预设 ID'
+				else if (!/^[a-z][a-z0-9-]*$/.test(trimmedId)) errs.id = '需以小写字母开头，仅含小写字母、数字或连字符'
+				if (!trimmedDesc) errs.description = '请填写用途说明'
+				if (!draft.systemPrompt.trim()) errs.systemPrompt = '请填写完整系统提示词'
+				if (Object.keys(errs).length > 0) {
+					setFieldErrors(errs)
+					return
+				}
+
 				setBusy(true)
 				setError('')
+				setFieldErrors({})
 				try {
 					// model / reasoningEffort / tools 的空形态归一：空字符串与空数组都不写入配置。
 					const preset = {
-						id: draft.id.trim(), name: draft.name.trim(),
-						description: draft.description.trim(),
+						id: trimmedId, name: trimmedName,
+						description: trimmedDesc,
 						systemPrompt: draft.systemPrompt,
 						enabled: draft.enabled,
 					}
@@ -1234,7 +1328,7 @@ window.__ModuleLoader__.load({
 					// originalId: null 明确表示新建，让服务端把撞已有 ID 当冲突拒绝；
 					// 其余情况传原 ID 以支持原地改名。
 					await api({ action: 'upsert', preset, originalId: draft.isNew ? null : props.initial.id })
-					props.onSaved()
+					props.onSaved(trimmedName)
 				} catch (err) {
 					setError(String(err.message || err))
 					setBusy(false)
@@ -1254,7 +1348,7 @@ window.__ModuleLoader__.load({
 						),
 						h('div', { style: { display: 'flex', gap: 8 } },
 							h(Button, { outline: true, disabled: busy, onClick: props.onCancel }, '取消'),
-							h(Button, { primary: true, disabled: busy, onClick: save },
+							h(Button, { primary: true, disabled: busy, ariaBusy: busy, onClick: save },
 								h(Icon, { name: 'check', size: 14 }),
 								busy ? '保存中…' : '保存预设',
 							),
@@ -1271,8 +1365,11 @@ window.__ModuleLoader__.load({
 							h(Field, { label: '显示名称' },
 								h('input', {
 									className: 'af-input', value: draft.name, placeholder: '例如 资料搜集员',
+									disabled: busy,
+									'aria-invalid': Boolean(fieldErrors.name) || undefined,
 									onChange: (e) => set('name', e.target.value),
-								})),
+								}),
+								fieldErrors.name ? h('div', { className: 'af-inline-error', role: 'alert' }, fieldErrors.name) : null),
 							h(Field, {
 								label: '预设 ID（小写字母/数字/连字符）',
 								hint: draft.isNew
@@ -1282,8 +1379,11 @@ window.__ModuleLoader__.load({
 								h('input', {
 									className: 'af-input', value: draft.id,
 									placeholder: '例如 researcher',
+									disabled: busy,
+									'aria-invalid': Boolean(fieldErrors.id) || undefined,
 									onChange: (e) => set('id', e.target.value),
-								})),
+								}),
+								fieldErrors.id ? h('div', { className: 'af-inline-error', role: 'alert' }, fieldErrors.id) : null),
 						),
 						h(Field, {
 							label: '用途说明（给主模型看，决定什么时候派给它）',
@@ -1292,8 +1392,11 @@ window.__ModuleLoader__.load({
 							h('input', {
 								className: 'af-input', value: draft.description,
 								placeholder: '例如：围绕主题搜集资料，交叉验证后输出带出处的要点摘要',
+								disabled: busy,
+								'aria-invalid': Boolean(fieldErrors.description) || undefined,
 								onChange: (e) => set('description', e.target.value),
-							})),
+							}),
+							fieldErrors.description ? h('div', { className: 'af-inline-error', role: 'alert' }, fieldErrors.description) : null),
 						h(Field, {
 							label: '完整系统提示词（子智能体的全部人设与职责）',
 							meta: draft.systemPrompt.length + ' 字',
@@ -1302,8 +1405,11 @@ window.__ModuleLoader__.load({
 								className: 'af-textarea',
 								value: draft.systemPrompt,
 								placeholder: '你是……。职责：……。输出格式：……。禁止：……。',
+								disabled: busy,
+								'aria-invalid': Boolean(fieldErrors.systemPrompt) || undefined,
 								onChange: (e) => set('systemPrompt', e.target.value),
-							})),
+							}),
+							fieldErrors.systemPrompt ? h('div', { className: 'af-inline-error', role: 'alert' }, fieldErrors.systemPrompt) : null),
 						h('div', { className: 'af-grid-2' },
 							h(Field, {
 								label: '指定模型（可选）',
@@ -1385,7 +1491,7 @@ window.__ModuleLoader__.load({
 						),
 						h('div', { className: 'af-editor-footer' },
 							h(Button, { outline: true, disabled: busy, onClick: props.onCancel }, '取消'),
-							h(Button, { primary: true, disabled: busy, onClick: save },
+							h(Button, { primary: true, disabled: busy, ariaBusy: busy, onClick: save },
 								h(Icon, { name: 'check', size: 14 }),
 								busy ? '保存中…' : '保存预设',
 							),
@@ -1402,13 +1508,14 @@ window.__ModuleLoader__.load({
 			const [confirming, setConfirming] = useState(false)
 			const [error, setError] = useState('')
 
-			const run = async (body) => {
+			const run = async (body, toastText) => {
 				setBusy(true)
 				setError('')
 				try {
 					await api(body)
 					setConfirming(false)
 					await props.onChanged()
+					if (toastText) props.onToast?.(toastText)
 				} catch (err) {
 					setError(String(err.message || err))
 				} finally {
@@ -1451,19 +1558,31 @@ window.__ModuleLoader__.load({
 					),
 					error ? h('div', { className: 'af-inline-error', role: 'alert' }, error) : null,
 				),
-				h('div', { className: 'af-row-end', onClick: (e) => e.stopPropagation() },
+				h('div', {
+					className: 'af-row-end',
+					onClick: (e) => e.stopPropagation(),
+					onKeyDown: (e) => {
+						if (e.key === 'Escape' && confirming && !busy) {
+							e.stopPropagation()
+							setConfirming(false)
+						}
+					},
+				},
 					h(Switch, {
 						checked: p.enabled,
 						disabled: busy,
 						label: (p.enabled ? '停用 ' : '启用 ') + p.name,
 						title: p.enabled ? '点击停用' : '点击启用',
-						onChange: () => run({ action: 'upsert', preset: { ...p, enabled: !p.enabled } }),
+						onChange: () => run(
+							{ action: 'upsert', preset: { ...p, enabled: !p.enabled } },
+							(p.enabled ? '已停用「' : '已启用「') + p.name + '」',
+						),
 					}),
 					confirming
 						? h(React.Fragment, null,
 							h(Button, {
-								small: true, danger: true, disabled: busy,
-								onClick: () => run({ action: 'delete', id: p.id }),
+								small: true, danger: true, disabled: busy, ariaBusy: busy,
+								onClick: () => run({ action: 'delete', id: p.id }, '已删除预设「' + p.name + '」'),
 							}, busy ? '删除中…' : '确认删除'),
 							h(Button, {
 								small: true, disabled: busy,
@@ -1492,8 +1611,10 @@ window.__ModuleLoader__.load({
 				setBusy(true)
 				setError('')
 				try {
-					await api({ action: 'setOrchestration', enabled: !enabled })
+					const next = !enabled
+					await api({ action: 'setOrchestration', enabled: next })
 					await props.onChanged()
+					props.onToast?.(next ? '已开启编排模式' : '已关闭编排模式')
 				} catch (err) {
 					setError(String(err.message || err))
 				} finally {
@@ -1548,6 +1669,17 @@ window.__ModuleLoader__.load({
 			useStyle()
 			const [state, setState] = useState({ loading: true, loaded: false, presets: [], knownTools: [], availableModels: [], orchestration: false, error: '' })
 			const [editing, setEditing] = useState(null)
+			const [toast, setToast] = useState(null)
+			const toastSeqRef = useRef(0)
+
+			const showToast = useCallback((text) => {
+				toastSeqRef.current += 1
+				setToast({ id: toastSeqRef.current, text })
+			}, [])
+
+			const clearToast = useCallback((id) => {
+				setToast((old) => (old && old.id === id ? null : old))
+			}, [])
 
 			const reload = useCallback(async () => {
 				setState((old) => (old.loaded ? old : { ...old, loading: true }))
@@ -1569,25 +1701,35 @@ window.__ModuleLoader__.load({
 
 			useEffect(() => { reload() }, [reload])
 
+			const toastNode = h(Toast, { toast, onDone: clearToast })
+
 			if (editing) {
-				return h(Editor, {
-					initial: editing,
-					knownTools: state.knownTools,
-					availableModels: state.availableModels,
-					onCancel: () => setEditing(null),
-					onSaved: () => { setEditing(null); reload() },
-				})
+				return h(React.Fragment, null,
+					h(Editor, {
+						initial: editing,
+						knownTools: state.knownTools,
+						availableModels: state.availableModels,
+						onCancel: () => setEditing(null),
+						onSaved: (savedName) => {
+							setEditing(null)
+							reload()
+							showToast('已保存预设「' + savedName + '」')
+						},
+					}),
+					toastNode,
+				)
 			}
 
 			const enabledCount = state.presets.filter((p) => p.enabled !== false).length
 			const createPreset = () => setEditing(blankDraft(state.presets.map((p) => p.id)))
 
 			return h('div', { className: 'af-shell' },
+				toastNode,
 				h('div', { className: 'af-container' },
 					h('div', { className: 'af-header' },
 						h('div', null,
 							h('div', { className: 'af-title-row' },
-								h('h1', { className: 'af-title' }, '智能体工坊'),
+								h('h1', { className: 'af-title' }, '智能体预设'),
 								!state.loading && !state.error
 									? h('span', { className: 'af-tag af-tag-accent' },
 										'共 ' + state.presets.length + ' 个 · 已启用 ' + enabledCount + ' 个')
@@ -1612,6 +1754,7 @@ window.__ModuleLoader__.load({
 						loading: state.loading,
 						unavailable: Boolean(state.error),
 						onChanged: reload,
+						onToast: showToast,
 					}),
 					state.error ? h('div', { className: 'af-alert', role: 'alert' },
 						h('div', { className: 'af-alert-body' },
@@ -1646,6 +1789,7 @@ window.__ModuleLoader__.load({
 										availableModels: state.availableModels,
 										onEdit: (preset) => setEditing({ ...preset, model: preset.model || '', reasoningEffort: preset.reasoningEffort || '', tools: preset.tools || [], isNew: false }),
 										onChanged: reload,
+										onToast: showToast,
 									})),
 								),
 							),
@@ -1658,11 +1802,11 @@ window.__ModuleLoader__.load({
 			apply(ctx) {
 				ctx.slots.inject('sidebar.panellist', () =>
 					ctx.slots.register({
-						name: 'sidebar.panellist', id: 'agent-foundry', order: 30,
-						label: () => '智能体工坊',
-					}, FoundryIcon))
+						name: 'sidebar.panellist', id: 'agent-presets', order: 30,
+						label: () => '智能体预设',
+					}, PresetsIcon))
 				ctx.slots.inject('main', () =>
-					ctx.slots.register({ name: 'main', key: 'agent-foundry' }, Panel))
+					ctx.slots.register({ name: 'main', key: 'agent-presets' }, Panel))
 			},
 		}
 	},

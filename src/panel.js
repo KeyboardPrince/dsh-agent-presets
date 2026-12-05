@@ -7,13 +7,13 @@
  * - connection 是可选服务：没有它的 profile 丢面板但保派发工具，
  *   插件本体照常激活。
  *
- * @module @local/dsh-agent-foundry/panel
+ * @module @local/dsh-agent-presets/panel
  */
 
 import { validateConfig, KNOWN_TOOLS } from './config.js'
 
 /** 面板调用的唯一路由。 */
-export const PANEL_ROUTE = '/api/agent-foundry/presets'
+export const PANEL_ROUTE = '/api/agent-presets/presets'
 
 /**
  * 注册面板路由。

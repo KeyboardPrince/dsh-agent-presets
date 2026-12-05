@@ -1,6 +1,58 @@
-# Agent Foundry（智能体工坊）
+# Agent Presets（智能体预设）
 
 预定义子智能体（Preset Subagents）插件。把子智能体的静态设定——完整系统提示词、指定模型、工具白名单——存成可复用的模板；主会话模型派活时只传 `preset_id` + 本次任务范围，不再临时编写大段提示词。
+
+## 界面
+
+| 预设列表 | 新建 / 编辑预设 |
+|---|---|
+| ![预设列表](docs/panel-list.png) | ![编辑预设](docs/panel-edit.png) |
+
+## 安装
+
+需要 DeepSeek Harness `>=0.2.2-rc.5 <0.3.0`、Node.js 22+。三种装法任选。
+
+### 方式一：Git 仓库（现在就能用）
+
+在 DSH 侧栏「插件」页点 **Add plugin**，填 Git 地址；或用 CLI（`dsh plugin` 把参数转发给 profile 目录里的 pnpm）：
+
+```sh
+dsh plugin --profile <你的 profile 名> add github:KeyboardPrince/dsh-agent-presets
+```
+
+想锁定版本就钉住 commit：`github:KeyboardPrince/dsh-agent-presets#<40 位 sha>`。
+
+### 方式二：npm 包名（发布之后）
+
+这个插件还没发布到 npm。发布后包名就是 **Add plugin** 里要填的东西，CLI 形式：
+
+```sh
+dsh plugin --profile <你的 profile 名> add <npm 包名>
+```
+
+### 方式三：本地目录（开发改代码用）
+
+```sh
+git clone https://github.com/KeyboardPrince/dsh-agent-presets.git
+dsh plugin --profile <你的 profile 名> add ./dsh-agent-presets
+```
+
+装完 DSH 会自动把包名追加进该 profile 的 `dsh.profile.bundles`。没有 HMR 时需要重启 DSH 才生效。
+
+### 验证装好了
+
+侧边栏出现「智能体预设」入口，点开是**空的**管理面板——插件不内置任何预设，装完是干净的。点右上角「新建预设」建第一个，然后在会话里说一句「用 <预设 id> 做 xxx」，主会话就会调 `dispatch_preset_agent` 派发。
+
+预设数据存在 profile 的 `cordis.patch.yml` 里，不在插件仓库中。
+
+## 开发
+
+```sh
+npm test    # 85 项断言，不需要装依赖
+```
+
+零第三方依赖，纯 Node.js 内置模块跑测试。
+
 
 ## 工作原理
 
@@ -11,7 +63,7 @@
 
 ## 图形化管理
 
-侧边栏「智能体工坊」入口打开管理面板：新建、编辑、删除、启用/停用预设。
+侧边栏「智能体预设」入口打开管理面板：新建、编辑、删除、启用/停用预设。
 
 ## 编排模式
 
@@ -24,10 +76,15 @@
 ## 工具
 
 - `dispatch_preset_agent(preset_id, task_scope, context?)`：派发预设子智能体。子智能体是空白上下文，任务必须自包含。
-- `save_preset_agent(id, name, description, system_prompt, ...)`：让主会话帮用户新建或修改预设子智能体（默认不覆盖已有 ID，也不提供删除权限），保存后立即生效。
+- `save_preset_agent(id, name, description, system_prompt, ...)`：让主会话帮用户新建或修改预设子智能体（默认不覆盖已有 ID），保存后立即生效。
+- `delete_preset_agent(id)`：按用户明确要求删除预设子智能体。删除不可撤销；只是暂时不用请把 `enabled` 设为 false。
+- `save_preset_agents(presets[])`：一次保存多份预设，整批校验、整批失败，只写一次配置。批量导入或批量改提示词用它。
 
 ## 已知边界
 
 - 仅支持 `spawn`（空白上下文）。`subagent_fork` 后端不支持挂载独立预设（官方限制），故未提供。
 - 工具白名单按官方插件行挂载：glob/grep 由同一插件提供，勾选任意一个两者都可用。
+- **写操作会让当前步骤的工具全部失效**（实测，不是插件 bug）。保存或删除会写配置 → 插件重启 → 工具重新注册成新对象；宿主按「注册对象身份」校验当前步骤手里的工具表（`dsh-tools` 的 `resolve()` 只认 `===` 同一个注册），同一步骤里之后调用保存、删除、派发都报 `unknown tool`，等多久都不恢复，换一个步骤才恢复。绕法：一个步骤里只做一次写操作，批量用 `save_preset_agents`。
+- 工具注册失败（撞名等）只记 warning，不再冒泡：冒泡会让整个插件 FAILED，连派发工具都一起没了。
+- **写配置后会写后对账**：`writePresets` 写完拿磁盘上实际落地的值和意图值比一遍（`configEditor.configuration()` 读回），不一致就报错而不是静默返回成功。实测出现过「工具返回成功、配置却没变」，静默成功比失败更危险。读不到落地值时跳过对账，不误报。
 - 启用的预设会出现在「新会话」的智能体预设选择器里（官方注册表没有隐藏字段），这是注册机制的正常副作用。

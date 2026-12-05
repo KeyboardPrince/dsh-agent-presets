@@ -8,11 +8,19 @@
  * 注意：预设里挂的是"插件行"，不是工具本身。行挂上去之后，工具的
  * 注册、作用域、可见性全部走官方插件的正常流程。
  *
- * @module @local/dsh-agent-foundry/tools-map
+ * @module @local/dsh-agent-presets/tools-map
  */
 
 /**
- * @typedef {import('./config.js').DEFAULT_PRESETS[number]} Preset
+ * @typedef {object} Preset
+ * @property {string} id
+ * @property {string} name
+ * @property {string} description
+ * @property {string} systemPrompt
+ * @property {string} [model]
+ * @property {string} [reasoningEffort]
+ * @property {string[]} [tools]
+ * @property {boolean} [enabled]
  */
 
 /**
@@ -98,7 +106,7 @@ function toolRows(tools) {
 }
 
 /** 注册到全局预设表时的 ID 前缀，避免和部署预设撞名。 */
-const PRESET_KEY_PREFIX = 'agent-foundry-'
+const PRESET_KEY_PREFIX = 'agent-presets-'
 
 /**
  * 预设 ID → 全局 agent preset key。

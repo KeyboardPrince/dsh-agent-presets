@@ -1,9 +1,21 @@
 {
-  "name": "@local/dsh-agent-foundry",
+  "name": "@local/dsh-agent-presets",
   "version": "0.1.0",
   "private": true,
   "description": "Preset subagents for DeepSeek Harness: manage reusable child-agent templates (system prompt, model, tool allowlist) and dispatch them from the main session with one tool call.",
   "license": "MIT",
+  "author": "KeyboardPrince",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/KeyboardPrince/dsh-agent-presets.git"
+  },
+  "keywords": [
+    "dsh",
+    "dsh-plugin",
+    "subagent",
+    "preset",
+    "agent-preset"
+  ],
   "type": "module",
   "scripts": {
     "test": "node test/panel.test.mjs && node test/host.test.mjs"
@@ -23,7 +35,8 @@
     "cordis.patch.yml",
     "locale/*.json",
     "icon.svg",
-    "README.md"
+    "README.md",
+    "LICENSE"
   ],
   "dsh": {
     "bundle": {

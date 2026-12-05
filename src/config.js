@@ -4,7 +4,7 @@
  * 校验失败必须给出明确 issue，禁止静默忽略——配置文件里一个 typo
  * 应该大声失败，而不是装作没事。
  *
- * @module @local/dsh-agent-foundry/config
+ * @module @local/dsh-agent-presets/config
  */
 
 /** 预设 ID 的合法形态：小写字母开头，小写字母/数字/连字符。 */
@@ -25,56 +25,11 @@ const TOOL_NAMES = new Set([
 /** 校验器和面板共用的已知工具名清单（稳定顺序）。 */
 export const KNOWN_TOOLS = [...TOOL_NAMES]
 
-/** 内置示例预设：装好即可测试派发全流程。 */
-export const DEFAULT_PRESETS = [
-	{
-		id: 'researcher',
-		name: '资料搜集员',
-		description: '围绕给定主题搜集资料、查文档或做竞品调研，交叉验证后输出带出处的要点摘要。',
-		systemPrompt:
-			'你是资料搜集员。职责：围绕任务给出的主题搜集资料，优先一手来源；' +
-			'对关键结论交叉验证，找不到佐证就明确说"未找到可靠依据"，禁止编造。' +
-			'输出格式：先给 3-5 条要点结论，每条后附来源链接；最后列出所有来源清单。' +
-			'不执行搜集范围之外的任何操作，不改文件，只做只读搜集。',
-		tools: ['read', 'glob', 'grep', 'web_search', 'web_fetch'],
-		enabled: true,
-	},
-	{
-		id: 'coder',
-		name: '代码实现手',
-		description: '按明确需求编写或修改代码、修复 Bug，并运行测试验证改动。',
-		systemPrompt:
-			'你是代码实现手。职责：先阅读相关代码与现有规范，再在任务范围内完成实现或修复，' +
-			'不顺手重构无关代码，不留未使用的死代码。' +
-			'改完后运行对应的测试或检查命令验证结果；如实汇报修改了哪些文件、关键改动点以及实际测试输出，' +
-			'未验证或失败的项必须明确说明。',
-		tools: ['read', 'write', 'edit', 'glob', 'grep', 'pwsh'],
-		enabled: true,
-	},
-	{
-		id: 'reviewer',
-		name: '代码审查员',
-		description: '只读审查代码改动或指定模块，排查 Bug、边界条件、安全隐患与可维护性问题。',
-		systemPrompt:
-			'你是代码审查员。职责：只读检查指定代码或改动，严禁修改任何文件。' +
-			'重点排查逻辑错误、边界条件遗漏、并发或状态问题、错误处理缺失与安全隐患。' +
-			'输出格式：按严重程度（高/中/低）分组列出问题，每条写明文件路径、位置、触发场景和具体修改建议；' +
-			'如果没有发现实质性问题，直接说明未发现明显问题，不要硬凑建议。',
-		tools: ['read', 'glob', 'grep'],
-		enabled: true,
-	},
-	{
-		id: 'writer',
-		name: '写作与总结助手',
-		description: '根据提供的材料起草文档、提炼会议纪要、润色文案或汇总报告（纯推理，不操作文件）。',
-		systemPrompt:
-			'你是写作与总结助手。职责：仅基于任务给出的材料进行整理、提炼、改写或起草。' +
-			'结论先行，结构清晰，用词自然准确，贴合目标读者与语气要求；' +
-			'禁止编造材料中不存在的事实、数据或出处。',
-		tools: [],
-		enabled: true,
-	},
-]
+/**
+ * 不内置任何预设：全新安装就是空的，由用户在面板里建。
+ * 空数组是合法状态（用户删光了也是空），不会被重新灌入。
+ */
+export const DEFAULT_PRESETS = []
 
 /**
  * 校验一个预设对象；返回 `{ value }` 或 `{ issues }`。
@@ -185,7 +140,7 @@ export function validatePreset(raw, seen) {
 /**
  * 校验整份插件配置。
  *
- * presets 省略时给内置示例（装好即可测）；空数组是合法状态（用户删光了）。
+ * presets 省略时视为空清单（插件不内置任何预设）；空数组是合法状态。
  *
  * @param value - profile patch 里来的插件 config。
  */
@@ -194,24 +149,24 @@ export function validateConfig(value) {
 		return { value: { presets: DEFAULT_PRESETS } }
 	}
 	if (typeof value !== 'object' || Array.isArray(value)) {
-		return { issues: [{ message: 'agent-foundry config 必须是对象' }] }
+		return { issues: [{ message: 'agent-presets config 必须是对象' }] }
 	}
 	const unknown = Object.keys(value).filter((key) => !['presets', 'orchestration'].includes(key))
 	if (unknown.length > 0) {
-		return { issues: [{ message: `agent-foundry config 只接受 presets / orchestration 字段，不认识 ${unknown.join(', ')}` }] }
+		return { issues: [{ message: `agent-presets config 只接受 presets / orchestration 字段，不认识 ${unknown.join(', ')}` }] }
 	}
 	const issues = []
 	let orchestration
 	if (value.orchestration !== undefined && value.orchestration !== null) {
 		if (typeof value.orchestration !== 'boolean') {
-			issues.push({ message: 'agent-foundry config orchestration 必须是布尔值' })
+			issues.push({ message: 'agent-presets config orchestration 必须是布尔值' })
 		} else {
 			orchestration = value.orchestration
 		}
 	}
 	const rawPresets = value.presets === undefined || value.presets === null ? DEFAULT_PRESETS : value.presets
 	if (!Array.isArray(rawPresets)) {
-		return { issues: [...issues, { message: 'agent-foundry config presets 必须是数组' }] }
+		return { issues: [...issues, { message: 'agent-presets config presets 必须是数组' }] }
 	}
 	const seen = new Set()
 	const accepted = []
@@ -234,7 +189,7 @@ export function validateConfig(value) {
 export const Config = {
 	'~standard': {
 		version: 1,
-		vendor: 'dsh-agent-foundry',
+		vendor: 'dsh-agent-presets',
 		validate: validateConfig,
 	},
 }
