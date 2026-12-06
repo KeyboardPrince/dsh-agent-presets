@@ -12,25 +12,23 @@
 
 需要 DeepSeek Harness `>=0.2.2-rc.5 <0.3.0`、Node.js 22+。三种装法任选。
 
-### 方式一：Git 仓库（现在就能用）
+### 方式一：npm 包名（推荐）
 
-在 DSH 侧栏「插件」页点 **Add plugin**，填 Git 地址；或用 CLI（`dsh plugin` 把参数转发给 profile 目录里的 pnpm）：
+包名 `dsh-agent-presets`。在 DSH 侧栏「插件」页点 **Add plugin** 填入这个包名，或用 CLI（`dsh plugin` 把参数转发给 profile 目录里的 pnpm）：
+
+```sh
+dsh plugin --profile <你的 profile 名> add dsh-agent-presets
+```
+
+### 方式二：Git 仓库
+
+在 DSH 侧栏「插件」页点 **Add plugin**，填 Git 地址；或用 CLI：
 
 ```sh
 dsh plugin --profile <你的 profile 名> add github:KeyboardPrince/dsh-agent-presets
 ```
 
 想锁定版本就钉住 commit：`github:KeyboardPrince/dsh-agent-presets#<40 位 sha>`。
-
-### 方式二：npm 包名（即将发布）
-
-包名 `dsh-agent-presets`。发布后，在侧栏「插件」页 **Add plugin** 里填这个包名，或用 CLI：
-
-```sh
-dsh plugin --profile <你的 profile 名> add dsh-agent-presets
-```
-
-> 还没发布到 npm 之前请用方式一。
 
 ### 方式三：本地目录（开发改代码用）
 
