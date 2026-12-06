@@ -227,6 +227,89 @@ window.__ModuleLoader__.load({
   transform: translateX(16px);
 }
 
+/* 复选框：抄宿主 dsh-client-ui-user-questions 的 QuestionComposer。
+   20×20 座位 + 14×14 盒子（盒子是 ::before，图标叠在同一格），
+   选中用墨色 label-primary + label-primary-foreground 图标，深浅两套自动反色。
+   不用 brand-primary：宿主复选框从来不压品牌色。 */
+.af-check {
+  display: grid;
+  place-items: center;
+  flex: 0 0 20px;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: transparent;
+  cursor: pointer;
+  outline-offset: 2px;
+}
+.af-check::before {
+  content: "";
+  grid-area: 1 / 1;
+  width: 14px;
+  height: 14px;
+  border: .5px solid var(--dsw-alias-border-l4);
+  border-radius: var(--dsw-radius-xs, 4px);
+  transition: background-color 120ms ease, border-color 120ms ease;
+}
+.af-check > svg {
+  grid-area: 1 / 1;
+}
+.af-check[aria-checked="true"],
+.af-check[aria-checked="mixed"] {
+  color: var(--dsw-alias-label-primary-foreground);
+}
+.af-check[aria-checked="true"]::before,
+.af-check[aria-checked="mixed"]::before {
+  border-color: var(--dsw-alias-label-primary);
+  background: var(--dsw-alias-label-primary);
+}
+.af-check:disabled {
+  opacity: .5;
+  cursor: default;
+}
+
+/* 图标按钮（5.2）：28×28，圆角 sm，border 0，居中。
+   危险动作文字色用 state-error-primary，悬停换 danger 底。
+   选中态要有看得见的底色，不能只靠 aria-pressed。 */
+.af-icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--dsw-radius-sm, 8px);
+  background: transparent;
+  color: var(--dsw-alias-label-tertiary);
+  cursor: pointer;
+  outline-offset: 1px;
+}
+.af-icon-btn:disabled {
+  opacity: .4;
+  cursor: not-allowed;
+}
+.af-icon-btn-danger {
+  color: var(--dsw-alias-label-tertiary);
+}
+.af-icon-btn-pressed {
+  background: var(--dsw-alias-interactive-bg-hover);
+  color: var(--dsw-alias-label-primary);
+}
+@media (hover: hover) {
+  .af-icon-btn:hover:not(:disabled) {
+    background: var(--dsw-alias-interactive-bg-hover);
+    color: var(--dsw-alias-label-primary);
+  }
+  .af-icon-btn-danger:hover:not(:disabled) {
+    background: var(--dsw-alias-interactive-bg-hover-danger);
+    color: var(--dsw-alias-state-error-primary);
+  }
+}
+
 /* 设置行（4.2）：用分隔线不用卡片盒子 */
 .af-setting-row {
   display: flex;
@@ -270,6 +353,125 @@ window.__ModuleLoader__.load({
   align-items: center;
   justify-content: space-between;
   margin-bottom: 8px;
+}
+/* 标题组要和行的内部节奏完全一致，否则全选框后面的标题比行首内容偏左 6px：
+   行是 gap 14px，这里也用 14px；行是 margin 0 -8px + padding 10px 12px，
+   这里补 4px 左内边距把 20px 座位推到与行首复选框同一垂直线。 */
+.af-section-left {
+  display: inline-flex;
+  align-items: center;
+  gap: 14px;
+  padding-left: 4px;
+}
+/* 非选择模式下没有全选框，标题要贴齐行内容的左边（与预设名同一条线）。
+   行是 margin-left -8px + padding-left 12px，净左偏 4px；head 没有负外边距，
+   所以这里补 4px 刚好落到行内容的 x 上（实测 42）。
+   选择模式下标题在 .af-section-left 里，由 gap 14px 推到同一位置，这段补偿不生效。 */
+.af-section-head > .af-section-title {
+  margin-left: 4px;
+}
+/* 列表标题行的图标按钮：贴齐行右边缘（行是 margin 0 -8px），与行尾的开关/删除同一条线。 */
+.af-section-head > .af-icon-btn {
+  flex-shrink: 0;
+  margin-right: 4px;
+}
+/* 搜索框（5.5 输入框一族的紧凑款）：高 28 与图标按钮对齐。
+   margin-left: auto 把它推到右边、贴着批量选择图标按钮，
+   不要靠 space-between 均分——那会让它孤零零飘在标题和按钮之间。
+   焦点换 state-business-primary 边框（12 章输入框的焦点写法）。 */
+.af-search {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  flex: 0 1 220px;
+  min-width: 0;
+  margin-left: auto;
+  margin-right: 4px;
+  height: 28px;
+  padding: 0 8px;
+  gap: 6px;
+  border: .5px solid var(--dsw-alias-border-l4);
+  border-radius: var(--dsw-radius-sm, 8px);
+  background: var(--dsw-alias-bg-layer-3);
+  color: var(--dsw-alias-label-tertiary);
+}
+.af-search:focus-within {
+  border-color: var(--dsh-plugin-accent);
+}
+.af-search-input {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--dsw-alias-label-primary);
+  font: var(--dsw-font-xs-13, 13px/20px inherit);
+  outline: none;
+}
+.af-search-input::placeholder {
+  color: var(--dsw-alias-label-dimmed);
+}
+/* type="search" 的原生清除钮与自绘的那个重复，藏掉（12 章：原生控件那一层 CSS 够不着）。 */
+.af-search-input::-webkit-search-cancel-button {
+  display: none;
+}
+.af-search-input::-webkit-search-decoration {
+  display: none;
+}
+.af-search-clear {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 16px;
+  height: 16px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--dsw-radius-xs, 4px);
+  background: transparent;
+  color: var(--dsw-alias-label-tertiary);
+  cursor: pointer;
+  outline-offset: 1px;
+}
+@media (hover: hover) {
+  .af-search-clear:hover {
+    background: var(--dsw-alias-interactive-bg-hover);
+    color: var(--dsw-alias-label-primary);
+  }
+}
+/* 搜索无结果：一句话说清为什么空、下一步去哪（6.3）。 */
+.af-empty-search {
+  padding: 24px 0;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
+}
+/* 批量条单独一行：右对齐、间隔 8px 16px（管理页工具行 6.2）。
+   挤在标题行会把视觉重量压到列表本身之上。 */
+.af-bulk-bar {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  margin: 0 -8px 8px;
+  padding: 8px 12px;
+  border-radius: var(--dsw-radius-xl, 20px);
+  background: var(--dsw-alias-bg-multi-select, var(--dsw-alias-interactive-bg-hover));
+}
+.af-bulk-bar-text {
+  margin-right: auto;
+  font-size: 13px;
+  line-height: 20px;
+  color: var(--dsw-alias-label-secondary);
+}
+.af-bulk-actions {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
 }
 .af-section-title {
   margin: 0;
@@ -325,6 +527,19 @@ window.__ModuleLoader__.load({
 }
 .af-row-disabled {
   opacity: .62;
+}
+/* 选中行底色：宿主 --dsw-alias-bg-multi-select（浅 neutral-bluish-60 / 深 neutral-850）。
+   不用品牌色：选中是「这行进了待操作集合」，不是「这行被激活」。 */
+.af-row-selected {
+  background: var(--dsw-alias-bg-multi-select, var(--dsw-alias-interactive-bg-hover));
+}
+.af-row-selected:active {
+  background: var(--dsw-alias-interactive-bg-active);
+}
+@media (hover: hover) {
+  .af-row-selected:hover {
+    background: var(--dsw-alias-interactive-bg-hover-accent);
+  }
 }
 .af-row-main {
   flex: 1;
@@ -394,6 +609,14 @@ window.__ModuleLoader__.load({
   gap: 8px;
   flex-shrink: 0;
   padding-top: 2px;
+}
+/* 行首复选框座位：20×20 自己居中，不加 padding-top。 */
+.af-row-lead {
+  position: relative;
+  z-index: 1;
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
 }
 
 /* 提示条 / 空态 / 骨架屏（5.8, 6.3） */
@@ -868,6 +1091,21 @@ window.__ModuleLoader__.load({
 					)
 				case 'check':
 					return h('svg', common, h('path', { d: 'M20 6 9 17l-5-5' }))
+				case 'minus':
+					return h('svg', common, h('path', { d: 'M5 12h14' }))
+				case 'close':
+					return h('svg', common, h('path', { d: 'M6 6l12 12M18 6L6 18' }))
+				case 'search':
+					return h('svg', common,
+						h('circle', { cx: 11, cy: 11, r: 6.5 }),
+						h('path', { d: 'M16 16l4.5 4.5' }),
+					)
+				case 'selectAll':
+					return h('svg', common,
+						h('rect', { x: 3, y: 3.5, width: 8, height: 8, rx: 2 }),
+						h('path', { d: 'M5.5 7.5l1.5 1.5 2.5-3' }),
+						h('path', { d: 'M14 5h7M14 9h7M3 16h18M3 20h18' }),
+					)
 				case 'refresh':
 					return h('svg', common, h('path', { d: 'M21 12a9 9 0 1 1-2.64-6.36M21 3v6h-6' }))
 				case 'alert':
@@ -935,6 +1173,26 @@ window.__ModuleLoader__.load({
 			}, props.children)
 		}
 
+		/**
+		 * 图标按钮（5.2）：28×28、圆角 sm、无边框；只有图标时必须有 aria-label。
+		 * 选中态要有看得见的样式，不能只靠 aria-pressed。
+		 */
+		function IconButton(props) {
+			const cls = 'af-icon-btn'
+				+ (props.danger ? ' af-icon-btn-danger' : '')
+				+ (props.pressed ? ' af-icon-btn-pressed' : '')
+			return h('button', {
+				type: 'button',
+				className: cls,
+				disabled: props.disabled,
+				'aria-label': props.label,
+				'aria-pressed': props.pressed === undefined ? undefined : props.pressed,
+				'aria-busy': props.ariaBusy || undefined,
+				title: props.title || props.label,
+				onClick: props.onClick,
+			}, h(Icon, { name: props.icon, size: props.size || 15 }))
+		}
+
 		/** 拨动开关（5.4）。 */
 		function Switch(props) {
 			return h('button', {
@@ -947,6 +1205,22 @@ window.__ModuleLoader__.load({
 				title: props.title,
 				onClick: props.onChange,
 			}, h('span', { className: 'af-switch-thumb' }))
+		}
+
+		/** 复选框：半选用 aria-checked="mixed"，宿主没有现成件，自己画。 */
+		function Checkbox(props) {
+			const checked = props.checked === true
+			const mixed = props.mixed === true && !checked
+			return h('button', {
+				type: 'button',
+				role: 'checkbox',
+				className: 'af-check',
+				'aria-checked': mixed ? 'mixed' : checked,
+				'aria-label': props.label || '选择',
+				disabled: props.disabled,
+				title: props.title,
+				onClick: props.onChange,
+			}, checked || mixed ? h(Icon, { name: mixed ? 'minus' : 'check', size: 10, strokeWidth: 2.5 }) : null)
 		}
 
 		/** 表单项。 */
@@ -1504,12 +1778,13 @@ window.__ModuleLoader__.load({
 		/** 管理列表行（4.1）。 */
 		function PresetRow(props) {
 			const p = props.preset
-			const [busy, setBusy] = useState(false)
+			// busy 归 Panel 统一管：批量操作期间所有行一起禁用，避免边批量边单独改。
+			const busy = props.busy === true
 			const [confirming, setConfirming] = useState(false)
 			const [error, setError] = useState('')
 
 			const run = async (body, toastText) => {
-				setBusy(true)
+				props.onBusy?.(true)
 				setError('')
 				try {
 					await api(body)
@@ -1519,7 +1794,7 @@ window.__ModuleLoader__.load({
 				} catch (err) {
 					setError(String(err.message || err))
 				} finally {
-					setBusy(false)
+					props.onBusy?.(false)
 				}
 			}
 
@@ -1530,7 +1805,24 @@ window.__ModuleLoader__.load({
 				? matchedModel.reasoningEfforts.find((e) => e.id === p.reasoningEffort)
 				: null
 
-			return h('div', { className: 'af-row' + (p.enabled ? '' : ' af-row-disabled') },
+			// 选择模式下才有行首复选框；平时不留空位，列表回到一行一条的干净样子。
+			const selectMode = props.selectMode === true
+			return h('div', {
+				className: 'af-row'
+					+ (p.enabled ? '' : ' af-row-disabled')
+					+ (selectMode && props.selected ? ' af-row-selected' : ''),
+			},
+				selectMode
+					? h('div', { className: 'af-row-lead' },
+						h(Checkbox, {
+							checked: props.selected === true,
+							disabled: busy,
+							label: '选择「' + p.name + '」',
+							title: props.selected ? '取消选择' : '选择',
+							onChange: () => props.onToggleSelect?.(p.id),
+						}),
+					)
+					: null,
 				h('div', { className: 'af-row-main' },
 					h('div', { className: 'af-row-title-line' },
 						h('button', {
@@ -1580,22 +1872,22 @@ window.__ModuleLoader__.load({
 					}),
 					confirming
 						? h(React.Fragment, null,
-							h(Button, {
-								small: true, danger: true, disabled: busy, ariaBusy: busy,
+							h(IconButton, {
+								icon: 'check', danger: true, disabled: busy, ariaBusy: busy,
+								label: '确认删除「' + p.name + '」',
 								onClick: () => run({ action: 'delete', id: p.id }, '已删除预设「' + p.name + '」'),
-							}, busy ? '删除中…' : '确认删除'),
-							h(Button, {
-								small: true, disabled: busy,
+							}),
+							h(IconButton, {
+								icon: 'close', disabled: busy,
+								label: '取消删除',
 								onClick: () => setConfirming(false),
-							}, '取消'),
+							}),
 						)
-						: h(Button, {
-							small: true, dangerGhost: true, disabled: busy,
+						: h(IconButton, {
+							icon: 'trash', danger: true, disabled: busy,
+							label: '删除「' + p.name + '」',
 							onClick: () => setConfirming(true),
-						},
-							h(Icon, { name: 'trash', size: 13 }),
-							'删除',
-						),
+						}),
 				),
 			)
 		}
@@ -1671,6 +1963,15 @@ window.__ModuleLoader__.load({
 			const [editing, setEditing] = useState(null)
 			const [toast, setToast] = useState(null)
 			const toastSeqRef = useRef(0)
+			// 批量选择只存 ID；busy 统一管所有写操作，期间整张列表一起禁用。
+			const [selected, setSelected] = useState(() => new Set())
+			const [busy, setBusy] = useState(false)
+			const [bulkError, setBulkError] = useState('')
+			const [bulkConfirming, setBulkConfirming] = useState(false)
+			// 选择模式：默认关，复选框和全选框只在开启后出现，平时列表保持干净。
+			const [selectMode, setSelectMode] = useState(false)
+			// 搜索词：按 id / 名称 / 用途 / 工具名过滤，作用于列表与全选。
+			const [query, setQuery] = useState('')
 
 			const showToast = useCallback((text) => {
 				toastSeqRef.current += 1
@@ -1703,6 +2004,68 @@ window.__ModuleLoader__.load({
 
 			const toastNode = h(Toast, { toast, onDone: clearToast })
 
+			// 搜索：大小写不敏感，匹配 id / 名称 / 用途 / 工具名。
+			// 空白查询等于不过滤，列表保持完整。
+			const keyword = query.trim().toLowerCase()
+			const visiblePresets = keyword === ''
+				? state.presets
+				: state.presets.filter((p) => [p.id, p.name, p.description, ...(p.tools || [])]
+					.some((field) => typeof field === 'string' && field.toLowerCase().includes(keyword)))
+
+			// 选中项先和当前清单对账：reload 失败或清单变短时，残留 ID 不算进批量操作。
+			// 只认「当前看得见的」选中项：搜索把某行滤掉后，它不该被批量删除波及。
+			const selectedIds = visiblePresets.map((p) => p.id).filter((id) => selected.has(id))
+			const selectedCount = selectedIds.length
+			const allSelected = visiblePresets.length > 0 && selectedCount === visiblePresets.length
+
+			const toggleSelect = useCallback((id) => {
+				setBulkConfirming(false)
+				setSelected((old) => {
+					const next = new Set(old)
+					if (next.has(id)) next.delete(id)
+					else next.add(id)
+					return next
+				})
+			}, [])
+
+			// 全选只管当前看得见的行：搜索后点全选，不该把被滤掉的行也选上。
+			const toggleSelectAll = useCallback(() => {
+				setBulkConfirming(false)
+				setSelected((old) => {
+					const ids = visiblePresets.map((p) => p.id)
+					const all = ids.length > 0 && ids.every((id) => old.has(id))
+					if (!all) return new Set([...old, ...ids])
+					const next = new Set(old)
+					for (const id of ids) next.delete(id)
+					return next
+				})
+			}, [visiblePresets])
+
+			// 退出选择模式：清空选择 + 收起复选框，列表回到干净状态。
+			const exitSelectMode = useCallback(() => {
+				setBulkConfirming(false)
+				setBulkError('')
+				setSelected(new Set())
+				setSelectMode(false)
+			}, [])
+
+			// 批量动作一次请求只写一次配置（插件只重启一次），所以 N 份预设
+			// 也只发一个 POST，不会被「写后工具表失效」卡住。
+			const runBulk = useCallback(async (body, toastText) => {
+				setBusy(true)
+				setBulkError('')
+				try {
+					await api(body)
+					setBulkConfirming(false)
+					setSelected(new Set())
+					await reload()
+					if (toastText) showToast(toastText)
+				} catch (err) {
+					setBulkError(String(err.message || err))
+				} finally {
+					setBusy(false)
+				}
+			}, [reload, showToast])
 			if (editing) {
 				return h(React.Fragment, null,
 					h(Editor, {
@@ -1722,6 +2085,7 @@ window.__ModuleLoader__.load({
 
 			const enabledCount = state.presets.filter((p) => p.enabled !== false).length
 			const createPreset = () => setEditing(blankDraft(state.presets.map((p) => p.id)))
+
 
 			return h('div', { className: 'af-shell' },
 				toastNode,
@@ -1780,13 +2144,104 @@ window.__ModuleLoader__.load({
 							: h('div', null,
 								state.presets.length > 0
 									? h('div', { className: 'af-section-head' },
-										h('h2', { className: 'af-section-title' }, '预设列表'),
+										selectMode
+											? h('div', { className: 'af-section-left' },
+												h(Checkbox, {
+													checked: allSelected,
+													mixed: selectedCount > 0 && !allSelected,
+													disabled: busy,
+													label: '全选预设',
+													title: allSelected ? '取消全选' : '全选',
+													onChange: toggleSelectAll,
+												}),
+												h('h2', { className: 'af-section-title' }, '预设列表'),
+											)
+											: h('h2', { className: 'af-section-title' }, '预设列表'),
+										h('div', { className: 'af-search' },
+											h(Icon, { name: 'search', size: 13 }),
+											h('input', {
+												type: 'search',
+												className: 'af-search-input',
+												value: query,
+												placeholder: '搜索预设',
+												'aria-label': '搜索预设',
+												disabled: busy,
+												onChange: (e) => setQuery(e.target.value),
+											}),
+											query !== ''
+												? h('button', {
+													type: 'button',
+													className: 'af-search-clear',
+													'aria-label': '清空搜索',
+													title: '清空搜索',
+													onClick: () => setQuery(''),
+												}, h(Icon, { name: 'close', size: 11 }))
+												: null,
+										),
+										// 批量选择入口放在列表标题这一行，用图标按钮，不占页头。
+										h(IconButton, {
+											icon: 'selectAll',
+											label: selectMode ? '退出批量选择' : '批量选择',
+											pressed: selectMode,
+											disabled: busy,
+											onClick: () => (selectMode ? exitSelectMode() : setSelectMode(true)),
+										}),
 									)
 									: null,
-								h('div', { className: 'af-list' },
-									state.presets.map((p) => h(PresetRow, {
+								// 批量条独立一行：左边说清选中数与后果，右边放动作。
+								selectMode && selectedCount > 0
+									? h('div', { className: 'af-bulk-bar' },
+										h('span', { className: 'af-bulk-bar-text' },
+											bulkConfirming
+												? '删除选中的 ' + selectedCount + ' 个预设？删除后无法恢复。'
+												: '已选 ' + selectedCount + ' 个预设'),
+										bulkConfirming
+											? h('div', { className: 'af-bulk-actions' },
+												h(IconButton, {
+													icon: 'check', danger: true, disabled: busy, ariaBusy: busy,
+													label: '确认删除选中的 ' + selectedCount + ' 个预设',
+													onClick: () => runBulk({ action: 'delete', ids: selectedIds }, '已删除 ' + selectedCount + ' 个预设'),
+												}),
+												h(IconButton, {
+													icon: 'close', disabled: busy,
+													label: '取消删除',
+													onClick: () => setBulkConfirming(false),
+												}),
+											)
+											: h('div', { className: 'af-bulk-actions' },
+												h(Button, {
+													small: true, outline: true, disabled: busy,
+													onClick: () => runBulk({ action: 'setEnabled', ids: selectedIds, enabled: true }, '已启用 ' + selectedCount + ' 个预设'),
+												}, '启用'),
+												h(Button, {
+													small: true, outline: true, disabled: busy,
+													onClick: () => runBulk({ action: 'setEnabled', ids: selectedIds, enabled: false }, '已停用 ' + selectedCount + ' 个预设'),
+												}, '停用'),
+												h(IconButton, {
+													icon: 'trash', danger: true, disabled: busy,
+													label: '删除选中的 ' + selectedCount + ' 个预设',
+													onClick: () => setBulkConfirming(true),
+												}),
+												h(Button, { small: true, disabled: busy, onClick: exitSelectMode }, '退出批量'),
+											),
+									)
+									: null,
+								bulkError ? h('div', { className: 'af-inline-error', role: 'alert' }, bulkError) : null,
+								visiblePresets.length === 0
+									? h('div', { className: 'af-empty-search' },
+										h('p', { className: 'af-empty-text' },
+											'没有匹配「' + query.trim() + '」的预设。换一个关键词，或清空搜索看全部。'),
+										h(Button, { outline: true, small: true, onClick: () => setQuery('') }, '清空搜索'),
+									)
+									: h('div', { className: 'af-list' },
+									visiblePresets.map((p) => h(PresetRow, {
 										key: p.id, preset: p,
 										availableModels: state.availableModels,
+										busy,
+										selectMode,
+										selected: selected.has(p.id),
+										onToggleSelect: toggleSelect,
+										onBusy: setBusy,
 										onEdit: (preset) => setEditing({ ...preset, model: preset.model || '', reasoningEffort: preset.reasoningEffort || '', tools: preset.tools || [], isNew: false }),
 										onChanged: reload,
 										onToast: showToast,

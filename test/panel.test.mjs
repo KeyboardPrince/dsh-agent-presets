@@ -97,6 +97,80 @@ await post({ action: 'delete', id: 'tester-v2' })
 const r7 = await post({ action: 'hack' })
 assert('未知 action 被拒', r7.status === 400)
 
+// ── 批量开关 / 批量删除 ──────────────────────────────────────────────
+// 先把清单恢复成已知的四份种子，批量断言才好数。
+for (const p of presets) await post({ action: 'delete', id: p.id })
+for (const p of SEED) await post({ action: 'upsert', originalId: null, preset: p })
+assert('批量测试前清单回到四份种子', presets.length === 4)
+
+const rBatchOff = await post({ action: 'setEnabled', ids: ['researcher', 'coder'], enabled: false })
+assert('批量停用成功', rBatchOff.data.ok && saved.length === 4)
+assert('批量停用只动选中的两份',
+	saved.find(p => p.id === 'researcher').enabled === false &&
+	saved.find(p => p.id === 'coder').enabled === false &&
+	saved.find(p => p.id === 'reviewer').enabled === true &&
+	saved.find(p => p.id === 'writer').enabled === true)
+assert('批量停用不改变顺序', saved.map(p => p.id).join(',') === 'researcher,coder,reviewer,writer')
+assert('批量停用不丢字段', saved.find(p => p.id === 'researcher').systemPrompt === '你是资料搜集员。')
+
+const rBatchOn = await post({ action: 'setEnabled', ids: ['researcher', 'coder'], enabled: true })
+assert('批量启用成功', rBatchOn.data.ok && saved.every(p => p.enabled === true))
+
+const rBatchDelete = await post({ action: 'delete', ids: ['coder', 'writer'] })
+assert('批量删除成功且只剩两份', rBatchDelete.data.ok && saved.length === 2 && saved.map(p => p.id).join(',') === 'researcher,reviewer')
+
+// 批量操作要么全成要么全不成：清单里没有的 ID 整批拒绝，不能删一半。
+const beforePartial = structuredClone(presets)
+const rPartial = await post({ action: 'delete', ids: ['researcher', 'nope'] })
+assert('批量删除含不存在的 ID 整批拒绝且不改清单',
+	rPartial.status === 400 && !rPartial.data.ok && JSON.stringify(presets) === JSON.stringify(beforePartial))
+const rPartialEnable = await post({ action: 'setEnabled', ids: ['reviewer', 'nope'], enabled: false })
+assert('批量开关含不存在的 ID 整批拒绝且不改清单',
+	rPartialEnable.status === 400 && !rPartialEnable.data.ok && JSON.stringify(presets) === JSON.stringify(beforePartial))
+
+assert('批量删除空数组被拒', (await post({ action: 'delete', ids: [] })).status === 400)
+assert('批量开关空数组被拒', (await post({ action: 'setEnabled', ids: [], enabled: false })).status === 400)
+assert('批量删除缺 ids 被拒', (await post({ action: 'delete' })).status === 400)
+assert('批量开关缺 ids 被拒', (await post({ action: 'setEnabled', enabled: false })).status === 400)
+assert('批量开关缺 enabled 被拒', (await post({ action: 'setEnabled', ids: ['researcher'] })).status === 400)
+assert('批量开关非布尔 enabled 被拒', (await post({ action: 'setEnabled', ids: ['researcher'], enabled: 'yes' })).status === 400)
+assert('批量 ids 里有非字符串被拒', (await post({ action: 'delete', ids: ['researcher', 1] })).status === 400)
+assert('批量 ids 里有空字符串被拒', (await post({ action: 'delete', ids: ['researcher', ''] })).status === 400)
+
+// 单条 delete 仍然可用（老面板/脚本还在用），且 id 优先于 ids。
+assert('单条 delete 仍可用', (await post({ action: 'delete', id: 'writer' })).data.ok)
+assert('单条与批量同时传时按 id 走', (await post({ action: 'delete', id: 'reviewer', ids: ['researcher'] })).data.ok && presets.length === 1 && presets[0].id === 'researcher')
+// 重复 ID 去重后只算一份。
+await post({ action: 'upsert', originalId: null, preset: SEED[1] })
+assert('批量 ids 重复不报错', (await post({ action: 'delete', ids: ['coder', 'coder'] })).data.ok && presets.length === 1)
+
+// 批量动作与单条动作并发时同样不能丢修改（串行写锁里基于最新 current 计算）。
+let bulkHandler
+let bulkPresets = SEED.map((p) => ({ ...p }))
+let bulkChain = Promise.resolve()
+registerPanel(
+	{ connection: { fetch: { register: (r) => { bulkHandler = r.fetch; return () => {} } } } },
+	{
+		getPresets: () => bulkPresets,
+		writePresets: (update) => {
+			bulkChain = bulkChain.then(() => { bulkPresets = update(bulkPresets) })
+			return bulkChain
+		},
+	},
+)
+const sendBulk = (body) => bulkHandler(new Request(url, { method: 'POST', body: JSON.stringify(body) }))
+await Promise.all([
+	sendBulk({ action: 'setEnabled', ids: ['researcher', 'coder'], enabled: false }),
+	sendBulk({ action: 'delete', ids: ['writer'] }),
+	sendBulk({ action: 'setEnabled', ids: ['reviewer'], enabled: false }),
+])
+assert('并发批量操作不丢修改',
+	bulkPresets.length === 3 &&
+	bulkPresets.find(p => p.id === 'researcher').enabled === false &&
+	bulkPresets.find(p => p.id === 'coder').enabled === false &&
+	bulkPresets.find(p => p.id === 'reviewer').enabled === false &&
+	!bulkPresets.some(p => p.id === 'writer'))
+
 // originalId: null 明确表示“新建”，手填已有 ID 只能报冲突，不能覆盖旧预设。
 const beforeCreateClash = structuredClone(presets)
 const rCreateClash = await post({ action: 'upsert', originalId: null, preset: { ...p2, id: 'researcher', name: '误覆盖' } })
