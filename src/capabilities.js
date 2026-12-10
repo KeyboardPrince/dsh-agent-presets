@@ -4,17 +4,395 @@
  * 安全探测当前 DSH 宿主的运行平台、已注册工具和已接入 MCP Server 清单，
  * 让面板和 AI 工具无需硬编码即可感知宿主真实能力。
  *
+ * MCP Server 多源合并（只读，不接触密钥/URL/Token 等敏感字段）：
+ * 1. 可选 `ctx.get('mcp')` 服务；
+ * 2. 实时 `ctx.get('configEditor').configuration()` 中的 `@deepseek-ai/dsh-mcp-client` 等 MCP 插件项；
+ * 3. 全局 `ctx.get('tools')` 与活跃根 Agent 工具注册表中的 MCP 命名空间工具（支持 `mcp__<server>__<tool>`、`mcp_<server>__<tool>`、`<server>__<tool>`）；
+ * 4. 真实宿主环境下只读兜底扫描 `~/.dsh/profiles/<profile>/cordis*.yml` 与 `.dsh/mcp.json`。
+ *
  * @module dsh-agent-presets/capabilities
  */
 
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
+import { homedir } from 'node:os'
+import { join } from 'node:path'
 import { KNOWN_TOOLS } from './config.js'
+
+const SAFE_SERVER_ID = /^[A-Za-z0-9._-]+$/
+
+function stripYamlQuotes(text) {
+	if (typeof text !== 'string') return ''
+	const s = text.trim()
+	if (s.startsWith('"') && s.endsWith('"') && s.length >= 2) {
+		try {
+			return JSON.parse(s)
+		} catch {
+			return s.slice(1, -1)
+		}
+	}
+	if (s.startsWith('\'') && s.endsWith('\'') && s.length >= 2) {
+		return s.slice(1, -1).replace(/''/g, '\'')
+	}
+	// 去除未加引号值末尾的行内注释（如 `magpie # comment`）
+	const hashIdx = s.indexOf(' #')
+	return (hashIdx >= 0 ? s.slice(0, hashIdx) : s).trim()
+}
+
+function isDirEntry(parentDir, entry) {
+	if (entry.isDirectory()) return true
+	if (entry.isFile()) return false
+	try {
+		return statSync(join(parentDir, entry.name)).isDirectory()
+	} catch {
+		return false
+	}
+}
+
+/** 合并一条 MCP Server 记录到目标 Map（保留更丰富的 transport 与 toolCount）。 */
+function mergeMcpServer(mcpMap, info) {
+	const rawId = typeof info?.id === 'string' ? info.id.trim() : ''
+	if (!rawId || !SAFE_SERVER_ID.test(rawId)) return
+	const existing = mcpMap.get(rawId)
+	if (existing) {
+		if (!existing.name || existing.name === existing.id) {
+			if (typeof info.name === 'string' && info.name.trim()) existing.name = info.name.trim()
+		}
+		if (!existing.transport && typeof info.transport === 'string' && info.transport.trim()) {
+			existing.transport = info.transport.trim()
+		}
+		if (typeof info.toolCount === 'number' && info.toolCount > 0) {
+			existing.toolCount = Math.max(existing.toolCount ?? 0, info.toolCount)
+		}
+		return
+	}
+	const entry = {
+		id: rawId,
+		name: (typeof info.name === 'string' && info.name.trim()) || rawId,
+		toolCount: typeof info.toolCount === 'number' ? info.toolCount : undefined,
+	}
+	if (typeof info.transport === 'string' && info.transport.trim()) {
+		entry.transport = info.transport.trim()
+	}
+	mcpMap.set(rawId, entry)
+}
+
+/**
+ * 从工具名或工具对象解析 MCP Server 名称。
+ * 支持：
+ * - `item.serverName` / `item.mcpServer`
+ * - `mcp__<server>__<tool>`（如 `mcp__magpie__context7__query-docs`）
+ * - `mcp_<server>__<tool>`（如 `mcp_context7__query_docs`）
+ * - `<server>__<tool>`（如 `github__list_issues`）
+ */
+export function extractMcpServerFromTool(item) {
+	if (item && typeof item === 'object') {
+		const explicit = item.serverName ?? item.mcpServer ?? item.server
+		if (typeof explicit === 'string' && explicit.trim() !== '') {
+			return explicit.trim()
+		}
+	}
+	const name = typeof item === 'string' ? item : item?.name
+	if (typeof name !== 'string' || !name.includes('__')) return null
+	const parts = name.split('__')
+	if (parts.length >= 3 && parts[0].toLowerCase() === 'mcp') {
+		const srv = parts[1].trim()
+		return srv && SAFE_SERVER_ID.test(srv) ? srv : null
+	}
+	const first = parts[0].trim()
+	if (!first || first.startsWith('_')) return null
+	const stripped = first.startsWith('mcp_') ? first.slice(4) : first
+	if (!stripped || stripped.toLowerCase() === 'mcp') return null
+	return SAFE_SERVER_ID.test(stripped) ? stripped : null
+}
+
+/** 从工具服务对象（兼容多种 Cordis / DSH 注册表接口形态）安全读取工具清单。 */
+function collectToolsFromService(toolsService) {
+	if (!toolsService || typeof toolsService !== 'object') return []
+	const candidates = [
+		() => (typeof toolsService.list === 'function' ? toolsService.list() : null),
+		() => (typeof toolsService.all === 'function' ? toolsService.all() : null),
+		() => (typeof toolsService.definitions === 'function' ? toolsService.definitions() : null),
+		() => (typeof toolsService.getAll === 'function' ? toolsService.getAll() : null),
+		() => (typeof toolsService.values === 'function' ? [...toolsService.values()] : null),
+		() => (Array.isArray(toolsService.entries) ? toolsService.entries : null),
+		() => (toolsService.entries instanceof Map ? [...toolsService.entries.values()] : null),
+		() => (Array.isArray(toolsService.tools) ? toolsService.tools : null),
+		() => (toolsService.tools instanceof Map ? [...toolsService.tools.values()] : null),
+		() => (toolsService.map instanceof Map ? [...toolsService.map.values()] : null),
+		() => (toolsService.registry instanceof Map ? [...toolsService.registry.values()] : null),
+		() => (typeof toolsService[Symbol.iterator] === 'function' ? [...toolsService] : null),
+	]
+	for (const read of candidates) {
+		try {
+			const res = read()
+			if (res && (Array.isArray(res) || typeof res[Symbol.iterator] === 'function')) {
+				const arr = Array.isArray(res) ? res : [...res]
+				if (arr.length > 0) return arr
+			}
+		} catch {
+			// 尝试下一种接口形态
+		}
+	}
+	return []
+}
+
+/** 递归检查 `configEditor.configuration()` 返回的插件条目，提取启用的 MCP Client 插件。 */
+function collectMcpFromConfigRows(rows, mcpMap) {
+	if (!Array.isArray(rows)) return
+	for (const row of rows) {
+		if (!row || typeof row !== 'object') continue
+		if (Array.isArray(row.insert)) {
+			collectMcpFromConfigRows(row.insert, mcpMap)
+			continue
+		}
+		const pluginName = row?.entry?.options?.name ?? row?.entry?.name ?? row?.name
+		const pluginId = row?.entry?.options?.id ?? row?.entry?.id ?? row?.id
+		const disabled =
+			row?.entry?.options?.disabled === true ||
+			row?.entry?.disabled === true ||
+			row?.disabled === true ||
+			row?.override?.disabled === true
+		if (disabled) continue
+
+		const cfgCandidates = [
+			row?.entry?.options?.config,
+			row?.entry?.config,
+			row?.config,
+			row?.value,
+			row?.resolved,
+			row?.override,
+		].filter((c) => c && typeof c === 'object' && !Array.isArray(c))
+
+		let serverName = ''
+		let transport = ''
+		for (const cfg of cfgCandidates) {
+			if (typeof cfg.serverName === 'string' && cfg.serverName.trim()) {
+				serverName = cfg.serverName.trim()
+			}
+			if (typeof cfg.transport === 'string' && cfg.transport.trim()) {
+				transport = cfg.transport.trim()
+			}
+		}
+
+		const isMcpPlugin = (typeof pluginName === 'string' && /(?:^|[-/])mcp(?:-client)?$/i.test(pluginName))
+			|| (typeof pluginName === 'string' && /dsh-mcp/i.test(pluginName))
+		if (isMcpPlugin || serverName) {
+			const id = serverName || (typeof pluginId === 'string' ? pluginId.trim() : '')
+			if (id) {
+				mergeMcpServer(mcpMap, { id, name: id, transport })
+			}
+		}
+	}
+}
+
+/**
+ * 零依赖、只读解析 DSH Cordis YAML（`cordis.yml` / `cordis.patch.yml`）中的 MCP Client 插件项。
+ * 仅提取 `id` / `name` / `disabled` / `config.serverName` / `config.transport`，
+ * 绝不读取或透出 `url` / `headers` / `env` / `token` 等敏感字段。
+ */
+export function parseMcpServersFromCordisYaml(yamlText) {
+	const servers = []
+	const disabledPluginIds = new Set()
+	if (typeof yamlText !== 'string' || yamlText.trim() === '') {
+		return { servers, disabledPluginIds }
+	}
+	const lines = yamlText.replace(/^\uFEFF/, '').replace(/\r\n/g, '\n').split('\n')
+
+	let current = null
+	let inConfig = false
+	let configIndent = -1
+
+	const flush = () => {
+		if (!current) return
+		if (current.disabled) {
+			if (current.id) disabledPluginIds.add(current.id)
+		} else {
+			const isMcp = /dsh-mcp|(?:^|[-/])mcp(?:-client)?$/i.test(current.name)
+			if (isMcp || current.serverName) {
+				const serverId = current.serverName || current.id
+				if (serverId && SAFE_SERVER_ID.test(serverId)) {
+					servers.push({
+						id: serverId,
+						pluginId: current.id || '',
+						name: serverId,
+						transport: current.transport || undefined,
+					})
+				}
+			}
+		}
+		current = null
+		inConfig = false
+		configIndent = -1
+	}
+
+	const applyEntryKey = (key, rawVal, indent) => {
+		if (!current) return
+		if (key === 'config' && rawVal === '') {
+			inConfig = true
+			configIndent = indent
+			return
+		}
+		if (inConfig && indent > configIndent) {
+			if (key === 'serverName') current.serverName = stripYamlQuotes(rawVal)
+			else if (key === 'transport') current.transport = stripYamlQuotes(rawVal)
+			return
+		}
+		if (inConfig && indent <= configIndent) {
+			inConfig = false
+			configIndent = -1
+		}
+		if (key === 'id') current.id = stripYamlQuotes(rawVal)
+		else if (key === 'name') current.name = stripYamlQuotes(rawVal)
+		else if (key === 'disabled') current.disabled = stripYamlQuotes(rawVal).toLowerCase() === 'true'
+	}
+
+	for (const rawLine of lines) {
+		const trimmed = rawLine.trim()
+		if (trimmed === '' || trimmed.startsWith('#')) continue
+		const indent = rawLine.length - rawLine.trimStart().length
+
+		// `- insert:` 是 patch 包装节点，不是单个插件条目
+		if (/^-\s+insert\s*:\s*$/.test(trimmed)) {
+			flush()
+			continue
+		}
+
+		// 新的列表条目（如 `- id: ...` 或 `    - id: ...`）
+		const listMatch = rawLine.match(/^(\s*)-\s+([A-Za-z0-9_-]+)\s*:(.*)$/)
+		if (listMatch) {
+			const itemIndent = listMatch[1].length
+			// 若当前处于 config 内部且这是更深缩进的数组项（如 models / allowedModels），忽略
+			if (current && inConfig && itemIndent > configIndent) continue
+			flush()
+			current = { indent: itemIndent, id: '', name: '', disabled: false, serverName: '', transport: '' }
+			applyEntryKey(listMatch[2], listMatch[3].trim(), itemIndent + 2)
+			continue
+		}
+
+		if (!current) continue
+		if (indent <= current.indent) {
+			flush()
+			continue
+		}
+		const kvMatch = rawLine.match(/^(\s*)([A-Za-z0-9_-]+)\s*:(.*)$/)
+		if (!kvMatch) continue
+		applyEntryKey(kvMatch[2], kvMatch[3].trim(), kvMatch[1].length)
+	}
+	flush()
+	return { servers, disabledPluginIds }
+}
+
+/** 只读解析 `mcp.json`（`{ mcpServers: { id: { transport/type, disabled } } }`），仅提取 Server 标识。 */
+export function parseMcpServersFromJson(jsonText) {
+	const servers = []
+	try {
+		const parsed = JSON.parse(jsonText)
+		const map = parsed?.mcpServers ?? parsed?.servers
+		if (map && typeof map === 'object' && !Array.isArray(map)) {
+			for (const [key, cfg] of Object.entries(map)) {
+				if (!key || !SAFE_SERVER_ID.test(key)) continue
+				if (cfg && typeof cfg === 'object' && (cfg.disabled === true || cfg.enabled === false)) continue
+				const transport = typeof cfg?.transport === 'string'
+					? cfg.transport.trim()
+					: (typeof cfg?.type === 'string' ? cfg.type.trim() : undefined)
+				servers.push({
+					id: key,
+					name: (typeof cfg?.name === 'string' && cfg.name.trim()) || key,
+					transport,
+				})
+			}
+		}
+	} catch {
+		// 忽略损坏的 JSON
+	}
+	return servers
+}
+
+/** 只读扫描本地 DSH profile 的 `cordis*.yml` 与 `.dsh/mcp.json` 作为兜底发现源。 */
+function scanLocalMcpConfigs(mcpMap, options = {}) {
+	let dshHome = typeof options.dshHome === 'string' && options.dshHome.trim() ? options.dshHome.trim() : null
+	if (!dshHome) {
+		try {
+			const h = homedir()
+			if (h) dshHome = join(h, '.dsh')
+		} catch {
+			dshHome = null
+		}
+	}
+
+	const yamlFiles = []
+	if (dshHome) {
+		const profilesDir = join(dshHome, 'profiles')
+		if (existsSync(profilesDir)) {
+			try {
+				const entries = readdirSync(profilesDir, { withFileTypes: true })
+				const names = entries
+					.filter((e) => !e.name.startsWith('.') && isDirEntry(profilesDir, e))
+					.map((e) => e.name)
+					.sort((a, b) => (a === 'desktop' ? -1 : b === 'desktop' ? 1 : a.localeCompare(b)))
+				for (const name of names) {
+					const base = join(profilesDir, name)
+					const mainYml = join(base, 'cordis.yml')
+					const patchYml = join(base, 'cordis.patch.yml')
+					if (existsSync(mainYml) || existsSync(patchYml)) {
+						yamlFiles.push({ mainYml, patchYml })
+					}
+				}
+			} catch {
+				// ignore
+			}
+		}
+	}
+
+	for (const { mainYml, patchYml } of yamlFiles) {
+		let patchParsed = { servers: [], disabledPluginIds: new Set() }
+		if (existsSync(patchYml)) {
+			try {
+				patchParsed = parseMcpServersFromCordisYaml(readFileSync(patchYml, 'utf8'))
+			} catch {
+				// ignore
+			}
+		}
+		if (existsSync(mainYml)) {
+			try {
+				const mainParsed = parseMcpServersFromCordisYaml(readFileSync(mainYml, 'utf8'))
+				for (const srv of mainParsed.servers) {
+					if (srv.pluginId && patchParsed.disabledPluginIds.has(srv.pluginId)) continue
+					mergeMcpServer(mcpMap, srv)
+				}
+			} catch {
+				// ignore
+			}
+		}
+		for (const srv of patchParsed.servers) {
+			mergeMcpServer(mcpMap, srv)
+		}
+	}
+
+	const jsonPaths = []
+	if (dshHome) jsonPaths.push(join(dshHome, 'mcp.json'))
+	if (typeof options.workspaceRoot === 'string' && options.workspaceRoot.trim()) {
+		jsonPaths.push(join(options.workspaceRoot.trim(), '.dsh', 'mcp.json'))
+	}
+	for (const p of jsonPaths) {
+		if (!existsSync(p)) continue
+		try {
+			for (const srv of parseMcpServersFromJson(readFileSync(p, 'utf8'))) {
+				mergeMcpServer(mcpMap, srv)
+			}
+		} catch {
+			// ignore
+		}
+	}
+}
 
 /**
  * 从宿主上下文动态探测可用能力（全部可选服务安全兜底，永不抛错）。
  *
  * @param ctx - Cordis 上下文。
+ * @param options - 可选探测配置（`scanLocalFiles`、`dshHome`、`workspaceRoot`）。
  */
-export async function discoverCapabilities(ctx) {
+export async function discoverCapabilities(ctx, options = {}) {
 	const mcpMap = new Map()
 
 	// 1. 尝试从可选 mcp 服务读取已配置 Server 清单
@@ -23,19 +401,21 @@ export async function discoverCapabilities(ctx) {
 		try {
 			const rawServers = typeof mcpService.listServers === 'function'
 				? await mcpService.listServers()
-				: (Array.isArray(mcpService.servers) ? mcpService.servers : [])
+				: typeof mcpService.getServers === 'function'
+					? await mcpService.getServers()
+					: (Array.isArray(mcpService.servers)
+						? mcpService.servers
+						: (mcpService.servers instanceof Map ? [...mcpService.servers.values()] : []))
 			if (Array.isArray(rawServers)) {
 				for (const server of rawServers) {
-					const id = typeof server === 'string' ? server : (server?.id || server?.name)
+					const id = typeof server === 'string' ? server : (server?.id || server?.serverName || server?.name)
 					if (typeof id !== 'string' || id.trim() === '') continue
-					const cleanId = id.trim()
-					if (!mcpMap.has(cleanId)) {
-						mcpMap.set(cleanId, {
-							id: cleanId,
-							name: (typeof server === 'object' && typeof server?.label === 'string' && server.label) || cleanId,
-							toolCount: typeof server?.toolCount === 'number' ? server.toolCount : undefined,
-						})
-					}
+					mergeMcpServer(mcpMap, {
+						id: id.trim(),
+						name: (typeof server === 'object' && (server?.label || server?.name)) || id.trim(),
+						transport: typeof server === 'object' ? server?.transport : undefined,
+						toolCount: typeof server?.toolCount === 'number' ? server.toolCount : undefined,
+					})
 				}
 			}
 		} catch {
@@ -43,35 +423,66 @@ export async function discoverCapabilities(ctx) {
 		}
 	}
 
-	// 2. 尝试从全局 tools 注册表里自动归纳 MCP / 插件命名空间工具（如 mcp_github__search 或 github__list_issues）
-	const toolsService = ctx?.get?.('tools')
-	const discoveredTools = []
-	if (toolsService) {
+	// 2. 尝试从 Cordis configEditor.configuration() 读取实时生效的 @deepseek-ai/dsh-mcp-client 插件项
+	const configEditor = ctx?.get?.('configEditor')
+	if (configEditor && typeof configEditor.configuration === 'function') {
 		try {
-			const list = typeof toolsService.list === 'function'
-				? toolsService.list()
-				: (Array.isArray(toolsService.entries) ? toolsService.entries : [])
-			if (Array.isArray(list)) {
-				for (const item of list) {
-					const name = typeof item === 'string' ? item : item?.name
-					if (typeof name !== 'string' || name === '') continue
-					discoveredTools.push(name)
-					const sep = name.indexOf('__')
-					if (sep > 0) {
-						const serverId = name.slice(0, sep).replace(/^mcp_/, '')
-						if (!serverId) continue
-						const existing = mcpMap.get(serverId)
-						if (existing) {
-							existing.toolCount = (existing.toolCount ?? 0) + 1
-						} else {
-							mcpMap.set(serverId, { id: serverId, name: serverId, toolCount: 1 })
-						}
-					}
-				}
-			}
+			collectMcpFromConfigRows(configEditor.configuration(), mcpMap)
 		} catch {
 			// ignore
 		}
+	}
+
+	// 3. 尝试从全局 tools 注册表及活跃根 Agent 的 tools 归纳 MCP 命名空间工具与工具数
+	const seenToolNames = new Set()
+	const serverToolCounts = new Map()
+	const ingestTools = (list) => {
+		for (const item of list) {
+			const name = typeof item === 'string' ? item : item?.name
+			if (typeof name !== 'string' || name === '') continue
+			if (seenToolNames.has(name)) continue
+			seenToolNames.add(name)
+			const serverId = extractMcpServerFromTool(item)
+			if (!serverId) continue
+			serverToolCounts.set(serverId, (serverToolCounts.get(serverId) ?? 0) + 1)
+		}
+	}
+
+	const toolsService = ctx?.get?.('tools')
+	if (toolsService) {
+		ingestTools(collectToolsFromService(toolsService))
+	}
+
+	// 部分 DSH 工具仅镜像在根 Agent 的子作用域（agent.ctx.tools），安全补扫活跃根 Agent
+	try {
+		const agentsList = typeof ctx?.agents?.list === 'function' ? ctx.agents.list() : []
+		if (Array.isArray(agentsList)) {
+			let checked = 0
+			for (const agent of agentsList) {
+				if (checked >= 8) break
+				if (!agent || agent.session?.header?.origin === 'subagent') continue
+				checked++
+				const agentTools = agent.ctx?.get?.('tools') ?? agent.ctx?.tools
+				if (agentTools && agentTools !== toolsService) {
+					ingestTools(collectToolsFromService(agentTools))
+				}
+			}
+		}
+	} catch {
+		// ignore
+	}
+
+	for (const [serverId, count] of serverToolCounts.entries()) {
+		mergeMcpServer(mcpMap, { id: serverId, name: serverId, toolCount: count })
+	}
+
+	// 4. 真实 DSH 宿主环境下（或显式开启时）只读补扫本地 ~/.dsh/profiles/*/cordis*.yml 与 mcp.json
+	const isLiveHost = Boolean(ctx?.root || ctx?.get?.('connection'))
+	const shouldScanLocal = options.scanLocalFiles === true
+		|| Boolean(options.dshHome)
+		|| (options.scanLocalFiles !== false && isLiveHost)
+	if (shouldScanLocal) {
+		scanLocalMcpConfigs(mcpMap, options)
 	}
 
 	return {
@@ -79,6 +490,6 @@ export async function discoverCapabilities(ctx) {
 		defaultShellTool: process.platform === 'win32' ? 'pwsh' : 'bash',
 		builtinTools: KNOWN_TOOLS,
 		mcpServers: [...mcpMap.values()].sort((a, b) => a.id.localeCompare(b.id)),
-		discoveredToolCount: discoveredTools.length,
+		discoveredToolCount: seenToolNames.size,
 	}
 }

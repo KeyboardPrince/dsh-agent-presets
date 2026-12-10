@@ -348,16 +348,26 @@ function Editor(props) {
 					discoveredMcp.length > 0 ? h('div', { className: 'af-tool-group-items', style: { marginTop: 8 } },
 						discoveredMcp.map((srv) => {
 							const pressed = selectedMcpList.includes(srv.id)
+							const metaBits = []
+							if (srv.transport) metaBits.push(srv.transport)
+							if (typeof srv.toolCount === 'number' && srv.toolCount > 0) metaBits.push(srv.toolCount + ' tools')
 							return h('button', {
 								key: srv.id,
 								type: 'button',
 								className: 'af-chip-toggle',
 								disabled: busy,
 								'aria-pressed': pressed,
+								title: metaBits.length > 0 ? (srv.id + ' (' + metaBits.join(' · ') + ')') : srv.id,
 								onClick: () => toggleMcpServer(srv.id),
-							}, pressed ? h(Icon, { name: 'check', size: 12 }) : null, srv.id)
+							},
+								pressed ? h(Icon, { name: 'check', size: 12 }) : null,
+								srv.id,
+								typeof srv.toolCount === 'number' && srv.toolCount > 0
+									? h('span', { className: 'af-chip-meta' }, String(srv.toolCount))
+									: null,
+							)
 						}),
-					) : null,
+					) : h('div', { className: 'af-field-hint', style: { marginTop: 6 } }, t('fieldMcpEmpty')),
 				),
 				h(Field, { label: t('fieldSkills'), hint: t('fieldSkillsHint') },
 					availableSkills.length === 0 && missingSkills.length === 0

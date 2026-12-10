@@ -7,7 +7,7 @@ import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { buildDispatchTool, buildSavePresetTool, compileDispatchTask, runPresetPlayground } from '../index.js'
 import { buildClientSource } from '../scripts/build-client.mjs'
-import { discoverCapabilities } from '../src/capabilities.js'
+import { discoverCapabilities, extractMcpServerFromTool, parseMcpServersFromCordisYaml, parseMcpServersFromJson } from '../src/capabilities.js'
 import { validateConfig, validatePreset } from '../src/config.js'
 import { defineTool } from '../src/define-tool.js'
 import { estimateTokens, lintPreset } from '../src/linter.js'
@@ -83,6 +83,85 @@ const assert = (name, cond) => {
 		caps.mcpServers.length === 2 &&
 		caps.mcpServers.some((s) => s.id === 'github' && s.toolCount === 12) &&
 		caps.mcpServers.some((s) => s.id === 'context7' && s.toolCount === 2))
+
+	// DSH Cordis configEditor 中的 @deepseek-ai/dsh-mcp-client + 根 Agent 工具镜像 + mcp__<srv>__<tool>
+	const dshCaps = await discoverCapabilities({
+		get: (name) => {
+			if (name === 'configEditor') {
+				return {
+					configuration: () => [
+						{
+							entry: { options: { id: 'magpie-mcp-magpie', name: '@deepseek-ai/dsh-mcp-client' } },
+							override: { serverName: 'magpie', transport: 'streamable-http' },
+						},
+						{
+							entry: { options: { id: 'disabled-mcp', name: '@deepseek-ai/dsh-mcp-client', disabled: true } },
+							override: { serverName: 'off-srv', transport: 'stdio' },
+						},
+					],
+				}
+			}
+			return undefined
+		},
+		agents: {
+			list: () => [
+				{
+					id: 'root-1',
+					session: { header: {} },
+					ctx: {
+						tools: {
+							all: () => [
+								{ name: 'mcp__magpie__context7__query-docs' },
+								{ name: 'mcp__magpie__github__list_issues' },
+								{ name: 'mcp__notion__search' },
+							],
+						},
+					},
+				},
+			],
+		},
+	})
+	assert('discoverCapabilities 从 configEditor 读取 dsh-mcp-client 并合并根 Agent 工具数',
+		dshCaps.mcpServers.length === 2 &&
+		dshCaps.mcpServers.some((s) => s.id === 'magpie' && s.transport === 'streamable-http' && s.toolCount === 2) &&
+		dshCaps.mcpServers.some((s) => s.id === 'notion' && s.toolCount === 1) &&
+		!dshCaps.mcpServers.some((s) => s.id === 'off-srv'))
+
+	assert('extractMcpServerFromTool 正确解析 mcp__server__tool / mcp_server__tool / server__tool',
+		extractMcpServerFromTool('mcp__magpie__context7__query-docs') === 'magpie' &&
+		extractMcpServerFromTool('mcp_context7__query_docs') === 'context7' &&
+		extractMcpServerFromTool('github__list_issues') === 'github' &&
+		extractMcpServerFromTool('read') === null)
+
+	const yamlParsed = parseMcpServersFromCordisYaml([
+		'- insert:',
+		'    # magpie',
+		'    - id: magpie-mcp-magpie',
+		'      name: "@deepseek-ai/dsh-mcp-client"',
+		'      config:',
+		'        serverName: "magpie"',
+		'        transport: "streamable-http"',
+		'        url: "https://example.invalid/secret"',
+		'- id: disabled-one',
+		'  name: "@deepseek-ai/dsh-mcp-client"',
+		'  disabled: true',
+		'  config:',
+		'    serverName: hidden-mcp',
+	].join('\n'))
+	assert('parseMcpServersFromCordisYaml 准确解析 insert 块内 MCP Server 且跳过 disabled 项',
+		yamlParsed.servers.length === 1 &&
+		yamlParsed.servers[0].id === 'magpie' &&
+		yamlParsed.servers[0].transport === 'streamable-http' &&
+		yamlParsed.disabledPluginIds.has('disabled-one'))
+
+	const jsonParsed = parseMcpServersFromJson(JSON.stringify({
+		mcpServers: {
+			fs: { type: 'stdio', command: 'npx' },
+			off: { type: 'http', disabled: true },
+		},
+	}))
+	assert('parseMcpServersFromJson 解析启用的 mcpServers 并过滤 disabled 项',
+		jsonParsed.length === 1 && jsonParsed[0].id === 'fs' && jsonParsed[0].transport === 'stdio')
 }
 
 // ── 4. Starter 模板库校验与跨平台适配 ─────────────────────────────────

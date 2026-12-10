@@ -17,7 +17,7 @@
 
 import { existsSync } from 'node:fs'
 import { homedir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { discoverCapabilities } from './src/capabilities.js'
 import { Config, KNOWN_TOOLS, ORCHESTRATION_POLICIES, PERSONA_MODES, RUNTIME_CONTEXT_MODES, validateConfig, validatePreset } from './src/config.js'
 import { defineTool } from './src/define-tool.js'
@@ -317,7 +317,10 @@ export function apply(ctx, config) {
 				getOrchestrationPolicy: readPolicy,
 				getCustomOrchestrationPrompt: readCustomPrompt,
 				getAvailableModels,
-				getCapabilities: () => discoverCapabilities(ctx),
+				getCapabilities: () => discoverCapabilities(ctx, {
+					workspaceRoot: store?.workspaceDir ? dirname(dirname(store.workspaceDir)) : undefined,
+					scanLocalFiles: true,
+				}),
 				getStorageMode: () => storageMode,
 				getPresetMeta: () => (store ? store.getMetaMap() : {}),
 				getTelemetry: () => telemetry.getStatsMap(readPresets().map((p) => p.id)),

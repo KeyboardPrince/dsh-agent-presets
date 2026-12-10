@@ -1098,6 +1098,12 @@ const CSS = `
   border-color: var(--dsh-plugin-accent);
   color: var(--dsh-plugin-accent);
 }
+.af-chip-meta {
+  font-size: 11px;
+  line-height: 16px;
+  color: var(--dsw-alias-label-tertiary);
+  font-variant-numeric: tabular-nums;
+}
 
 /* Skill 列表（.dsh/skills 目录） */
 .af-skill-list {

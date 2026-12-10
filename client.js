@@ -139,6 +139,7 @@ window.__ModuleLoader__.load({
 				fieldMcp: 'MCP 白名单',
 				fieldMcpHint: '勾选已发现的 MCP Server 或输入名称（逗号分隔），留空不额外授权。',
 				fieldMcpPh: '例如：github, context7',
+				fieldMcpEmpty: '未检测到已启用的 MCP Server，仍可手动输入名称或前缀。',
 				fieldSkills: '使用 Skill（.dsh/skills/*/SKILL.md）',
 				fieldSkillsHint: '仅扫描当前项目与全局 .dsh/skills 下的技能，勾选后启动子智能体时自动注入技能正文。',
 				fieldSkillsEmpty: '未在 .dsh/skills/*/SKILL.md 中发现本地技能。',
@@ -336,6 +337,7 @@ window.__ModuleLoader__.load({
 				fieldMcp: 'MCP Allowlist',
 				fieldMcpHint: 'Select discovered MCP servers or type comma-separated names.',
 				fieldMcpPh: 'e.g. github, context7',
+				fieldMcpEmpty: 'No enabled MCP servers detected; you can still enter names manually.',
 				fieldSkills: 'Skills (.dsh/skills/*/SKILL.md)',
 				fieldSkillsHint: 'Scans project and global .dsh/skills only; selected SKILL.md files are injected automatically.',
 				fieldSkillsEmpty: 'No local skills found in .dsh/skills/*/SKILL.md.',
@@ -1543,6 +1545,12 @@ window.__ModuleLoader__.load({
 		  background: var(--dsw-alias-interactive-bg-hover);
 		  border-color: var(--dsh-plugin-accent);
 		  color: var(--dsh-plugin-accent);
+		}
+		.af-chip-meta {
+		  font-size: 11px;
+		  line-height: 16px;
+		  color: var(--dsw-alias-label-tertiary);
+		  font-variant-numeric: tabular-nums;
 		}
 
 		/* Skill 列表（.dsh/skills 目录） */
@@ -3187,16 +3195,26 @@ window.__ModuleLoader__.load({
 							discoveredMcp.length > 0 ? h('div', { className: 'af-tool-group-items', style: { marginTop: 8 } },
 								discoveredMcp.map((srv) => {
 									const pressed = selectedMcpList.includes(srv.id)
+									const metaBits = []
+									if (srv.transport) metaBits.push(srv.transport)
+									if (typeof srv.toolCount === 'number' && srv.toolCount > 0) metaBits.push(srv.toolCount + ' tools')
 									return h('button', {
 										key: srv.id,
 										type: 'button',
 										className: 'af-chip-toggle',
 										disabled: busy,
 										'aria-pressed': pressed,
+										title: metaBits.length > 0 ? (srv.id + ' (' + metaBits.join(' · ') + ')') : srv.id,
 										onClick: () => toggleMcpServer(srv.id),
-									}, pressed ? h(Icon, { name: 'check', size: 12 }) : null, srv.id)
+									},
+										pressed ? h(Icon, { name: 'check', size: 12 }) : null,
+										srv.id,
+										typeof srv.toolCount === 'number' && srv.toolCount > 0
+											? h('span', { className: 'af-chip-meta' }, String(srv.toolCount))
+											: null,
+									)
 								}),
-							) : null,
+							) : h('div', { className: 'af-field-hint', style: { marginTop: 6 } }, t('fieldMcpEmpty')),
 						),
 						h(Field, { label: t('fieldSkills'), hint: t('fieldSkillsHint') },
 							availableSkills.length === 0 && missingSkills.length === 0
