@@ -17,11 +17,14 @@
 
 import { homedir } from 'node:os'
 import { join } from 'node:path'
-import { Config, KNOWN_TOOLS, PERSONA_MODES, RUNTIME_CONTEXT_MODES, validateConfig } from './src/config.js'
+import { discoverCapabilities } from './src/capabilities.js'
+import { Config, KNOWN_TOOLS, PERSONA_MODES, RUNTIME_CONTEXT_MODES, validateConfig, validatePreset } from './src/config.js'
 import { defineTool } from './src/define-tool.js'
 import { createHotRegistrar } from './src/hot-registrar.js'
+import { lintPreset } from './src/linter.js'
 import { registerPanel } from './src/panel.js'
 import { createPresetStore } from './src/store.js'
+import { extractTemplateVars, renderTemplate } from './src/template.js'
 import { buildPresetPlugins, classifyToolCapabilities, presetKey } from './src/tools-map.js'
 
 export { Config }
@@ -216,9 +219,11 @@ export function apply(ctx, config) {
 				getPresets: readPresets,
 				getOrchestration: readOrchestration,
 				getAvailableModels,
+				getCapabilities: () => discoverCapabilities(ctx),
 				getStorageMode: () => storageMode,
 				getPresetMeta: () => (store ? store.getMetaMap() : {}),
 				isWorkspaceAvailable: () => Boolean(store?.workspaceDir),
+				testRun: (req) => runPresetPlayground(ctx, req, readPresets()),
 				writePresets,
 				writeOrchestration,
 				...(store ? {
@@ -529,12 +534,16 @@ export function presetListText(enabled, orchestration = false, options = {}) {
 		const toolsText = Array.isArray(preset.tools) && preset.tools.length > 0
 			? preset.tools.join(', ')
 			: '无（纯推理）'
-		const caps = classifyToolCapabilities(preset.tools)
+		const caps = classifyToolCapabilities(preset.tools, preset.mcp)
 		const capsText = caps.length > 0 ? ` [${caps.join('+')}]` : ''
 		const tagsText = Array.isArray(preset.tags) && preset.tags.length > 0
 			? ` ${preset.tags.map((t) => `#${t}`).join(' ')}`
 			: ''
-		lines.push(`- ${preset.id}｜${preset.name}：${preset.description}${capsText}${tagsText}（工具：${toolsText}）`)
+		const vars = extractTemplateVars((preset.systemPrompt || '') + '\n' + (preset.outputContract || ''))
+		const varsText = vars.length > 0
+			? ` {vars: ${vars.map((v) => (v.required ? v.name : `${v.name}?`)).join(', ')}}`
+			: ''
+		lines.push(`- ${preset.id}｜${preset.name}：${preset.description}${capsText}${tagsText}${varsText}（工具：${toolsText}）`)
 	}
 	return lines.join('\n')
 }
@@ -547,7 +556,7 @@ function summarizePreset(preset, meta) {
 		description: preset.description,
 		enabled: preset.enabled !== false,
 		tools: preset.tools ?? [],
-		capabilities: classifyToolCapabilities(preset.tools),
+		capabilities: classifyToolCapabilities(preset.tools, preset.mcp),
 		prompt_length: typeof preset.systemPrompt === 'string' ? preset.systemPrompt.length : 0,
 	}
 	if (preset.model) summary.model = preset.model
@@ -555,6 +564,11 @@ function summarizePreset(preset, meta) {
 	if (preset.runtimeContext) summary.runtime_context = preset.runtimeContext
 	if (preset.personaMode) summary.persona_mode = preset.personaMode
 	if (Array.isArray(preset.tags) && preset.tags.length > 0) summary.tags = preset.tags
+	if (Array.isArray(preset.mcp) && preset.mcp.length > 0) summary.mcp = preset.mcp
+	if (preset.outputContract) summary.output_contract = preset.outputContract
+	if (Array.isArray(preset.extraPlugins) && preset.extraPlugins.length > 0) summary.extra_plugins = preset.extraPlugins
+	const vars = extractTemplateVars((preset.systemPrompt || '') + '\n' + (preset.outputContract || ''))
+	if (vars.length > 0) summary.variables = vars
 	if (meta?.scope) summary.scope = meta.scope
 	if (meta?.overridesUser) summary.overrides_user = true
 	if (typeof meta?.historyCount === 'number' && meta.historyCount > 0) summary.history_count = meta.historyCount
@@ -730,6 +744,28 @@ export function buildSavePresetTool(writePresets) {
 				items: { type: 'string' },
 				description: '可选分类标签数组（如 ["coding", "review"]）；传空数组 [] 可清空标签。',
 			},
+			mcp: {
+				type: 'array',
+				items: { type: 'string' },
+				description: '可选允许的 MCP Server 名称或工具前缀白名单（如 ["github", "context7"]）；传空数组 [] 可清空。',
+			},
+			output_contract: {
+				type: 'string',
+				description: '可选默认交付契约/输出验收要求（每次派发时自动附加，支持 {{var|default}}）；传空字符串 "" 可清除。',
+			},
+			extra_plugins: {
+				type: 'array',
+				items: {
+					type: 'object',
+					properties: {
+						id: { type: 'string' },
+						name: { type: 'string' },
+						config: { type: 'object', additionalProperties: true },
+					},
+					required: ['id', 'name'],
+				},
+				description: '可选高级透传的额外 DSH 插件行数组。',
+			},
 			enabled: {
 				type: 'boolean',
 				description: '是否启用，默认 true。',
@@ -797,6 +833,18 @@ export function buildSavePresetTool(writePresets) {
 					if (Array.isArray(nextTags) && nextTags.length > 0) {
 						candidate.tags = nextTags
 					}
+					const nextMcp = args.mcp !== undefined ? args.mcp : base.mcp
+					if (Array.isArray(nextMcp) && nextMcp.length > 0) {
+						candidate.mcp = nextMcp
+					}
+					const nextContract = args.output_contract !== undefined ? args.output_contract.trim() : base.outputContract
+					if (typeof nextContract === 'string' && nextContract !== '') {
+						candidate.outputContract = nextContract
+					}
+					const nextExtra = args.extra_plugins !== undefined ? args.extra_plugins : base.extraPlugins
+					if (Array.isArray(nextExtra) && nextExtra.length > 0) {
+						candidate.extraPlugins = nextExtra
+					}
 					const nextPresets = existed ? list.slice() : [...list, candidate]
 					if (existed) nextPresets[index] = candidate
 					const validated = validateConfig({ presets: nextPresets })
@@ -806,7 +854,8 @@ export function buildSavePresetTool(writePresets) {
 					savedPreset = validated.value.presets[existed ? index : validated.value.presets.length - 1]
 					return validated.value.presets
 				}, writeOptions)
-				return {
+				const lint = lintPreset(savedPreset)
+				const response = {
 					ok: true,
 					action: existed ? 'updated' : 'created',
 					preset: summarizePreset(savedPreset),
@@ -814,6 +863,10 @@ export function buildSavePresetTool(writePresets) {
 						? `已更新预设「${savedPreset.name}」（${savedPreset.id}），配置已立即生效。`
 						: `已创建预设「${savedPreset.name}」（${savedPreset.id}），可在「智能体预设」面板查看，也可直接派发。`,
 				}
+				if (lint.warnings.length > 0) {
+					response.lint_warnings = lint.warnings.map((w) => w.message)
+				}
+				return response
 			} catch (error) {
 				return { ok: false, code: 'save_failed', message: String(error?.message ?? error) }
 			}
@@ -917,6 +970,9 @@ export function buildSavePresetsTool(writePresets) {
 						persona_mode: { type: 'string', enum: PERSONA_MODES, description: '可选人设模式（complete / append）。' },
 						personaMode: { type: 'string', enum: PERSONA_MODES, description: 'persona_mode 的兼容别名。' },
 						tags: { type: 'array', items: { type: 'string' }, description: '可选分类标签数组。' },
+						mcp: { type: 'array', items: { type: 'string' }, description: '可选 MCP Server 白名单数组。' },
+						output_contract: { type: 'string', description: '可选默认交付契约。' },
+						outputContract: { type: 'string', description: 'output_contract 的兼容别名。' },
 						enabled: { type: 'boolean', description: '是否启用，默认 true。' },
 						overwrite: { type: 'boolean', description: '同 ID 已存在时是否覆盖，默认 false。' },
 					},
@@ -986,6 +1042,11 @@ export function buildSavePresetsTool(writePresets) {
 						}
 						if (Array.isArray(raw.tools) && raw.tools.length > 0) candidate.tools = raw.tools
 						if (Array.isArray(raw.tags) && raw.tags.length > 0) candidate.tags = raw.tags
+						if (Array.isArray(raw.mcp) && raw.mcp.length > 0) candidate.mcp = raw.mcp
+						const outputContract = raw.output_contract !== undefined ? raw.output_contract : raw.outputContract
+						if (typeof outputContract === 'string' && outputContract.trim() !== '') {
+							candidate.outputContract = outputContract.trim()
+						}
 						if (existed >= 0) next[existed] = candidate
 						else next.push(candidate)
 						summary.push({ id, action: existed >= 0 ? 'updated' : 'created' })
@@ -1324,6 +1385,11 @@ export function buildDispatchTool(ctx, presetsOrGetter) {
 				items: { type: 'string' },
 				description: '可选验收标准清单，子智能体交付前需逐条自检。',
 			},
+			vars: {
+				type: 'object',
+				additionalProperties: { type: 'string' },
+				description: '可选模板变量表（如 { "language": "TypeScript", "target_dir": "src/api" }），用于替换提示词/任务/交付契约里的 {{var}} 占位符。',
+			},
 		},
 		output: {
 			schema: { type: 'object' },
@@ -1343,62 +1409,24 @@ export function buildDispatchTool(ctx, presetsOrGetter) {
 			if (preset.enabled === false) {
 				return { ok: false, code: 'preset_disabled', message: `预设 ${preset.id} 已停用，请在面板启用后再派发。` }
 			}
-			let effectiveModel = preset.model
-			if (args.model_override !== undefined) {
-				const trimmed = args.model_override.trim()
-				if (trimmed === '') {
-					effectiveModel = undefined
-				} else {
-					const slash = trimmed.indexOf('/')
-					const provider = slash < 0 ? '' : trimmed.slice(0, slash).trim()
-					const modelName = slash < 0 ? '' : trimmed.slice(slash + 1).trim()
-					if (provider === '' || modelName === '') {
-						return { ok: false, code: 'invalid_model', message: `model_override ${JSON.stringify(args.model_override)} 必须是 "provider/model" 格式。` }
-					}
-					effectiveModel = `${provider}/${modelName}`
-				}
-			}
-			let effectiveEffort = preset.reasoningEffort
-			if (args.reasoning_effort_override !== undefined) {
-				const trimmed = args.reasoning_effort_override.trim()
-				effectiveEffort = trimmed === '' ? undefined : trimmed
-			}
-			const label = typeof args.task_label === 'string' && args.task_label.trim() !== ''
-				? args.task_label.trim()
-				: preset.name
-			const files = Array.isArray(args.files)
-				? args.files.map((f) => f.trim()).filter(Boolean)
-				: []
-			const criteria = Array.isArray(args.acceptance_criteria)
-				? args.acceptance_criteria.map((c) => c.trim()).filter(Boolean)
-				: []
-			const promptParts = ['# 本次任务', args.task_scope]
-			if (args.context && args.context.trim() !== '') {
-				promptParts.push('', '# 背景信息', args.context)
-			}
-			if (files.length > 0) {
-				promptParts.push('', '# 重点关注文件', ...files.map((f) => `- ${f}`))
-			}
-			if (criteria.length > 0) {
-				promptParts.push('', '# 验收标准', ...criteria.map((c, idx) => `${idx + 1}. ${c}`))
-			}
-			const promptText = promptParts.join('\n')
+			const compiled = compileDispatchTask(preset, args)
+			if (!compiled.ok) return compiled
 			try {
 				const activation = await ctx.subagents.startActivation({
 					provider: 'spawn', // 空白上下文子智能体；fork 不支持挂预设，已砍
-					label,
-					prompt: [{ type: 'text', text: promptText }],
+					label: compiled.label,
+					prompt: [{ type: 'text', text: compiled.promptText }],
 					parent: exec.agent,
 					signal: exec.signal,
 					delivery: 'parent', // 完成通知发给主会话
 					maxDepth: ctx.subagents.resolveMaxDepth(), // 跟随 Host 当前设置，不绕过 0 / 1 限制
 					agentPreset: presetKey(preset.id),
-					agentOptions: agentOptionsOf(effectiveModel, effectiveEffort),
+					agentOptions: compiled.agentOptions,
 				})
 				return {
 					ok: true,
 					name: activation.name,
-					label,
+					label: compiled.label,
 					sessionId: activation.childId,
 					message: '子智能体已开始工作。完成后会自动收到通知；可用 send_message 按名称或 Session ID 沟通。',
 				}
@@ -1406,6 +1434,171 @@ export function buildDispatchTool(ctx, presetsOrGetter) {
 				return { ok: false, code: 'dispatch_failed', message: String(error?.message ?? error) }
 			}
 		},
+	}
+}
+
+/**
+ * 统一编译派发任务（模板变量替换、按次模型/思考强度覆盖、文件与验收标准拼接），
+ * 供 dispatch_preset_agent 与编辑器 Playground 试跑复用同一套逻辑。
+ */
+export function compileDispatchTask(preset, args) {
+	let effectiveModel = preset.model
+	if (args.model_override !== undefined) {
+		const trimmed = args.model_override.trim()
+		if (trimmed === '') {
+			effectiveModel = undefined
+		} else {
+			const slash = trimmed.indexOf('/')
+			const provider = slash < 0 ? '' : trimmed.slice(0, slash).trim()
+			const modelName = slash < 0 ? '' : trimmed.slice(slash + 1).trim()
+			if (provider === '' || modelName === '') {
+				return { ok: false, code: 'invalid_model', message: `model_override ${JSON.stringify(args.model_override)} 必须是 "provider/model" 格式。` }
+			}
+			effectiveModel = `${provider}/${modelName}`
+		}
+	}
+	let effectiveEffort = preset.reasoningEffort
+	if (args.reasoning_effort_override !== undefined) {
+		const trimmed = args.reasoning_effort_override.trim()
+		effectiveEffort = trimmed === '' ? undefined : trimmed
+	}
+
+	const varsInput = args.vars && typeof args.vars === 'object' ? args.vars : {}
+	const sysRender = renderTemplate(preset.systemPrompt || '', varsInput)
+	const contractRender = renderTemplate(preset.outputContract || '', varsInput)
+	const scopeRender = renderTemplate(args.task_scope || '', varsInput)
+	const ctxRender = renderTemplate(args.context || '', varsInput)
+	const missing = [...new Set([...sysRender.missing, ...contractRender.missing])]
+	if (missing.length > 0) {
+		return {
+			ok: false,
+			code: 'missing_vars',
+			missing,
+			message: `预设 ${preset.id} 缺少必填模板变量：${missing.join(', ')}，请在 vars 中提供。`,
+		}
+	}
+
+	const label = typeof args.task_label === 'string' && args.task_label.trim() !== ''
+		? args.task_label.trim()
+		: preset.name
+	const files = Array.isArray(args.files)
+		? args.files.map((f) => f.trim()).filter(Boolean)
+		: []
+	const criteria = Array.isArray(args.acceptance_criteria)
+		? args.acceptance_criteria.map((c) => c.trim()).filter(Boolean)
+		: []
+	const resolvedSystemVars = Object.entries(sysRender.resolved)
+
+	const promptParts = []
+	if (resolvedSystemVars.length > 0) {
+		promptParts.push(
+			'# 模板参数（替换系统提示词中的 {{变量}}）',
+			...resolvedSystemVars.map(([k, v]) => `- ${k} = ${v}`),
+			'',
+		)
+	}
+	promptParts.push('# 本次任务', scopeRender.text)
+	if (ctxRender.text.trim() !== '') {
+		promptParts.push('', '# 背景信息', ctxRender.text)
+	}
+	if (files.length > 0) {
+		promptParts.push('', '# 重点关注文件', ...files.map((f) => `- ${f}`))
+	}
+	if (criteria.length > 0) {
+		promptParts.push('', '# 验收标准', ...criteria.map((c, idx) => `${idx + 1}. ${c}`))
+	}
+	if (contractRender.text.trim() !== '') {
+		promptParts.push('', '# 交付契约', contractRender.text.trim())
+	}
+
+	return {
+		ok: true,
+		label,
+		promptText: promptParts.join('\n'),
+		agentOptions: agentOptionsOf(effectiveModel, effectiveEffort),
+		resolvedVars: { ...sysRender.resolved, ...contractRender.resolved },
+	}
+}
+
+/**
+ * 编辑器内置 Playground 试跑：
+ * - 默认 `live: false`：零 Token 消耗输出编译后的精确执行计划（plugins / agentOptions / 渲染后 prompt / 体检结果）；
+ * - 可选 `live: true`：注册一次性临时预设并调用原生 subagents 试跑（默认 readOnly 自动剥离写文件与终端工具保障安全）。
+ */
+export async function runPresetPlayground(ctx, req, allPresets = []) {
+	const validated = validatePreset(req.preset, new Set())
+	if (validated.issues) {
+		throw new Error(validated.issues.map((i) => i.message).join('；'))
+	}
+	const draft = validated.value
+	const taskScope = typeof req.taskScope === 'string' && req.taskScope.trim() !== ''
+		? req.taskScope.trim()
+		: '请简要说明你的职责、可用工具范围，并按你的输出格式给出一份示例交付。'
+	const effectiveDraft = req.readOnly !== false
+		? { ...draft, tools: (draft.tools ?? []).filter((t) => !['write', 'edit', 'pwsh', 'bash'].includes(t)) }
+		: draft
+	const compiled = compileDispatchTask(effectiveDraft, {
+		task_scope: taskScope,
+		context: req.context,
+		vars: req.vars,
+		task_label: `${draft.name}（Playground 试跑）`,
+	})
+	if (!compiled.ok) throw new Error(compiled.message)
+	const plugins = buildPresetPlugins(effectiveDraft)
+	const lint = lintPreset(draft, { allPresets })
+	const preview = {
+		label: compiled.label,
+		readOnlySandbox: req.readOnly !== false,
+		effectiveTools: effectiveDraft.tools ?? [],
+		agentOptions: compiled.agentOptions ?? null,
+		promptText: compiled.promptText,
+		plugins,
+		lint,
+	}
+
+	if (req.live !== true) {
+		return { mode: 'preview', preview }
+	}
+	const agents = typeof ctx?.agents?.list === 'function' ? ctx.agents.list() : []
+	const rootAgent = agents.find((a) => a && a.session?.header?.origin !== 'subagent')
+	if (!rootAgent || typeof ctx?.subagents?.startActivation !== 'function' || typeof ctx?.agentPresets?.register !== 'function') {
+		return {
+			mode: 'preview',
+			preview,
+			notice: '当前没有活跃的主会话，已降级为编译预览；打开任意主会话后即可发起实跑。',
+		}
+	}
+
+	const tempKey = `agent-presets-playground-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`
+	let disposeTemp
+	try {
+		disposeTemp = await ctx.agentPresets.register({
+			id: tempKey,
+			name: compiled.label,
+			description: draft.description,
+			plugins,
+		})
+		const activation = await ctx.subagents.startActivation({
+			provider: 'spawn',
+			label: compiled.label,
+			prompt: [{ type: 'text', text: compiled.promptText }],
+			parent: rootAgent,
+			delivery: 'parent',
+			maxDepth: ctx.subagents.resolveMaxDepth(),
+			agentPreset: tempKey,
+			agentOptions: compiled.agentOptions,
+		})
+		return {
+			mode: 'live',
+			name: activation.name,
+			sessionId: activation.childId,
+			preview,
+			message: `已启动沙箱试跑子智能体「${activation.name}」（Session: ${activation.childId}），结果将自动回到当前主会话。`,
+		}
+	} finally {
+		if (disposeTemp) {
+			try { await disposeTemp() } catch { /* ignore */ }
+		}
 	}
 }
 

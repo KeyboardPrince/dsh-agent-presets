@@ -10,7 +10,9 @@
  * @module dsh-agent-presets/panel
  */
 
-import { validateConfig, KNOWN_TOOLS } from './config.js'
+import { validateConfig, validatePreset, KNOWN_TOOLS } from './config.js'
+import { lintPreset } from './linter.js'
+import { getStarterTemplates } from './starters.js'
 
 /** 面板调用的唯一路由。 */
 export const PANEL_ROUTE = '/api/agent-presets/presets'
@@ -41,9 +43,11 @@ function createPanelHandler(deps) {
 		try {
 			if (request.method === 'GET') {
 				let forceRefresh = false
+				let lang = 'zh'
 				try {
 					const parsed = new URL(request.url, 'http://localhost')
 					forceRefresh = parsed.searchParams.get('refreshModels') === '1'
+					if (parsed.searchParams.get('lang') === 'en') lang = 'en'
 				} catch {
 					forceRefresh = false
 				}
@@ -53,10 +57,14 @@ function createPanelHandler(deps) {
 				const platform = typeof deps.getPlatform === 'function'
 					? deps.getPlatform()
 					: process.platform
+				const capabilities = typeof deps.getCapabilities === 'function'
+					? await deps.getCapabilities()
+					: { platform, defaultShellTool: platform === 'win32' ? 'pwsh' : 'bash', builtinTools: KNOWN_TOOLS, mcpServers: [] }
 				const storageMode = typeof deps.getStorageMode === 'function' ? deps.getStorageMode() : 'config'
 				const presetMeta = typeof deps.getPresetMeta === 'function' ? deps.getPresetMeta() : {}
 				const trashItems = typeof deps.listTrash === 'function' ? deps.listTrash() : []
 				const workspaceAvailable = typeof deps.isWorkspaceAvailable === 'function' ? deps.isWorkspaceAvailable() === true : false
+				const starters = getStarterTemplates({ platform, lang })
 				return Response.json({
 					ok: true,
 					presets: deps.getPresets(),
@@ -64,6 +72,8 @@ function createPanelHandler(deps) {
 					orchestration: deps.getOrchestration() === true,
 					availableModels: Array.isArray(availableModels) ? availableModels : [],
 					platform,
+					capabilities,
+					starters,
 					storageMode,
 					presetMeta,
 					trashCount: Array.isArray(trashItems) ? trashItems.length : 0,
@@ -78,6 +88,71 @@ function createPanelHandler(deps) {
 				if (typeof body.enabled !== 'boolean') throw new Error('setOrchestration 需要布尔 enabled')
 				await deps.writeOrchestration(body.enabled)
 				return Response.json({ ok: true })
+			}
+			if (body?.action === 'lint') {
+				if (!body.preset || typeof body.preset !== 'object') throw new Error('lint 需要 preset 对象')
+				const platform = typeof deps.getPlatform === 'function' ? deps.getPlatform() : process.platform
+				const report = lintPreset(body.preset, { allPresets: deps.getPresets(), platform })
+				return Response.json({ ok: true, report })
+			}
+			if (body?.action === 'testRun') {
+				if (!body.preset || typeof body.preset !== 'object') throw new Error('testRun 需要 preset 对象')
+				if (typeof deps.testRun !== 'function') {
+					throw new Error('当前环境不支持 Playground 试跑。')
+				}
+				const result = await deps.testRun({
+					preset: body.preset,
+					taskScope: body.taskScope,
+					context: body.context,
+					vars: body.vars,
+					readOnly: body.readOnly !== false,
+					live: body.live === true,
+				})
+				return Response.json({ ok: true, ...result })
+			}
+			if (body?.action === 'importStarters') {
+				const ids = requireIdList(body.ids, 'importStarters')
+				const platform = typeof deps.getPlatform === 'function' ? deps.getPlatform() : process.platform
+				const lang = body.lang === 'en' ? 'en' : 'zh'
+				const catalog = new Map(getStarterTemplates({ platform, lang }).map((t) => [t.id, t]))
+				const missing = ids.filter((id) => !catalog.has(id))
+				if (missing.length > 0) throw new Error(`未知模板 ID：${missing.join(', ')}`)
+				const imported = []
+				const scopeOverrides = {}
+				await deps.writePresets((current) => {
+					const existingIds = new Set(current.map((p) => p.id))
+					const next = current.slice()
+					for (const starterId of ids) {
+						const tpl = catalog.get(starterId)
+						let finalId = tpl.id
+						let suffix = 2
+						while (existingIds.has(finalId)) {
+							finalId = `${tpl.id}-${suffix++}`
+						}
+						existingIds.add(finalId)
+						const candidate = {
+							id: finalId,
+							name: tpl.name,
+							description: tpl.description,
+							systemPrompt: tpl.systemPrompt,
+							enabled: true,
+						}
+						if (tpl.reasoningEffort) candidate.reasoningEffort = tpl.reasoningEffort
+						if (tpl.runtimeContext) candidate.runtimeContext = tpl.runtimeContext
+						if (Array.isArray(tpl.tools) && tpl.tools.length > 0) candidate.tools = tpl.tools
+						if (Array.isArray(tpl.tags) && tpl.tags.length > 0) candidate.tags = tpl.tags
+						if (tpl.outputContract) candidate.outputContract = tpl.outputContract
+						const checked = validatePreset(candidate, new Set())
+						if (checked.issues) throw new Error(checked.issues.map((i) => i.message).join('；'))
+						next.push(checked.value)
+						imported.push(finalId)
+						if (body.scope === 'workspace' || body.scope === 'user') {
+							scopeOverrides[finalId] = body.scope
+						}
+					}
+					return next
+				}, Object.keys(scopeOverrides).length > 0 ? { scopeOverrides } : undefined)
+				return Response.json({ ok: true, imported })
 			}
 			if (body?.action === 'getHistory') {
 				if (typeof deps.listHistory !== 'function') {

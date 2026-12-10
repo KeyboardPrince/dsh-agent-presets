@@ -38,32 +38,36 @@ function components() {
 }
 
 /**
- * 组件体的提前 return 可能出现在两个深度：
- *   组件体第一层：return h(...)                  ← 直接 return
- *   再深一层：    if (editing) { return h(...) }  ← 条件 return（最容易踩坑的形态）
- * 更深的 return 属于 useEffect / useCallback 的回调或清理函数，不算提前 return。
- * 另外跳过 return () =>（清理函数）和 return 函数表达式之外的箭头赋值。
+ * 找出组件自身的首次 return（直接 return 或组件体内的 if/else 提前 return），
+ * 自动跳过嵌套箭头函数 / 普通函数回调里的 return，避免误报同时 100% 捕获真正的条件提前 return。
  */
 function earlyReturnLine(comp) {
 	const bodyIndent = comp.indent + '\t'
 	const oneDeeper = bodyIndent + '\t'
+	let nestedFnEndIndent = null
 	for (let i = comp.start + 1; i <= comp.end; i++) {
 		const line = lines[i]
-		if (!line.startsWith(bodyIndent)) continue
-		let rest
-		if (line.startsWith(oneDeeper) && !line.startsWith(oneDeeper + '\t')) {
-			// 正好深一层：可能是 if 块里的 return
-			rest = line.slice(oneDeeper.length)
-		} else if (!line.startsWith(bodyIndent + '\t')) {
-			// 正好是组件体第一层
-			rest = line.slice(bodyIndent.length)
-		} else {
+		const trimmed = line.trim()
+		if (trimmed === '' || trimmed.startsWith('//') || trimmed.startsWith('*')) continue
+		if (nestedFnEndIndent !== null) {
+			// 等待退出当前嵌套函数/回调块（与起始行同缩进的闭合大括号）
+			if (line.startsWith(nestedFnEndIndent) && !line.startsWith(nestedFnEndIndent + '\t') && /^\}/.test(line.slice(nestedFnEndIndent.length))) {
+				nestedFnEndIndent = null
+			}
 			continue
 		}
-		if (!/^return\b/.test(rest)) continue
-		// return () => ... 是 effect 的清理函数，不是组件的提前 return
-		if (/^return\s*\(\s*\)\s*=>/.test(rest)) continue
-		return i
+		// 检测在组件体第一层开启的嵌套函数/回调块（如 `const fn = () => {` 或 `useMemo(() => {`）
+		if (line.startsWith(bodyIndent) && !line.startsWith(oneDeeper)) {
+			const rest = line.slice(bodyIndent.length)
+			if ((/=>\s*\{$/.test(rest) || /\bfunction\b.*\{$/.test(rest)) && !/^return\b/.test(rest)) {
+				nestedFnEndIndent = bodyIndent
+				continue
+			}
+			if (/^return\b/.test(rest) && !/^return\s*\(\s*\)\s*=>/.test(rest)) return i
+		} else if (line.startsWith(oneDeeper) && !line.startsWith(oneDeeper + '\t')) {
+			const rest = line.slice(oneDeeper.length)
+			if (/^return\b/.test(rest) && !/^return\s*\(\s*\)\s*=>/.test(rest)) return i
+		}
 	}
 	return null
 }

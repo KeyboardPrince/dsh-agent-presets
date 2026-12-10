@@ -56,6 +56,7 @@ export function validatePreset(raw, seen) {
 		'id', 'name', 'description', 'systemPrompt',
 		'model', 'reasoningEffort', 'tools', 'enabled',
 		'runtimeContext', 'personaMode', 'tags',
+		'mcp', 'extraPlugins', 'outputContract',
 	]
 	const issues = []
 	for (const key of Object.keys(raw)) {
@@ -178,6 +179,77 @@ export function validatePreset(raw, seen) {
 		}
 	}
 
+	// mcp：可选，允许的 MCP Server 名称或工具前缀白名单（如 github、context7、github/*）。
+	let mcp
+	if (raw.mcp !== undefined && raw.mcp !== null) {
+		if (!Array.isArray(raw.mcp) || raw.mcp.some((m) => typeof m !== 'string')) {
+			issues.push({ message: '预设 mcp 必须是字符串数组' })
+		} else {
+			const normalized = []
+			const mcpSeen = new Set()
+			for (const item of raw.mcp) {
+				const entry = item.trim()
+				if (entry === '' || !/^[A-Za-z0-9._/*:-]+$/.test(entry)) {
+					issues.push({ message: `预设 mcp 项 ${JSON.stringify(item)} 格式非法` })
+					break
+				}
+				if (!mcpSeen.has(entry)) {
+					mcpSeen.add(entry)
+					normalized.push(entry)
+				}
+			}
+			if (normalized.length > 0) mcp = normalized
+		}
+	}
+
+	// extraPlugins：可选，高级透传的额外 DSH 插件行数组。
+	let extraPlugins
+	if (raw.extraPlugins !== undefined && raw.extraPlugins !== null) {
+		if (!Array.isArray(raw.extraPlugins)) {
+			issues.push({ message: '预设 extraPlugins 必须是插件行对象数组' })
+		} else {
+			const cleaned = []
+			const rowIds = new Set()
+			for (const row of raw.extraPlugins) {
+				if (!row || typeof row !== 'object' || Array.isArray(row)) {
+					issues.push({ message: 'extraPlugins 每一项必须是对象' })
+					break
+				}
+				const rowId = typeof row.id === 'string' ? row.id.trim() : ''
+				const rowName = typeof row.name === 'string' ? row.name.trim() : ''
+				if (rowId === '' || rowName === '') {
+					issues.push({ message: 'extraPlugins 每一项必须包含非空字符串 id 与 name' })
+					break
+				}
+				if (rowIds.has(rowId)) {
+					issues.push({ message: `extraPlugins 中存在重复 id：${rowId}` })
+					break
+				}
+				rowIds.add(rowId)
+				const cleanRow = { id: rowId, name: rowName }
+				if (row.config !== undefined) {
+					if (!row.config || typeof row.config !== 'object' || Array.isArray(row.config)) {
+						issues.push({ message: `extraPlugins[${rowId}].config 必须是对象` })
+						break
+					}
+					cleanRow.config = row.config
+				}
+				cleaned.push(cleanRow)
+			}
+			if (cleaned.length > 0) extraPlugins = cleaned
+		}
+	}
+
+	// outputContract：可选，固定附加在派发任务尾部的交付契约 / 验收格式要求。
+	let outputContract
+	if (raw.outputContract !== undefined && raw.outputContract !== null && raw.outputContract !== '') {
+		if (typeof raw.outputContract !== 'string' || raw.outputContract.trim() === '') {
+			issues.push({ message: '预设 outputContract 必须是非空字符串' })
+		} else {
+			outputContract = raw.outputContract.trim()
+		}
+	}
+
 	// enabled：可选布尔，默认 true。
 	let enabled = true
 	if (raw.enabled !== undefined && raw.enabled !== null) {
@@ -199,6 +271,9 @@ export function validatePreset(raw, seen) {
 	if (runtimeContext !== undefined) value.runtimeContext = runtimeContext
 	if (personaMode !== undefined) value.personaMode = personaMode
 	if (tags !== undefined) value.tags = tags
+	if (mcp !== undefined) value.mcp = mcp
+	if (extraPlugins !== undefined) value.extraPlugins = extraPlugins
+	if (outputContract !== undefined) value.outputContract = outputContract
 	return { value }
 }
 

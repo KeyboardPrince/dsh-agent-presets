@@ -49,6 +49,21 @@ export function serializeMarkdownPreset(preset) {
 			lines.push(`  - ${formatScalar(tag)}`)
 		}
 	}
+	if (Array.isArray(preset.mcp) && preset.mcp.length > 0) {
+		lines.push('mcp:')
+		for (const m of preset.mcp) {
+			lines.push(`  - ${formatScalar(m)}`)
+		}
+	}
+	if (Array.isArray(preset.extraPlugins) && preset.extraPlugins.length > 0) {
+		lines.push('extraPlugins:')
+		for (const row of preset.extraPlugins) {
+			lines.push(`  - ${JSON.stringify(row)}`)
+		}
+	}
+	if (typeof preset.outputContract === 'string' && preset.outputContract !== '') {
+		lines.push(`outputContract: ${formatScalar(preset.outputContract)}`)
+	}
 	lines.push(FRONTMATTER_DELIMITER)
 	const body = String(preset.systemPrompt ?? '').replace(/\r\n/g, '\n').trim()
 	return `${lines.join('\n')}\n\n${body}\n`
@@ -198,11 +213,18 @@ function parseInlineArray(inner) {
 	return items
 }
 
-/** 解析单个 YAML 标量（双引号 JSON 字符串 / 单引号字符串 / 布尔 / 普通字符串）。 */
+/** 解析单个 YAML 标量（JSON 对象/双引号字符串 / 单引号字符串 / 布尔 / 普通字符串）。 */
 function parseScalar(text) {
 	if (text === 'true') return true
 	if (text === 'false') return false
 	if (text === 'null' || text === '~') return null
+	if (text.startsWith('{') && text.endsWith('}')) {
+		try {
+			return JSON.parse(text)
+		} catch {
+			return text
+		}
+	}
 	if (text.startsWith('"') && text.endsWith('"') && text.length >= 2) {
 		try {
 			return JSON.parse(text)

@@ -60,14 +60,16 @@ export function resolvePersonaComplete(preset) {
 }
 
 /**
- * 按风险与职责对工具白名单做精简能力归纳，供主会话清单和 UI 快速辨别权限边界。
+ * 按风险与职责对工具白名单与 MCP 授权做精简能力归纳，供主会话清单和 UI 快速辨别权限边界。
  *
  * @param tools - 工具白名单。
- * @returns 能力摘要数组（如 `['只读', '联网']`、`['读写', '终端']`）；纯推理返回空数组。
+ * @param mcp - 可选 MCP Server / 工具前缀白名单。
+ * @returns 能力摘要数组（如 `['只读', '联网']`、`['读写', '终端', 'MCP']`）；纯推理返回空数组。
  */
-export function classifyToolCapabilities(tools) {
+export function classifyToolCapabilities(tools, mcp) {
 	const list = Array.isArray(tools) ? tools : []
-	if (list.length === 0) return []
+	const mcpList = Array.isArray(mcp) ? mcp : []
+	if (list.length === 0 && mcpList.length === 0) return []
 	const has = (name) => list.includes(name)
 	const badges = []
 	const hasRead = has('read') || has('read_image') || has('glob') || has('grep')
@@ -77,6 +79,7 @@ export function classifyToolCapabilities(tools) {
 	if (has('web_search') || has('web_fetch')) badges.push('联网')
 	if (has('pwsh') || has('bash')) badges.push('终端')
 	if (has('todo_write')) badges.push('任务')
+	if (mcpList.length > 0) badges.push('MCP')
 	return badges
 }
 
@@ -84,24 +87,46 @@ export function classifyToolCapabilities(tools) {
  * 组装一个预设的插件清单。
  *
  * persona 行承载完整系统提示词，按 preset.personaMode 与 preset.runtimeContext
- * 决定是否完全接管人设以及是否注入宿主运行环境。
+ * 决定是否完全接管人设以及是否注入宿主运行环境；若配置了 mcp / outputContract，
+ * 附加清晰策略区块；若配置了 extraPlugins，安全透传挂载额外插件行。
  *
  * @param preset - 校验过的预设。
  * @returns PresetDefinition.plugins 行数组。
  */
 export function buildPresetPlugins(preset) {
+	const prefixParts = [preset.systemPrompt]
+	if (Array.isArray(preset.mcp) && preset.mcp.length > 0) {
+		prefixParts.push(
+			'',
+			'# 授权 MCP 工具范围',
+			`仅允许使用以下已授权的 MCP Server / 工具前缀：${preset.mcp.join(', ')}。未列入的外部工具禁止调用。`,
+		)
+	}
+	if (typeof preset.outputContract === 'string' && preset.outputContract.trim() !== '') {
+		prefixParts.push('', '# 默认交付契约', preset.outputContract.trim())
+	}
 	const rows = [
 		{
 			id: 'persona',
 			name: '@deepseek-ai/dsh-persona',
 			config: {
-				prefix: preset.systemPrompt,
+				prefix: prefixParts.join('\n'),
 				complete: resolvePersonaComplete(preset),
 				includeRuntimeContext: resolveIncludeRuntimeContext(preset),
 			},
 		},
 	]
 	rows.push(...toolRows(preset.tools ?? []))
+	if (Array.isArray(preset.extraPlugins) && preset.extraPlugins.length > 0) {
+		const usedIds = new Set(rows.map((r) => r.id))
+		for (const extra of preset.extraPlugins) {
+			if (!extra?.id || !extra?.name || usedIds.has(extra.id)) continue
+			usedIds.add(extra.id)
+			const row = { id: extra.id, name: extra.name }
+			if (extra.config && typeof extra.config === 'object') row.config = extra.config
+			rows.push(row)
+		}
+	}
 	return rows
 }
 

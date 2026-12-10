@@ -48,7 +48,7 @@ dsh plugin --profile <你的 profile 名> add ./dsh-agent-presets
 ## 开发
 
 ```sh
-npm test    # 170 项断言，不需要装依赖
+npm test    # 193 项断言，不需要装依赖
 ```
 
 零第三方依赖，纯 Node.js 内置模块跑测试。
@@ -81,7 +81,7 @@ npm test    # 170 项断言，不需要装依赖
 
 ## 工具
 
-- `dispatch_preset_agent(preset_id, task_scope, context?, task_label?, model_override?, reasoning_effort_override?, files?, acceptance_criteria?)`：派发预设子智能体。支持自定义并行任务名、按次临时覆盖模型或思考强度、附带重点文件与验收标准。子智能体是空白上下文，任务必须自包含。
+- `dispatch_preset_agent(preset_id, task_scope, context?, task_label?, model_override?, reasoning_effort_override?, files?, acceptance_criteria?, vars?)`：派发预设子智能体。支持自定义并行任务名、按次临时覆盖模型或思考强度、附带重点文件与验收标准，以及替换 `{{var}}` / `{{var|default}}` 模板变量并自动附带预设交付契约。子智能体是空白上下文，任务必须自包含。
 - `list_preset_agents(query?, tag?, include_disabled?)`：只读检索全部预设摘要（含已停用预设、模型、思考强度与标签，不返回完整系统提示词）。
 - `get_preset_agent(id)`：只读获取单个预设的完整配置（含完整 `system_prompt`），用于审查、调优或排错。
 - `save_preset_agent(id, name?, description?, system_prompt?, tools?, model?, reasoning_effort?, runtime_context?, persona_mode?, tags?, enabled?, overwrite?)`：让主会话帮用户新建或修改预设子智能体（默认不覆盖已有 ID），保存后立即生效。
