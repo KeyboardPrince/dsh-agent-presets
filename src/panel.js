@@ -40,15 +40,26 @@ function createPanelHandler(deps) {
 	return async function handler(request) {
 		try {
 			if (request.method === 'GET') {
+				let forceRefresh = false
+				try {
+					const parsed = new URL(request.url, 'http://localhost')
+					forceRefresh = parsed.searchParams.get('refreshModels') === '1'
+				} catch {
+					forceRefresh = false
+				}
 				const availableModels = typeof deps.getAvailableModels === 'function'
-					? await deps.getAvailableModels()
+					? await deps.getAvailableModels({ forceRefresh })
 					: []
+				const platform = typeof deps.getPlatform === 'function'
+					? deps.getPlatform()
+					: process.platform
 				return Response.json({
 					ok: true,
 					presets: deps.getPresets(),
 					knownTools: KNOWN_TOOLS,
 					orchestration: deps.getOrchestration() === true,
 					availableModels: Array.isArray(availableModels) ? availableModels : [],
+					platform,
 				})
 			}
 			if (request.method !== 'POST') {
@@ -84,6 +95,9 @@ function applyAction(current, body) {
 	if (!body || typeof body !== 'object') throw new Error('请求体必须是对象')
 	if (body.action === 'delete') {
 		if (typeof body.id === 'string' && body.id !== '') {
+			if (!current.some((preset) => preset.id === body.id)) {
+				throw new Error(`delete 找不到预设：${body.id}`)
+			}
 			return current.filter((preset) => preset.id !== body.id)
 		}
 		const ids = requireIdList(body.ids, 'delete')
@@ -108,13 +122,17 @@ function applyAction(current, body) {
 	if (!body.preset || typeof body.preset !== 'object') throw new Error('upsert 需要 preset 对象')
 	// originalId：编辑已有预设时的原 ID；显式传 null 表示“新建”。
 	// 新建时手填已有 ID 必须撞名被拒，绝不能按 id 静默覆盖旧行。
-	// 其余情况按原 ID 定位旧行（启停/编辑），新 ID 与其余行查重；
-	// 进行中的子智能体不受影响，主会话清单随即换用新 ID。
+	// 编辑已有预设（非空字符串 originalId）若原行已不存在（并发删除），显式报错不静默新建。
+	// 其余情况（未传 originalId）按 body.preset.id 定位旧行（兼容旧调用方）。
 	const creating = body.originalId === null
+	const editingExplicit = typeof body.originalId === 'string' && body.originalId !== ''
 	const originalId = creating
 		? ''
-		: (typeof body.originalId === 'string' && body.originalId !== '' ? body.originalId : body.preset.id)
+		: (editingExplicit ? body.originalId : body.preset.id)
 	const index = creating ? -1 : current.findIndex((preset) => preset.id === originalId)
+	if (editingExplicit && index < 0) {
+		throw new Error(`找不到要编辑的预设：${originalId}，可能已被删除，请刷新列表。`)
+	}
 	const nextPresets = index >= 0 ? current.slice() : [...current, body.preset]
 	if (index >= 0) nextPresets[index] = body.preset
 	const validated = validateConfig({ presets: nextPresets })

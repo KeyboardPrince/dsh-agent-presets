@@ -1,7 +1,7 @@
 /** Host 端回归测试：不启动 DSH，用内存服务复现真实调用路径。 */
-import { apply, buildDeletePresetTool, buildDispatchTool, buildSavePresetTool, buildSavePresetsTool, listAvailableModels, presetListText, verifyLandedPresets } from '../index.js'
+import { apply, buildDeletePresetTool, buildDispatchTool, buildGetPresetTool, buildListPresetsTool, buildPatchPresetsTool, buildSavePresetTool, buildSavePresetsTool, createModelCache, listAvailableModels, presetListText, verifyLandedPresets } from '../index.js'
 import { defineTool } from '../src/define-tool.js'
-import { buildPresetPlugins } from '../src/tools-map.js'
+import { buildPresetPlugins, classifyToolCapabilities, resolveIncludeRuntimeContext, resolvePersonaComplete } from '../src/tools-map.js'
 
 const assert = (name, cond) => {
 	if (!cond) { console.error('FAIL', name); process.exitCode = 1 }
@@ -14,6 +14,23 @@ const preset = { id: 'p', name: '测试员', description: '测试', systemPrompt
 // todo_write 的官方行要求显式 allowParallelInProgress，缺 config 会让整个预设 broken。
 const todoRow = buildPresetPlugins({ ...preset, tools: ['todo_write'] }).find((row) => row.id === 'tool-todo')
 assert('todo_write 带官方必填配置', todoRow?.config?.allowParallelInProgress === true)
+
+// runtimeContext 默认 auto：带本地文件/终端工具自动注入运行环境，纯推理/纯联网关闭；支持 always/never 覆盖。
+{
+	const purePersona = buildPresetPlugins({ ...preset, tools: [] })[0]
+	const webPersona = buildPresetPlugins({ ...preset, tools: ['web_search', 'web_fetch'] })[0]
+	const coderPersona = buildPresetPlugins({ ...preset, tools: ['read', 'edit', 'pwsh'] })[0]
+	const alwaysPersona = buildPresetPlugins({ ...preset, tools: [], runtimeContext: 'always' })[0]
+	const neverPersona = buildPresetPlugins({ ...preset, tools: ['read', 'pwsh'], runtimeContext: 'never' })[0]
+	const appendPersona = buildPresetPlugins({ ...preset, tools: [], personaMode: 'append' })[0]
+	assert('纯推理默认不注入运行时上下文', purePersona.config.includeRuntimeContext === false && purePersona.config.complete === true)
+	assert('纯联网默认不注入运行时上下文', webPersona.config.includeRuntimeContext === false)
+	assert('带本地工具默认自动注入运行时上下文', coderPersona.config.includeRuntimeContext === true)
+	assert('runtimeContext=always 强制开启运行时上下文', alwaysPersona.config.includeRuntimeContext === true && resolveIncludeRuntimeContext({ tools: [], runtimeContext: 'always' }) === true)
+	assert('runtimeContext=never 强制关闭运行时上下文', neverPersona.config.includeRuntimeContext === false && resolveIncludeRuntimeContext({ tools: ['read'], runtimeContext: 'never' }) === false)
+	assert('personaMode=append 关闭 complete 以保留宿主基线', appendPersona.config.complete === false && resolvePersonaComplete({ personaMode: 'append' }) === false)
+	assert('能力归纳正确分类工具组', JSON.stringify(classifyToolCapabilities(['read', 'edit', 'web_search', 'pwsh'])) === JSON.stringify(['读写', '联网', '终端']))
+}
 
 function dispatchHarness() {
 	const calls = []
@@ -48,6 +65,42 @@ function dispatchHarness() {
 	assert('派发遵循 Host maxDepth', calls[0]?.maxDepth === 2)
 	// Host 对未声明并发安全的工具默认串行 barrier；编排模式靠这个声明真正并行。
 	assert('派发工具声明并发安全', typeof tool.isConcurrencySafe === 'function' && tool.isConcurrencySafe() === true)
+
+	// 增强派发：task_label、按次覆盖模型/思考强度、重点关注文件与验收标准。
+	const badOverride = await tool.execute({ preset_id: 'p', task_scope: '任务', model_override: 'no-slash' }, exec)
+	assert('非法 model_override 被拒且不启动子智能体', badOverride.ok === false && badOverride.code === 'invalid_model' && calls.length === 1)
+
+	const enhanced = await tool.execute({
+		preset_id: 'p',
+		task_scope: '核对鉴权逻辑',
+		task_label: '测试员 · 鉴权模块',
+		model_override: 'deepseek/deepseek-reasoner',
+		reasoning_effort_override: 'low',
+		files: ['src/auth.js', 'test/auth.test.mjs'],
+		acceptance_criteria: ['无越权漏洞', '全部单测通过'],
+	}, exec)
+	const lastCall = calls[1]
+	const lastPrompt = lastCall?.prompt?.[0]?.text ?? ''
+	assert('增强派发透传自定义 task_label 与按次模型/思考强度覆盖',
+		enhanced.ok === true &&
+		enhanced.label === '测试员 · 鉴权模块' &&
+		lastCall?.label === '测试员 · 鉴权模块' &&
+		lastCall?.agentOptions?.provider === 'deepseek' &&
+		lastCall?.agentOptions?.model === 'deepseek-reasoner' &&
+		lastCall?.agentOptions?.reasoningEffort === 'low')
+	assert('增强派发拼接重点文件与验收标准',
+		lastPrompt.includes('# 重点关注文件') &&
+		lastPrompt.includes('- src/auth.js') &&
+		lastPrompt.includes('# 验收标准') &&
+		lastPrompt.includes('1. 无越权漏洞'))
+
+	const clearedEffort = await tool.execute({
+		preset_id: 'p',
+		task_scope: '简单任务',
+		reasoning_effort_override: '',
+	}, exec)
+	assert('reasoning_effort_override 传空串可清除预设思考强度',
+		clearedEffort.ok === true && calls[2]?.agentOptions?.reasoningEffort === undefined)
 }
 
 function fakeAgent(id, origin) {
@@ -86,14 +139,14 @@ function applyHarness({ presets = [], liveAgents = [], register, agentTeams, orc
 	const root = fakeAgent('root')
 	const child = fakeAgent('child', 'subagent')
 	const harness = applyHarness({ liveAgents: [root, child] })
-	assert('apply 立即补挂现有根 Agent', root.state.count === 4)
-	assert('现有子 Agent 不挂派发与创建工具', child.state.count === 0)
+	assert('apply 立即补挂现有根 Agent', root.state.count === 7)
+	assert('现有子 Agent 不挂派发与管理工具', child.state.count === 0)
 	harness.created(root)
 	harness.created(child)
-	assert('重复 created 不重复注册', root.state.count === 4 && child.state.count === 0)
+	assert('重复 created 不重复注册', root.state.count === 7 && child.state.count === 0)
 	const newRoot = fakeAgent('new-root')
 	harness.created(newRoot)
-	assert('未来根 Agent 正常注册', newRoot.state.count === 4)
+	assert('未来根 Agent 正常注册', newRoot.state.count === 7)
 }
 
 // 模拟官方注册表：先占 ID，activation 完成后再给 disposer。
@@ -214,6 +267,43 @@ assert('主会话清单正确展示预设工具权限',
 		models[0].defaultReasoningEffort === 'high' &&
 		models[0].reasoningEfforts.length === 2 &&
 		models[1].reasoningEfforts.length === 0)
+
+	// 超时隔离：慢 Provider 不拖垮快 Provider，且不悬挂进程。
+	const fastModels = await listAvailableModels({
+		get: (name) => name === 'llm' ? {
+			listProviders: () => [
+				{ id: 'slow', name: 'Slow' },
+				{ id: 'fast', name: 'Fast' },
+			],
+			listModels: async (providerId) => {
+				if (providerId === 'slow') return new Promise(() => {})
+				return [{ id: 'm1', name: 'Fast Model' }]
+			},
+		} : undefined,
+	}, { timeoutMs: 30 })
+	assert('慢 Provider 超时隔离不影响快 Provider 返回', fastModels.length === 1 && fastModels[0].value === 'fast/m1')
+
+	// TTL 缓存与强制刷新。
+	let fetchCount = 0
+	let fakeTime = 1000
+	const cachedGetter = createModelCache({
+		get: (name) => name === 'llm' ? {
+			listProviders: () => [{ id: 'p', name: 'P' }],
+			listModels: async () => {
+				fetchCount++
+				return [{ id: 'm-' + fetchCount, name: 'M' + fetchCount }]
+			},
+		} : undefined,
+	}, { ttlMs: 5000, now: () => fakeTime })
+	const [rA, rB] = await Promise.all([cachedGetter(), cachedGetter()])
+	assert('并发冷缓存只拉取一次并共享结果', fetchCount === 1 && rA[0].value === 'p/m-1' && rB[0].value === 'p/m-1')
+	const rHit = await cachedGetter()
+	assert('TTL 内命中缓存不重复查询', fetchCount === 1 && rHit[0].value === 'p/m-1')
+	const rForce = await cachedGetter({ forceRefresh: true })
+	assert('forceRefresh 跳过缓存强制刷新', fetchCount === 2 && rForce[0].value === 'p/m-2')
+	fakeTime += 6000
+	const rExpired = await cachedGetter()
+	assert('TTL 过期后自动重新拉取', fetchCount === 3 && rExpired[0].value === 'p/m-3')
 }
 
 const emptyPrompt = presetListText([], false)
@@ -370,13 +460,92 @@ assert('无启用预设时仍提示可用 save_preset_agent 创建预设', empty
 	assert('save_preset_agents 拒绝批内重复 ID', dup.ok === false && store.length === 3)
 
 	const overwrite = await batchTool.execute({
-		presets: [{ id: 'a', name: '甲二', description: 'x', systemPrompt: '你是甲二。', overwrite: true }],
+		presets: [{ id: 'a', name: '甲二', description: 'x', system_prompt: '你是甲二。', reasoning_effort: 'high', tags: ['core'], overwrite: true }],
 	})
-	assert('save_preset_agents 显式 overwrite 原地替换且不残留旧字段',
+	assert('save_preset_agents 支持统一 snake_case 与 overwrite 替换',
 		overwrite.ok === true &&
 		store.length === 3 &&
 		store[1].name === '甲二' &&
+		store[1].reasoningEffort === 'high' &&
+		store[1].tags?.[0] === 'core' &&
 		!Object.keys(store[1]).includes('tools'))
+
+	assert('save_preset_agents 拒绝空数组不触发写操作', await rejects(() => batchTool.execute({ presets: [] })))
+	assert('save_preset_agents 拒绝数组内非对象项', await rejects(() => batchTool.execute({ presets: [null] })))
+}
+
+// list_preset_agents / get_preset_agent 只读工具闭环 + patch_preset_agents 批量局部修改。
+{
+	let store = [
+		{ id: 'researcher', name: '资料搜集员', description: '调研资料', systemPrompt: '你是资料搜集员完整提示词。', tools: ['read', 'web_search'], tags: ['research'], enabled: true },
+		{ id: 'coder', name: '代码实现手', description: '写代码', systemPrompt: '你是代码实现手完整提示词。', tools: ['read', 'edit'], tags: ['coding'], model: 'old/model', enabled: false },
+	]
+	const listTool = defineTool(buildListPresetsTool(() => store))
+	const getTool = defineTool(buildGetPresetTool(() => store))
+	const patchTool = defineTool(buildPatchPresetsTool(async (update) => {
+		store = update(store)
+	}))
+
+	const listedAll = await listTool.execute({})
+	assert('list_preset_agents 默认返回含已停用在内的全部摘要且不含完整提示词',
+		listedAll.ok === true &&
+		listedAll.total === 2 &&
+		listedAll.matched === 2 &&
+		listedAll.presets[1].enabled === false &&
+		listedAll.presets[1].model === 'old/model' &&
+		!('system_prompt' in listedAll.presets[0]) &&
+		!('systemPrompt' in listedAll.presets[0]))
+
+	const listedEnabled = await listTool.execute({ include_disabled: false })
+	assert('list_preset_agents 支持仅列出已启用预设', listedEnabled.matched === 1 && listedEnabled.presets[0].id === 'researcher')
+
+	const listedByTag = await listTool.execute({ tag: 'CODING' })
+	assert('list_preset_agents 支持按标签过滤', listedByTag.matched === 1 && listedByTag.presets[0].id === 'coder')
+
+	const detail = await getTool.execute({ id: 'coder' })
+	assert('get_preset_agent 返回完整 system_prompt 与配置',
+		detail.ok === true &&
+		detail.preset.system_prompt === '你是代码实现手完整提示词。' &&
+		detail.preset.model === 'old/model' &&
+		detail.preset.enabled === false)
+	const detailMissing = await getTool.execute({ id: 'missing' })
+	assert('get_preset_agent 找不到预设返回明确错误', detailMissing.ok === false && detailMissing.code === 'preset_not_found')
+
+	const noSelector = await patchTool.execute({ enabled: true })
+	assert('patch_preset_agents 缺选择器被拒', noSelector.ok === false && noSelector.code === 'invalid_selector')
+	const noPatch = await patchTool.execute({ all: true })
+	assert('patch_preset_agents 缺修改字段被拒', noPatch.ok === false && noPatch.code === 'empty_patch')
+
+	const patchedAll = await patchTool.execute({
+		all: true,
+		model: 'magpie/auto/deepseek-v4.1-flash',
+		reasoning_effort: 'medium',
+		add_tags: ['team'],
+	})
+	assert('patch_preset_agents 批量换模型与加标签并完整保留原提示词',
+		patchedAll.ok === true &&
+		patchedAll.count === 2 &&
+		store[0].model === 'magpie/auto/deepseek-v4.1-flash' &&
+		store[0].reasoningEffort === 'medium' &&
+		store[0].systemPrompt === '你是资料搜集员完整提示词。' &&
+		store[0].tags.includes('team') &&
+		store[1].systemPrompt === '你是代码实现手完整提示词。')
+
+	const patchedByTag = await patchTool.execute({
+		match_tag: 'coding',
+		enabled: true,
+		model: '',
+		add_tools: ['pwsh'],
+		remove_tools: ['edit'],
+		runtime_context: 'always',
+	})
+	assert('patch_preset_agents 按标签局部增删工具、清模型且不留 undefined',
+		patchedByTag.ok === true &&
+		patchedByTag.count === 1 &&
+		store[1].enabled === true &&
+		!('model' in store[1]) &&
+		store[1].runtimeContext === 'always' &&
+		JSON.stringify(store[1].tools) === JSON.stringify(['read', 'pwsh']))
 }
 
 // 注册撞名等失败不能冒泡：一旦冒泡插件整体 FAILED，连派发工具都一起没了。
@@ -386,7 +555,7 @@ assert('无启用预设时仍提示可用 save_preset_agent 创建预设', empty
 	const throwingAgent = fakeAgent('boom')
 	throwingAgent.ctx.tools.register = () => { throw new Error('tool "x" is already registered in this scope') }
 	const agentHarness = applyHarness({ liveAgents: [root, throwingAgent] })
-	assert('单个 Agent 注册失败不影响其它 Agent', root.state.count === 4 && throwingAgent.state.count === 0)
+	assert('单个 Agent 注册失败不影响其它 Agent', root.state.count === 7 && throwingAgent.state.count === 0)
 
 	let registered = 0
 	let undone = 0

@@ -934,10 +934,33 @@ window.__ModuleLoader__.load({
     color: var(--dsw-alias-label-primary);
   }
 }
+.af-chip-toggle:disabled {
+  opacity: .4;
+  cursor: not-allowed;
+}
 .af-chip-toggle[aria-pressed="true"] {
   background: var(--dsw-alias-interactive-bg-hover);
   border-color: var(--dsh-plugin-accent);
   color: var(--dsh-plugin-accent);
+}
+.af-dirty-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  padding: 10px 14px;
+  border-radius: var(--dsw-radius-md, 12px);
+  border: .5px solid var(--dsw-alias-state-warn-primary, #d97706);
+  background: var(--dsw-alias-state-warn-tertiary);
+  color: var(--dsw-alias-state-warn-label, var(--dsw-alias-label-primary));
+  font-size: 13px;
+  line-height: 20px;
+}
+.af-dirty-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
 }
 .af-editor-footer {
   display: flex;
@@ -1030,24 +1053,48 @@ window.__ModuleLoader__.load({
 			}, [])
 		}
 
-		/** GET（不传 body）或 POST（传 body）调面板 API，失败抛错。 */
-		async function api(body) {
-			const response = await fetch(API, body === undefined ? undefined : {
-				method: 'POST',
-				headers: { 'content-type': 'application/json' },
-				body: JSON.stringify(body),
-			})
-			const text = await response.text()
-			let data
-			try {
-				data = text ? JSON.parse(text) : null
-			} catch {
-				throw new Error('接口返回异常（HTTP ' + response.status + '），插件可能正在重启，请稍后重试')
+		/**
+		 * GET（不传 body）或 POST（传 body）调面板 API，失败抛错。
+		 *
+		 * GET 请求在插件写后重启瞬间可能短暂撞上 404/502/503 或非 JSON 响应，
+		 * 自动做短间隔退避重试，避免保存后界面闪烁报错。
+		 */
+		async function api(body, options) {
+			const query = options && options.query ? '?' + options.query : ''
+			const url = API + query
+			const isGet = body === undefined
+			const retryDelays = isGet ? [350, 700, 1200] : []
+			let lastError
+			for (let attempt = 0; attempt <= retryDelays.length; attempt++) {
+				try {
+					const response = await fetch(url, isGet ? undefined : {
+						method: 'POST',
+						headers: { 'content-type': 'application/json' },
+						body: JSON.stringify(body),
+					})
+					const text = await response.text()
+					let data
+					try {
+						data = text ? JSON.parse(text) : null
+					} catch {
+						const err = new Error('接口返回异常（HTTP ' + response.status + '），插件可能正在重启，请稍后重试')
+						err.retryable = isGet && (response.status === 404 || response.status === 502 || response.status === 503 || response.status === 200)
+						throw err
+					}
+					if (!response.ok || !data || !data.ok) {
+						const err = new Error((data && data.message) || ('操作失败（HTTP ' + response.status + '）'))
+						err.retryable = isGet && (response.status === 404 || response.status === 502 || response.status === 503)
+						throw err
+					}
+					return data
+				} catch (err) {
+					lastError = err
+					const transient = isGet && (err.retryable === true || err.name === 'TypeError')
+					if (!transient || attempt >= retryDelays.length) throw lastError
+					await new Promise((resolve) => setTimeout(resolve, retryDelays[attempt]))
+				}
 			}
-			if (!response.ok || !data || !data.ok) {
-				throw new Error((data && data.message) || ('操作失败（HTTP ' + response.status + '）'))
-			}
-			return data
+			throw lastError
 		}
 
 		/** 统一线条图标集（1.75 线宽，chevron / check 对齐宿主 5.5 规格）。 */
@@ -1244,8 +1291,42 @@ window.__ModuleLoader__.load({
 			} while (taken.has(id))
 			return {
 				id, name: '', description: '', systemPrompt: '',
-				model: '', reasoningEffort: '', tools: ['read', 'glob', 'grep'], enabled: true, isNew: true,
+				model: '', reasoningEffort: '', runtimeContext: '', personaMode: '',
+				tagsText: '',
+				tools: ['read', 'glob', 'grep'], enabled: true, isNew: true,
 			}
+		}
+
+		/** 把逗号/空格/顿号分隔的标签文本规整为小写去重数组。 */
+		function parseTagsText(text) {
+			if (typeof text !== 'string') return []
+			const seen = new Set()
+			const result = []
+			for (const part of text.split(/[,，、\s]+/)) {
+				const tag = part.trim().toLowerCase()
+				if (!tag || seen.has(tag)) continue
+				seen.add(tag)
+				result.push(tag)
+			}
+			return result
+		}
+
+		/** 比较草稿与初始值是否存在未保存改动。 */
+		function isDraftDirty(draft, initial) {
+			if (!draft || !initial) return false
+			if (draft.id !== initial.id) return true
+			if (draft.name !== initial.name) return true
+			if (draft.description !== initial.description) return true
+			if (draft.systemPrompt !== initial.systemPrompt) return true
+			if ((draft.model || '') !== (initial.model || '')) return true
+			if ((draft.reasoningEffort || '') !== (initial.reasoningEffort || '')) return true
+			if ((draft.runtimeContext || '') !== (initial.runtimeContext || '')) return true
+			if ((draft.personaMode || '') !== (initial.personaMode || '')) return true
+			if (Boolean(draft.enabled) !== Boolean(initial.enabled)) return true
+			if (JSON.stringify(parseTagsText(draft.tagsText || '')) !== JSON.stringify(parseTagsText(initial.tagsText || ''))) return true
+			const aTools = [...(draft.tools || [])].sort()
+			const bTools = [...(initial.tools || [])].sort()
+			return JSON.stringify(aTools) !== JSON.stringify(bTools)
 		}
 
 		/** 把已知工具按职责分组，未归类的放进"其他"。 */
@@ -1505,12 +1586,30 @@ window.__ModuleLoader__.load({
 		function Editor(props) {
 			const [draft, setDraft] = useState(props.initial)
 			const [busy, setBusy] = useState(false)
+			const [refreshingModels, setRefreshingModels] = useState(false)
 			const [error, setError] = useState('')
 			const [fieldErrors, setFieldErrors] = useState({})
+			const [confirmDiscard, setConfirmDiscard] = useState(false)
+			const saveRef = useRef(null)
+			const cancelRef = useRef(null)
+
+			const dirty = isDraftDirty(draft, props.initial)
+
 			const set = (key, value) => {
 				setDraft((old) => ({ ...old, [key]: value }))
 				setFieldErrors((old) => (old[key] ? { ...old, [key]: '' } : old))
+				if (confirmDiscard) setConfirmDiscard(false)
 			}
+
+			const requestCancel = () => {
+				if (busy) return
+				if (dirty && !confirmDiscard) {
+					setConfirmDiscard(true)
+					return
+				}
+				props.onCancel()
+			}
+
 			const knownTools = props.knownTools || []
 			const toolGroups = groupTools(knownTools)
 			const availableModels = props.availableModels || []
@@ -1537,7 +1636,7 @@ window.__ModuleLoader__.load({
 			const baseEfforts = selectedModel
 				? (selectedModel.reasoningEfforts || [])
 				: collectUnionEfforts(availableModels)
-			const effortDisabled = Boolean(selectedModel) && baseEfforts.length === 0 && !draft.reasoningEffort
+			const effortDisabled = busy || (Boolean(selectedModel) && baseEfforts.length === 0 && !draft.reasoningEffort)
 			const effortOptions = [{ value: '', label: '跟随默认（不单独指定）', sub: '' }]
 			if (draft.reasoningEffort && !baseEfforts.some((e) => e.id === draft.reasoningEffort)) {
 				effortOptions.push({ value: draft.reasoningEffort, label: draft.reasoningEffort + '（当前模型未列出）', sub: '' })
@@ -1545,6 +1644,16 @@ window.__ModuleLoader__.load({
 			for (const e of baseEfforts) {
 				effortOptions.push({ value: e.id, label: e.name || e.id, sub: '' })
 			}
+
+			const runtimeContextOptions = [
+				{ value: '', label: '自动（带本地文件/终端工具时注入，默认）', sub: '' },
+				{ value: 'always', label: '始终注入宿主运行环境', sub: '' },
+				{ value: 'never', label: '始终关闭（最省 Token）', sub: '' },
+			]
+			const personaModeOptions = [
+				{ value: '', label: '完全独立人设（默认）', sub: '' },
+				{ value: 'append', label: '保留宿主基线并追加人设', sub: '' },
+			]
 
 			const handleModelChange = (nextModel) => {
 				const target = nextModel ? availableModels.find((m) => m.value === nextModel) : null
@@ -1557,20 +1666,36 @@ window.__ModuleLoader__.load({
 					}
 					return next
 				})
+				if (confirmDiscard) setConfirmDiscard(false)
+			}
+
+			const handleRefreshModels = async () => {
+				if (busy || refreshingModels || typeof props.onRefreshModels !== 'function') return
+				setRefreshingModels(true)
+				try {
+					await props.onRefreshModels()
+				} finally {
+					setRefreshingModels(false)
+				}
 			}
 
 			const pickTools = (candidates) => {
+				if (busy) return
 				const allowed = new Set(knownTools)
 				set('tools', candidates.filter((t) => allowed.has(t)))
 			}
 
 			const toggleTool = (tool) => {
+				if (busy) return
 				set('tools', draft.tools.includes(tool)
 					? draft.tools.filter((t) => t !== tool)
 					: [...draft.tools, tool])
 			}
 
+			const defaultShellTool = props.platform === 'win32' ? 'pwsh' : 'bash'
+
 			const save = async () => {
+				if (busy) return
 				const errs = {}
 				const trimmedId = draft.id.trim()
 				const trimmedName = draft.name.trim()
@@ -1580,6 +1705,8 @@ window.__ModuleLoader__.load({
 				else if (!/^[a-z][a-z0-9-]*$/.test(trimmedId)) errs.id = '需以小写字母开头，仅含小写字母、数字或连字符'
 				if (!trimmedDesc) errs.description = '请填写用途说明'
 				if (!draft.systemPrompt.trim()) errs.systemPrompt = '请填写完整系统提示词'
+				const parsedTags = parseTagsText(draft.tagsText || '')
+				if (parsedTags.some((t) => t.length > 32)) errs.tagsText = '单个标签不能超过 32 个字符'
 				if (Object.keys(errs).length > 0) {
 					setFieldErrors(errs)
 					return
@@ -1588,8 +1715,9 @@ window.__ModuleLoader__.load({
 				setBusy(true)
 				setError('')
 				setFieldErrors({})
+				setConfirmDiscard(false)
 				try {
-					// model / reasoningEffort / tools 的空形态归一：空字符串与空数组都不写入配置。
+					// 可选字段空形态归一：空字符串与空数组都不写入配置。
 					const preset = {
 						id: trimmedId, name: trimmedName,
 						description: trimmedDesc,
@@ -1598,22 +1726,41 @@ window.__ModuleLoader__.load({
 					}
 					if (draft.model && draft.model.trim()) preset.model = draft.model.trim()
 					if (draft.reasoningEffort && draft.reasoningEffort.trim()) preset.reasoningEffort = draft.reasoningEffort.trim()
+					if (draft.runtimeContext && draft.runtimeContext !== 'auto') preset.runtimeContext = draft.runtimeContext
+					if (draft.personaMode && draft.personaMode !== 'complete') preset.personaMode = draft.personaMode
+					if (parsedTags.length > 0) preset.tags = parsedTags
 					if (draft.tools.length > 0) preset.tools = draft.tools
 					// originalId: null 明确表示新建，让服务端把撞已有 ID 当冲突拒绝；
 					// 其余情况传原 ID 以支持原地改名。
 					await api({ action: 'upsert', preset, originalId: draft.isNew ? null : props.initial.id })
-					props.onSaved(trimmedName)
+					await props.onSaved(trimmedName)
 				} catch (err) {
 					setError(String(err.message || err))
 					setBusy(false)
 				}
 			}
 
+			saveRef.current = save
+			cancelRef.current = requestCancel
+
+			useEffect(() => {
+				const onKeyDown = (e) => {
+					if ((e.ctrlKey || e.metaKey) && (e.key === 's' || e.key === 'S')) {
+						e.preventDefault()
+						saveRef.current?.()
+					} else if (e.key === 'Escape' && !e.defaultPrevented) {
+						cancelRef.current?.()
+					}
+				}
+				window.addEventListener('keydown', onKeyDown)
+				return () => window.removeEventListener('keydown', onKeyDown)
+			}, [])
+
 			return h('div', { className: 'af-shell' },
 				h('div', { className: 'af-container' },
 					h('div', { className: 'af-editor-bar' },
 						h('div', { className: 'af-editor-left' },
-							h(Button, { small: true, disabled: busy, onClick: props.onCancel },
+							h(Button, { small: true, disabled: busy, onClick: requestCancel },
 								h(Icon, { name: 'arrowLeft', size: 14 }),
 								'返回列表',
 							),
@@ -1621,13 +1768,20 @@ window.__ModuleLoader__.load({
 								draft.isNew ? '新建预设' : '编辑预设：' + (draft.name || draft.id)),
 						),
 						h('div', { style: { display: 'flex', gap: 8 } },
-							h(Button, { outline: true, disabled: busy, onClick: props.onCancel }, '取消'),
-							h(Button, { primary: true, disabled: busy, ariaBusy: busy, onClick: save },
+							h(Button, { outline: true, disabled: busy, onClick: requestCancel }, '取消'),
+							h(Button, { primary: true, disabled: busy, ariaBusy: busy, onClick: save, title: '保存预设（Ctrl/Cmd+S）' },
 								h(Icon, { name: 'check', size: 14 }),
 								busy ? '保存中…' : '保存预设',
 							),
 						),
 					),
+					confirmDiscard ? h('div', { className: 'af-dirty-bar', role: 'alert' },
+						h('span', null, '当前有未保存的修改，确认放弃并返回列表？'),
+						h('div', { className: 'af-dirty-actions' },
+							h(Button, { small: true, outline: true, onClick: () => setConfirmDiscard(false) }, '继续编辑'),
+							h(Button, { small: true, danger: true, onClick: props.onCancel }, '放弃修改'),
+						),
+					) : null,
 					error ? h('div', { className: 'af-alert', role: 'alert' },
 						h('div', { className: 'af-alert-body' },
 							h(Icon, { name: 'alert', size: 15 }),
@@ -1687,6 +1841,12 @@ window.__ModuleLoader__.load({
 						h('div', { className: 'af-grid-2' },
 							h(Field, {
 								label: '指定模型（可选）',
+								meta: typeof props.onRefreshModels === 'function'
+									? h(Button, { small: true, disabled: busy || refreshingModels, onClick: handleRefreshModels },
+										h(Icon, { name: 'refresh', size: 12 }),
+										refreshingModels ? '刷新中…' : '刷新模型',
+									)
+									: null,
 								hint: '默认继承当前主会话模型；下拉列表自动同步软件内已配置的全部模型，选中即可生效。',
 							},
 								h(OptionSelect, {
@@ -1694,11 +1854,12 @@ window.__ModuleLoader__.load({
 									options: modelTopOptions,
 									groups: modelSelectGroups,
 									ariaLabel: '选择指定模型',
+									disabled: busy,
 									onChange: handleModelChange,
 								})),
 							h(Field, {
 								label: '思考强度（可选）',
-								hint: effortDisabled
+								hint: effortDisabled && !busy
 									? '当前所选模型未提供可选思考强度，将按模型默认运行。'
 									: '控制子智能体思考深度；不选则跟随当前模型或主会话默认设置。',
 							},
@@ -1710,21 +1871,58 @@ window.__ModuleLoader__.load({
 									onChange: (val) => set('reasoningEffort', val),
 								})),
 						),
+						h('div', { className: 'af-grid-2' },
+							h(Field, {
+								label: '运行时上下文（可选）',
+								hint: '自动模式会在勾选本地文件/终端工具时注入工作目录与平台信息，纯推理保持关闭。',
+							},
+								h(OptionSelect, {
+									value: draft.runtimeContext === 'auto' ? '' : (draft.runtimeContext || ''),
+									options: runtimeContextOptions,
+									ariaLabel: '选择运行时上下文策略',
+									disabled: busy,
+									onChange: (val) => set('runtimeContext', val),
+								})),
+							h(Field, {
+								label: '人设模式（可选）',
+								hint: '完全独立人设最省 Token；如需继承宿主通用工程规范可选追加模式。',
+							},
+								h(OptionSelect, {
+									value: draft.personaMode === 'complete' ? '' : (draft.personaMode || ''),
+									options: personaModeOptions,
+									ariaLabel: '选择人设模式',
+									disabled: busy,
+									onChange: (val) => set('personaMode', val),
+								})),
+						),
+						h(Field, {
+							label: '分类标签（可选，逗号或空格分隔）',
+							hint: '便于在面板检索以及让主会话按标签批量调整模型或启停。',
+						},
+							h('input', {
+								className: 'af-input',
+								value: draft.tagsText || '',
+								placeholder: '例如：coding, review, frontend',
+								disabled: busy,
+								'aria-invalid': Boolean(fieldErrors.tagsText) || undefined,
+								onChange: (e) => set('tagsText', e.target.value),
+							}),
+							fieldErrors.tagsText ? h('div', { className: 'af-inline-error', role: 'alert' }, fieldErrors.tagsText) : null),
 						h('div', { className: 'af-field' },
 							h('div', { className: 'af-field-head', style: { flexWrap: 'wrap' } },
 								h('span', { className: 'af-field-label' },
 									'工具白名单（已选 ' + draft.tools.length + ' 项；全不选 = 纯推理）'),
 								h('div', { className: 'af-tool-presets', role: 'group', 'aria-label': '工具快速模板' },
 									h(Button, {
-										outline: true, small: true,
+										outline: true, small: true, disabled: busy,
 										onClick: () => pickTools(['read', 'glob', 'grep', 'web_search', 'web_fetch']),
 									}, '只读搜集'),
 									h(Button, {
-										outline: true, small: true,
-										onClick: () => pickTools(['read', 'write', 'edit', 'glob', 'grep', 'pwsh']),
+										outline: true, small: true, disabled: busy,
+										onClick: () => pickTools(['read', 'write', 'edit', 'glob', 'grep', defaultShellTool]),
 									}, '代码开发'),
 									h(Button, {
-										outline: true, small: true,
+										outline: true, small: true, disabled: busy,
 										onClick: () => set('tools', []),
 									}, '清空（纯推理）'),
 								),
@@ -1739,6 +1937,7 @@ window.__ModuleLoader__.load({
 												key: tool,
 												type: 'button',
 												className: 'af-chip-toggle',
+												disabled: busy,
 												'aria-pressed': pressed,
 												onClick: () => toggleTool(tool),
 											},
@@ -1759,12 +1958,13 @@ window.__ModuleLoader__.load({
 							),
 							h(Switch, {
 								checked: draft.enabled,
+								disabled: busy,
 								label: '启用此预设',
 								onChange: () => set('enabled', !draft.enabled),
 							}),
 						),
 						h('div', { className: 'af-editor-footer' },
-							h(Button, { outline: true, disabled: busy, onClick: props.onCancel }, '取消'),
+							h(Button, { outline: true, disabled: busy, onClick: requestCancel }, '取消'),
 							h(Button, { primary: true, disabled: busy, ariaBusy: busy, onClick: save },
 								h(Icon, { name: 'check', size: 14 }),
 								busy ? '保存中…' : '保存预设',
@@ -1840,6 +2040,7 @@ window.__ModuleLoader__.load({
 							? h('span', { className: 'af-capsule', title: '思考强度：' + p.reasoningEffort },
 								'思考：' + (matchedEffort ? matchedEffort.name : p.reasoningEffort))
 							: null,
+						...(Array.isArray(p.tags) ? p.tags.map((tag) => h('span', { key: 'tag-' + tag, className: 'af-tag' }, '#' + tag)) : []),
 						!p.enabled ? h('span', { className: 'af-tag' }, '已停用') : null,
 					),
 					h('p', { className: 'af-row-desc' }, p.description),
@@ -1866,7 +2067,7 @@ window.__ModuleLoader__.load({
 						label: (p.enabled ? '停用 ' : '启用 ') + p.name,
 						title: p.enabled ? '点击停用' : '点击启用',
 						onChange: () => run(
-							{ action: 'upsert', preset: { ...p, enabled: !p.enabled } },
+							{ action: 'setEnabled', ids: [p.id], enabled: !p.enabled },
 							(p.enabled ? '已停用「' : '已启用「') + p.name + '」',
 						),
 					}),
@@ -1959,7 +2160,7 @@ window.__ModuleLoader__.load({
 		/** 主面板（6.2）。 */
 		function Panel() {
 			useStyle()
-			const [state, setState] = useState({ loading: true, loaded: false, presets: [], knownTools: [], availableModels: [], orchestration: false, error: '' })
+			const [state, setState] = useState({ loading: true, loaded: false, presets: [], knownTools: [], availableModels: [], orchestration: false, platform: '', error: '' })
 			const [editing, setEditing] = useState(null)
 			const [toast, setToast] = useState(null)
 			const toastSeqRef = useRef(0)
@@ -1970,7 +2171,7 @@ window.__ModuleLoader__.load({
 			const [bulkConfirming, setBulkConfirming] = useState(false)
 			// 选择模式：默认关，复选框和全选框只在开启后出现，平时列表保持干净。
 			const [selectMode, setSelectMode] = useState(false)
-			// 搜索词：按 id / 名称 / 用途 / 工具名过滤，作用于列表与全选。
+			// 搜索词：按 id / 名称 / 用途 / 工具名 / 标签 / 模型过滤，作用于列表与全选。
 			const [query, setQuery] = useState('')
 
 			const showToast = useCallback((text) => {
@@ -1982,10 +2183,10 @@ window.__ModuleLoader__.load({
 				setToast((old) => (old && old.id === id ? null : old))
 			}, [])
 
-			const reload = useCallback(async () => {
+			const reload = useCallback(async (options) => {
 				setState((old) => (old.loaded ? old : { ...old, loading: true }))
 				try {
-					const data = await api()
+					const data = await api(undefined, options && options.refreshModels ? { query: 'refreshModels=1' } : undefined)
 					setState({
 						loading: false,
 						loaded: true,
@@ -1993,6 +2194,7 @@ window.__ModuleLoader__.load({
 						knownTools: data.knownTools,
 						availableModels: Array.isArray(data.availableModels) ? data.availableModels : [],
 						orchestration: data.orchestration === true,
+						platform: typeof data.platform === 'string' ? data.platform : '',
 						error: '',
 					})
 				} catch (err) {
@@ -2004,12 +2206,12 @@ window.__ModuleLoader__.load({
 
 			const toastNode = h(Toast, { toast, onDone: clearToast })
 
-			// 搜索：大小写不敏感，匹配 id / 名称 / 用途 / 工具名。
+			// 搜索：大小写不敏感，匹配 id / 名称 / 用途 / 工具名 / 标签 / 模型。
 			// 空白查询等于不过滤，列表保持完整。
 			const keyword = query.trim().toLowerCase()
 			const visiblePresets = keyword === ''
 				? state.presets
-				: state.presets.filter((p) => [p.id, p.name, p.description, ...(p.tools || [])]
+				: state.presets.filter((p) => [p.id, p.name, p.description, p.model || '', ...(p.tools || []), ...(p.tags || [])]
 					.some((field) => typeof field === 'string' && field.toLowerCase().includes(keyword)))
 
 			// 选中项先和当前清单对账：reload 失败或清单变短时，残留 ID 不算进批量操作。
@@ -2072,10 +2274,12 @@ window.__ModuleLoader__.load({
 						initial: editing,
 						knownTools: state.knownTools,
 						availableModels: state.availableModels,
+						platform: state.platform,
+						onRefreshModels: () => reload({ refreshModels: true }),
 						onCancel: () => setEditing(null),
-						onSaved: (savedName) => {
+						onSaved: async (savedName) => {
 							setEditing(null)
-							reload()
+							await reload()
 							showToast('已保存预设「' + savedName + '」')
 						},
 					}),
@@ -2242,7 +2446,16 @@ window.__ModuleLoader__.load({
 										selected: selected.has(p.id),
 										onToggleSelect: toggleSelect,
 										onBusy: setBusy,
-										onEdit: (preset) => setEditing({ ...preset, model: preset.model || '', reasoningEffort: preset.reasoningEffort || '', tools: preset.tools || [], isNew: false }),
+										onEdit: (preset) => setEditing({
+											...preset,
+											model: preset.model || '',
+											reasoningEffort: preset.reasoningEffort || '',
+											runtimeContext: preset.runtimeContext || '',
+											personaMode: preset.personaMode || '',
+											tagsText: Array.isArray(preset.tags) ? preset.tags.join(', ') : '',
+											tools: preset.tools || [],
+											isNew: false,
+										}),
 										onChanged: reload,
 										onToast: showToast,
 									})),

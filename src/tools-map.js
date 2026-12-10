@@ -21,13 +21,70 @@
  * @property {string} [reasoningEffort]
  * @property {string[]} [tools]
  * @property {boolean} [enabled]
+ * @property {'auto' | 'always' | 'never'} [runtimeContext]
+ * @property {'complete' | 'append'} [personaMode]
+ * @property {string[]} [tags]
  */
+
+/** 需要感知当前工作目录 / 操作系统 / 环境信息的本地工具集合。 */
+export const LOCAL_ENV_TOOLS = new Set([
+	'read', 'read_image', 'write', 'edit',
+	'glob', 'grep',
+	'pwsh', 'bash',
+])
+
+/**
+ * 解析该预设是否向 persona 注入宿主运行时上下文（工作目录、平台、时间等）。
+ *
+ * 默认 `auto`：勾选了本地文件/搜索/终端工具的预设自动开启，纯推理或纯联网预设保持关闭省 token；
+ * 也可显式配置 `always` 或 `never` 覆盖。
+ *
+ * @param preset - 校验过的预设。
+ */
+export function resolveIncludeRuntimeContext(preset) {
+	if (preset?.runtimeContext === 'always') return true
+	if (preset?.runtimeContext === 'never') return false
+	const tools = Array.isArray(preset?.tools) ? preset.tools : []
+	return tools.some((tool) => LOCAL_ENV_TOOLS.has(tool))
+}
+
+/**
+ * 解析 persona 的 complete 开关：
+ * - `complete`（默认）：完全由预设 systemPrompt 接管，最干净省 token；
+ * - `append`：保留宿主基础规范并追加预设人设。
+ *
+ * @param preset - 校验过的预设。
+ */
+export function resolvePersonaComplete(preset) {
+	return preset?.personaMode !== 'append'
+}
+
+/**
+ * 按风险与职责对工具白名单做精简能力归纳，供主会话清单和 UI 快速辨别权限边界。
+ *
+ * @param tools - 工具白名单。
+ * @returns 能力摘要数组（如 `['只读', '联网']`、`['读写', '终端']`）；纯推理返回空数组。
+ */
+export function classifyToolCapabilities(tools) {
+	const list = Array.isArray(tools) ? tools : []
+	if (list.length === 0) return []
+	const has = (name) => list.includes(name)
+	const badges = []
+	const hasRead = has('read') || has('read_image') || has('glob') || has('grep')
+	const hasWrite = has('write') || has('edit')
+	if (hasWrite) badges.push(hasRead ? '读写' : '写入')
+	else if (hasRead) badges.push('只读')
+	if (has('web_search') || has('web_fetch')) badges.push('联网')
+	if (has('pwsh') || has('bash')) badges.push('终端')
+	if (has('todo_write')) badges.push('任务')
+	return badges
+}
 
 /**
  * 组装一个预设的插件清单。
  *
- * persona 行 = 完整系统提示词（complete: true，压掉其它所有 section，
- * 不带部署默认的运行指导，最省 token 且身份最干净）。
+ * persona 行承载完整系统提示词，按 preset.personaMode 与 preset.runtimeContext
+ * 决定是否完全接管人设以及是否注入宿主运行环境。
  *
  * @param preset - 校验过的预设。
  * @returns PresetDefinition.plugins 行数组。
@@ -39,8 +96,8 @@ export function buildPresetPlugins(preset) {
 			name: '@deepseek-ai/dsh-persona',
 			config: {
 				prefix: preset.systemPrompt,
-				complete: true,
-				includeRuntimeContext: false,
+				complete: resolvePersonaComplete(preset),
+				includeRuntimeContext: resolveIncludeRuntimeContext(preset),
 			},
 		},
 	]

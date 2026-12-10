@@ -138,6 +138,7 @@ assert('批量 ids 里有非字符串被拒', (await post({ action: 'delete', id
 assert('批量 ids 里有空字符串被拒', (await post({ action: 'delete', ids: ['researcher', ''] })).status === 400)
 
 // 单条 delete 仍然可用（老面板/脚本还在用），且 id 优先于 ids。
+await post({ action: 'upsert', originalId: null, preset: SEED[3] })
 assert('单条 delete 仍可用', (await post({ action: 'delete', id: 'writer' })).data.ok)
 assert('单条与批量同时传时按 id 走', (await post({ action: 'delete', id: 'reviewer', ids: ['researcher'] })).data.ok && presets.length === 1 && presets[0].id === 'researcher')
 // 重复 ID 去重后只算一份。
@@ -215,16 +216,42 @@ assert('配置接受布尔编排开关', !orchestrationConfig.issues && orchestr
 assert('配置拒绝非布尔编排开关', !!validateConfig({ orchestration: 'yes' }).issues)
 
 let modelHandler
+let lastForceRefresh = null
 registerPanel(
 	{ connection: { fetch: { register: (r) => { modelHandler = r.fetch; return () => {} } } } },
 	{
 		getPresets: () => presets,
 		getOrchestration: () => false,
-		getAvailableModels: async () => [{ value: 'magpie/auto/deepseek-v4.1-flash', label: 'DeepSeek V4.1 Flash', providerId: 'magpie', providerName: 'Magpie' }],
+		getPlatform: () => 'darwin',
+		getAvailableModels: async ({ forceRefresh } = {}) => {
+			lastForceRefresh = forceRefresh
+			return [{ value: 'magpie/auto/deepseek-v4.1-flash', label: 'DeepSeek V4.1 Flash', providerId: 'magpie', providerName: 'Magpie' }]
+		},
 		writePresets: async () => {},
 		writeOrchestration: async () => {},
 	},
 )
 const mg = await (await modelHandler(new Request(url))).json()
-assert('GET 透传可用模型列表', Array.isArray(mg.availableModels) && mg.availableModels.length === 1 && mg.availableModels[0].value === 'magpie/auto/deepseek-v4.1-flash')
+assert('GET 透传可用模型列表与平台信息', Array.isArray(mg.availableModels) && mg.availableModels.length === 1 && mg.availableModels[0].value === 'magpie/auto/deepseek-v4.1-flash' && mg.platform === 'darwin' && lastForceRefresh === false)
+await modelHandler(new Request(url + '?refreshModels=1'))
+assert('GET ?refreshModels=1 透传强制刷新标记', lastForceRefresh === true)
+
+// 单条删除不存在的 ID 应返回 400，不能静默写盘重启；显式编辑已被删除的 originalId 应报冲突。
+const rMissingSingle = await post({ action: 'delete', id: 'nonexistent-id' })
+assert('单条删除不存在的 ID 被拒', rMissingSingle.status === 400 && !rMissingSingle.data.ok)
+const rEditMissing = await post({ action: 'upsert', originalId: 'already-gone', preset: { ...p2, id: 'already-gone' } })
+assert('编辑不存在的 originalId 报并发冲突而不静默新建', rEditMissing.status === 400 && !rEditMissing.data.ok)
+
+// runtimeContext / personaMode / tags 校验与归一化。
+const richCfg = validateConfig({
+	presets: [{ ...p2, runtimeContext: 'always', personaMode: 'append', tags: [' Coding ', 'coding', 'Review'] }],
+})
+assert('校验接受并归一化 runtimeContext / personaMode / tags',
+	!richCfg.issues &&
+	richCfg.value.presets[0].runtimeContext === 'always' &&
+	richCfg.value.presets[0].personaMode === 'append' &&
+	JSON.stringify(richCfg.value.presets[0].tags) === JSON.stringify(['coding', 'review']))
+assert('非法 runtimeContext 被拒', !!validateConfig({ presets: [{ ...p2, runtimeContext: 'maybe' }] }).issues)
+assert('非法 personaMode 被拒', !!validateConfig({ presets: [{ ...p2, personaMode: 'merge' }] }).issues)
+assert('空字符串标签被拒', !!validateConfig({ presets: [{ ...p2, tags: ['ok', '  '] }] }).issues)
 console.log('done')

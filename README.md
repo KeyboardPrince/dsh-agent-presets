@@ -48,7 +48,7 @@ dsh plugin --profile <你的 profile 名> add ./dsh-agent-presets
 ## 开发
 
 ```sh
-npm test    # 106 项断言，不需要装依赖
+npm test    # 148 项断言，不需要装依赖
 ```
 
 零第三方依赖，纯 Node.js 内置模块跑测试。
@@ -81,10 +81,13 @@ npm test    # 106 项断言，不需要装依赖
 
 ## 工具
 
-- `dispatch_preset_agent(preset_id, task_scope, context?)`：派发预设子智能体。子智能体是空白上下文，任务必须自包含。
-- `save_preset_agent(id, name, description, system_prompt, ...)`：让主会话帮用户新建或修改预设子智能体（默认不覆盖已有 ID），保存后立即生效。
+- `dispatch_preset_agent(preset_id, task_scope, context?, task_label?, model_override?, reasoning_effort_override?, files?, acceptance_criteria?)`：派发预设子智能体。支持自定义并行任务名、按次临时覆盖模型或思考强度、附带重点文件与验收标准。子智能体是空白上下文，任务必须自包含。
+- `list_preset_agents(query?, tag?, include_disabled?)`：只读检索全部预设摘要（含已停用预设、模型、思考强度与标签，不返回完整系统提示词）。
+- `get_preset_agent(id)`：只读获取单个预设的完整配置（含完整 `system_prompt`），用于审查、调优或排错。
+- `save_preset_agent(id, name?, description?, system_prompt?, tools?, model?, reasoning_effort?, runtime_context?, persona_mode?, tags?, enabled?, overwrite?)`：让主会话帮用户新建或修改预设子智能体（默认不覆盖已有 ID），保存后立即生效。
+- `patch_preset_agents(ids? | match_tag? | all?, enabled?, model?, reasoning_effort?, runtime_context?, persona_mode?, add_tools?, remove_tools?, add_tags?, remove_tags?)`：批量局部修改多份预设的指定字段（无需重发系统提示词），一次写入生效。
 - `delete_preset_agent(id)`：按用户明确要求删除预设子智能体。删除不可撤销；只是暂时不用请把 `enabled` 设为 false。
-- `save_preset_agents(presets[])`：一次保存多份预设，整批校验、整批失败，只写一次配置。批量导入或批量改提示词用它。
+- `save_preset_agents(presets[])`：一次保存多份预设，整批校验、整批失败，只写一次配置（统一支持 `snake_case`，并兼容旧 `camelCase`）。批量导入或整批重写提示词用它。
 
 ## 已知边界
 

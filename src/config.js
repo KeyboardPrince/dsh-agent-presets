@@ -25,6 +25,17 @@ const TOOL_NAMES = new Set([
 /** 校验器和面板共用的已知工具名清单（稳定顺序）。 */
 export const KNOWN_TOOLS = [...TOOL_NAMES]
 
+/** 允许的运行时上下文模式：auto 按工具自动决定，always 始终注入，never 始终关闭。 */
+export const RUNTIME_CONTEXT_MODES = ['auto', 'always', 'never']
+const RUNTIME_CONTEXT_SET = new Set(RUNTIME_CONTEXT_MODES)
+
+/** 允许的人设模式：complete 完全接管系统提示词，append 保留宿主基线并追加人设。 */
+export const PERSONA_MODES = ['complete', 'append']
+const PERSONA_MODE_SET = new Set(PERSONA_MODES)
+
+/** 单个标签合法长度上限。 */
+const MAX_TAG_LENGTH = 32
+
 /**
  * 不内置任何预设：全新安装就是空的，由用户在面板里建。
  * 空数组是合法状态（用户删光了也是空），不会被重新灌入。
@@ -41,7 +52,11 @@ export function validatePreset(raw, seen) {
 	if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
 		return { issues: [{ message: '每个预设必须是一个对象' }] }
 	}
-	const allowed = ['id', 'name', 'description', 'systemPrompt', 'model', 'reasoningEffort', 'tools', 'enabled']
+	const allowed = [
+		'id', 'name', 'description', 'systemPrompt',
+		'model', 'reasoningEffort', 'tools', 'enabled',
+		'runtimeContext', 'personaMode', 'tags',
+	]
 	const issues = []
 	for (const key of Object.keys(raw)) {
 		if (!allowed.includes(key)) {
@@ -82,11 +97,11 @@ export function validatePreset(raw, seen) {
 		} else {
 			const slash = raw.model.indexOf('/')
 			const provider = slash < 0 ? '' : raw.model.slice(0, slash).trim()
-			const name = slash < 0 ? '' : raw.model.slice(slash + 1).trim()
-			if (provider === '' || name === '') {
+			const modelName = slash < 0 ? '' : raw.model.slice(slash + 1).trim()
+			if (provider === '' || modelName === '') {
 				issues.push({ message: `预设 model ${JSON.stringify(raw.model)} 必须是 "provider/model"，两段都不能为空` })
 			} else {
-				model = `${provider}/${name}`
+				model = `${provider}/${modelName}`
 			}
 		}
 	}
@@ -116,6 +131,53 @@ export function validatePreset(raw, seen) {
 		}
 	}
 
+	// runtimeContext：可选，'auto' | 'always' | 'never'。
+	let runtimeContext
+	if (raw.runtimeContext !== undefined && raw.runtimeContext !== null && raw.runtimeContext !== '') {
+		if (typeof raw.runtimeContext !== 'string' || !RUNTIME_CONTEXT_SET.has(raw.runtimeContext)) {
+			issues.push({ message: `预设 runtimeContext 必须是 ${RUNTIME_CONTEXT_MODES.join(' / ')} 之一` })
+		} else {
+			runtimeContext = raw.runtimeContext
+		}
+	}
+
+	// personaMode：可选，'complete' | 'append'。
+	let personaMode
+	if (raw.personaMode !== undefined && raw.personaMode !== null && raw.personaMode !== '') {
+		if (typeof raw.personaMode !== 'string' || !PERSONA_MODE_SET.has(raw.personaMode)) {
+			issues.push({ message: `预设 personaMode 必须是 ${PERSONA_MODES.join(' / ')} 之一` })
+		} else {
+			personaMode = raw.personaMode
+		}
+	}
+
+	// tags：可选字符串数组，用于分类筛选和批量标签定位；自动去空白、转小写、去重。
+	let tags
+	if (raw.tags !== undefined && raw.tags !== null) {
+		if (!Array.isArray(raw.tags) || raw.tags.some((t) => typeof t !== 'string')) {
+			issues.push({ message: '预设 tags 必须是字符串数组' })
+		} else {
+			const normalized = []
+			const tagSeen = new Set()
+			for (const item of raw.tags) {
+				const tag = item.trim().toLowerCase()
+				if (tag === '') {
+					issues.push({ message: '预设 tags 不能包含空字符串' })
+					break
+				}
+				if (tag.length > MAX_TAG_LENGTH) {
+					issues.push({ message: `预设标签 ${JSON.stringify(tag)} 超过 ${MAX_TAG_LENGTH} 个字符` })
+					break
+				}
+				if (!tagSeen.has(tag)) {
+					tagSeen.add(tag)
+					normalized.push(tag)
+				}
+			}
+			if (normalized.length > 0) tags = normalized
+		}
+	}
+
 	// enabled：可选布尔，默认 true。
 	let enabled = true
 	if (raw.enabled !== undefined && raw.enabled !== null) {
@@ -134,6 +196,9 @@ export function validatePreset(raw, seen) {
 	if (model !== undefined) value.model = model
 	if (reasoningEffort !== undefined) value.reasoningEffort = reasoningEffort
 	if (tools !== undefined) value.tools = tools
+	if (runtimeContext !== undefined) value.runtimeContext = runtimeContext
+	if (personaMode !== undefined) value.personaMode = personaMode
+	if (tags !== undefined) value.tags = tags
 	return { value }
 }
 
