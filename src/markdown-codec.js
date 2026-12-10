@@ -64,6 +64,9 @@ export function serializeMarkdownPreset(preset) {
 	if (typeof preset.outputContract === 'string' && preset.outputContract !== '') {
 		lines.push(`outputContract: ${formatScalar(preset.outputContract)}`)
 	}
+	if (preset.pinned === true) {
+		lines.push('pinned: true')
+	}
 	lines.push(FRONTMATTER_DELIMITER)
 	const body = String(preset.systemPrompt ?? '').replace(/\r\n/g, '\n').trim()
 	return `${lines.join('\n')}\n\n${body}\n`

@@ -18,14 +18,16 @@
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { discoverCapabilities } from './src/capabilities.js'
-import { Config, KNOWN_TOOLS, PERSONA_MODES, RUNTIME_CONTEXT_MODES, validateConfig, validatePreset } from './src/config.js'
+import { Config, KNOWN_TOOLS, ORCHESTRATION_POLICIES, PERSONA_MODES, RUNTIME_CONTEXT_MODES, validateConfig, validatePreset } from './src/config.js'
 import { defineTool } from './src/define-tool.js'
 import { createHotRegistrar } from './src/hot-registrar.js'
 import { lintPreset } from './src/linter.js'
 import { registerPanel } from './src/panel.js'
 import { createPresetStore } from './src/store.js'
+import { createTelemetry } from './src/telemetry.js'
 import { extractTemplateVars, renderTemplate } from './src/template.js'
 import { buildPresetPlugins, classifyToolCapabilities, presetKey } from './src/tools-map.js'
+import { buildWorkflowExecutionPlan, createWorkflowStore } from './src/workflows.js'
 
 export { Config }
 
@@ -78,6 +80,8 @@ export function resolveStorageOptions(ctx, config) {
 export function apply(ctx, config) {
 	const initialPresets = config.presets ?? []
 	const initialOrchestration = config.orchestration === true
+	const initialPolicy = config.orchestrationPolicy || 'balanced'
+	const initialCustomPrompt = config.customOrchestrationPrompt || ''
 	const storageSpec = resolveStorageOptions(ctx, config)
 
 	let store = null
@@ -88,6 +92,8 @@ export function apply(ctx, config) {
 				workspaceDir: storageSpec.workspaceDir,
 				legacyPresets: initialPresets,
 				legacyOrchestration: initialOrchestration,
+				legacyOrchestrationPolicy: initialPolicy,
+				legacyCustomOrchestrationPrompt: initialCustomPrompt,
 				logger: ctx.logger,
 			})
 		} catch (error) {
@@ -97,9 +103,13 @@ export function apply(ctx, config) {
 	}
 
 	const storageMode = store ? 'files' : 'config'
+	const telemetry = createTelemetry({ dir: store?.userDir ?? null })
+	const workflowStore = createWorkflowStore({ dir: store?.userDir ?? null })
 	const readPresets = () => (store ? store.getAll() : initialPresets)
 	const readEnabled = () => readPresets().filter((preset) => preset.enabled !== false)
 	const readOrchestration = () => (store ? store.getOrchestration() : initialOrchestration)
+	const readPolicy = () => (store ? store.getOrchestrationPolicy() : initialPolicy)
+	const readCustomPrompt = () => (store ? store.getCustomOrchestrationPrompt() : initialCustomPrompt)
 	const readPresetMeta = (id) => (store ? store.getMeta(id) : undefined)
 	const getAvailableModels = createModelCache(ctx)
 
@@ -128,9 +138,14 @@ export function apply(ctx, config) {
 			interpolate: false,
 			text: (params) => {
 				if (params?.agent?.session?.header?.origin === 'subagent') return ''
-				return presetListText(readEnabled(), readOrchestration(), {
+				const enabledList = readEnabled()
+				return presetListText(enabledList, readOrchestration(), {
 					teamMode: isTeamModeEnabled(ctx, params?.agent),
 					storageMode,
+					orchestrationPolicy: readPolicy(),
+					customOrchestrationPrompt: readCustomPrompt(),
+					telemetryStats: telemetry.getStatsMap(enabledList.map((p) => p.id)),
+					workflows: workflowStore.list().filter((w) => w.enabled !== false),
 				})
 			},
 		}),
@@ -142,14 +157,15 @@ export function apply(ctx, config) {
 	// 必须在 agent/created 时镜像到 agent.ctx 才真正可用。两份都注册：
 	// 全局那份给 standalone/programmatic 调用，agent 那份给模型。
 	const allTools = [
-		defineTool(buildDispatchTool(ctx, readPresets)),
-		defineTool(buildListPresetsTool(readPresets, readPresetMeta)),
-		defineTool(buildGetPresetTool(readPresets, readPresetMeta)),
+		defineTool(buildDispatchTool(ctx, readPresets, telemetry)),
+		defineTool(buildListPresetsTool(readPresets, readPresetMeta, telemetry)),
+		defineTool(buildGetPresetTool(readPresets, readPresetMeta, telemetry)),
 		defineTool(buildSavePresetTool(writePresets)),
 		defineTool(buildDeletePresetTool(writePresets)),
 		defineTool(buildSavePresetsTool(writePresets)),
 		defineTool(buildPatchPresetsTool(writePresets)),
 		defineTool(buildPresetHistoryTool(store)),
+		defineTool(buildWorkflowTool(ctx, workflowStore, readPresets, telemetry)),
 	]
 	ctx.inject(['tools'], (scope) => {
 		scope.effect(() => {
@@ -218,10 +234,17 @@ export function apply(ctx, config) {
 			() => registerPanel(scope, {
 				getPresets: readPresets,
 				getOrchestration: readOrchestration,
+				getOrchestrationPolicy: readPolicy,
+				getCustomOrchestrationPrompt: readCustomPrompt,
 				getAvailableModels,
 				getCapabilities: () => discoverCapabilities(ctx),
 				getStorageMode: () => storageMode,
 				getPresetMeta: () => (store ? store.getMetaMap() : {}),
+				getTelemetry: () => telemetry.getStatsMap(readPresets().map((p) => p.id)),
+				clearTelemetry: () => telemetry.clear(),
+				listWorkflows: () => workflowStore.list(),
+				saveWorkflow: (wf, opts) => workflowStore.upsert(wf, opts),
+				deleteWorkflow: (id) => workflowStore.remove(id),
 				isWorkspaceAvailable: () => Boolean(store?.workspaceDir),
 				testRun: (req) => runPresetPlayground(ctx, req, readPresets()),
 				writePresets,
@@ -273,13 +296,23 @@ export function apply(ctx, config) {
 		}
 	}
 
-	/** 开关编排模式；presets 与其它插件配置原样保留。 */
-	async function writeOrchestration(enabled) {
+	/** 开关编排模式与策略；presets 与其它插件配置原样保留。 */
+	async function writeOrchestration(enabled, policyOptions = {}) {
 		if (store) {
-			await store.writeOrchestration(enabled)
+			await store.writeOrchestration(enabled, policyOptions)
 			return
 		}
-		return editConfig((current) => ({ ...current, orchestration: enabled }))
+		return editConfig((current) => {
+			const next = { ...current, orchestration: enabled }
+			if (typeof policyOptions.policy === 'string' && ORCHESTRATION_POLICIES.includes(policyOptions.policy)) {
+				next.orchestrationPolicy = policyOptions.policy
+			}
+			if (typeof policyOptions.customPrompt === 'string') {
+				if (policyOptions.customPrompt.trim() === '') delete next.customOrchestrationPrompt
+				else next.customOrchestrationPrompt = policyOptions.customPrompt.trim()
+			}
+			return next
+		})
 	}
 
 	/** configEditor 负责校验、串行写入；保存后插件重启并重建注册。 */
@@ -484,8 +517,45 @@ function isTeamModeEnabled(ctx, agent) {
  * @param orchestration - 是否让主会话按 Orchestrator 方式工作。
  * @param options - 可选项：`teamMode` 表示当前会话已开启智能体团队。
  */
+/** 格式化单条预设清单行。 */
+function formatPresetCatalogLine(preset) {
+	const toolsText = Array.isArray(preset.tools) && preset.tools.length > 0
+		? preset.tools.join(', ')
+		: '无（纯推理）'
+	const caps = classifyToolCapabilities(preset.tools, preset.mcp)
+	const capsText = caps.length > 0 ? ` [${caps.join('+')}]` : ''
+	const tagsText = Array.isArray(preset.tags) && preset.tags.length > 0
+		? ` ${preset.tags.map((t) => `#${t}`).join(' ')}`
+		: ''
+	const vars = extractTemplateVars((preset.systemPrompt || '') + '\n' + (preset.outputContract || ''))
+	const varsText = vars.length > 0
+		? ` {vars: ${vars.map((v) => (v.required ? v.name : `${v.name}?`)).join(', ')}}`
+		: ''
+	const pinMark = preset.pinned === true ? '★ ' : ''
+	return `- ${pinMark}${preset.id}｜${preset.name}：${preset.description}${capsText}${tagsText}${varsText}（工具：${toolsText}）`
+}
+
+/**
+ * 精简清单与可选编排约束：完整 systemPrompt 仍只留在执行预设里。
+ *
+ * - 支持四种编排策略（balanced / strict-review / parallel-explore / custom）；
+ * - 启用预设数超过 compactThreshold（默认 15）时自动切换两级渐进式发现：
+ *   仅常驻置顶 + 高频核心预设（最多 10 个）与标签聚合索引，其余按需用 `list_preset_agents` 召回，省 60%+ Token。
+ *
+ * @param enabled - 已启用的预设。
+ * @param orchestration - 是否让主会话按 Orchestrator 方式工作。
+ * @param options - 可选项：`teamMode`, `storageMode`, `orchestrationPolicy`, `customOrchestrationPrompt`, `telemetryStats`, `workflows`, `compactThreshold`。
+ */
 export function presetListText(enabled, orchestration = false, options = {}) {
-	const { teamMode = false, storageMode = 'config' } = options
+	const {
+		teamMode = false,
+		storageMode = 'config',
+		orchestrationPolicy = 'balanced',
+		customOrchestrationPrompt = '',
+		telemetryStats = null,
+		workflows = [],
+		compactThreshold = 15,
+	} = options
 	const writeNote = storageMode === 'files'
 		? '当前已启用零重启热存储：新建、修改、批量更新与删除均即时热生效，不重启插件、不失效工具，可在同一步骤里保存后立即派发；覆盖前自动留存历史版本、删除移入回收站，可用 `preset_history` 查看、回滚或恢复。'
 		: '要一次新建或整批重写多份预设时用 `save_preset_agents`（一次调用只写一次配置）。写配置会让插件重启，当前步骤手里的工具表随即失效，同一步骤里再调用保存、删除或派发都会报 unknown tool，下一个步骤才恢复；所以不要在同一步骤里连续调用写操作。'
@@ -503,10 +573,35 @@ export function presetListText(enabled, orchestration = false, options = {}) {
 		'当用户明确点名下方某个预设的名称或 ID 时，必须直接调用 `dispatch_preset_agent` 派发给对应预设执行，不要自己代劳。',
 	)
 	if (orchestration) {
-		if (teamMode) {
+		const heading = teamMode ? '## 编排模式（已启用｜协同智能体团队）' : '## 编排模式（已启用）'
+		if (orchestrationPolicy === 'custom' && typeof customOrchestrationPrompt === 'string' && customOrchestrationPrompt.trim() !== '') {
+			lines.push('', heading, customOrchestrationPrompt.trim())
+		} else if (orchestrationPolicy === 'strict-review') {
 			lines.push(
 				'',
-				'## 编排模式（已启用｜协同智能体团队）',
+				heading,
+				'你是严格门控型 Orchestrator：任何代码或文档变更必须走「规划拆单 → 独立实现 → 独立审查/测试验收」三道门禁，禁止未经独立验收直接宣称完成；简单问答不必强行编排。',
+				teamMode
+					? '1. 用共享任务板（`team_task_*`）建立含依赖链的任务：实现任务完成后才解锁审查与测试任务，并标明文件修改边界。'
+					: '1. 先拆出规划、实现与独立验证阶段，明确验收标准后再派发。',
+				'2. 同一波次内无依赖的子任务并行调用 `dispatch_preset_agent`（带清晰 `task_label`）；优先给审查/验证任务选择只读或测试专用预设。',
+				'3. 审查发现阻断项时，优先用 `send_message` 续派原实现者返工并再次验收；未通过不得宣称完成。',
+			)
+		} else if (orchestrationPolicy === 'parallel-explore') {
+			lines.push(
+				'',
+				heading,
+				'你是并行探索型 Orchestrator：面对开放性调研、架构选型或复杂排障，主动并行派发多视角专家（如调研 + 架构 + 挑刺审校），汇总对比权衡后再收敛结论。',
+				teamMode
+					? '1. 在共享任务板（`team_task_*`）创建并行探索子任务，明确各视角边界，避免重复劳动。'
+					: '1. 拆出 2-4 个互补视角，同一批次并行调用 `dispatch_preset_agent`（附带明确 `task_label`）。',
+				'2. 等全部视角返回后交叉比对分歧与盲区，必要时用 `send_message` 追问证据，最后综合输出带权衡矩阵的结论。',
+				'3. 不得把未返回或失败的视角说成已完成，清晰标出缺口。',
+			)
+		} else if (teamMode) {
+			lines.push(
+				'',
+				heading,
 				'你是 Orchestrator（大管家）：主会话专注统筹、管任务板与验收汇总，复杂任务尽量拆单派给预设子智能体执行，不要自己包揽重活；简单任务不必强行编排。',
 				'1. 先制定简短计划，用共享任务板（`team_task_*`）拆建任务，标明依赖关系与预期修改范围，避免多个子智能体同时改同一批文件，并明确最终验收标准。',
 				'2. 独立且就绪的子任务要在同一批次并行调用多次 `dispatch_preset_agent`（带上清晰的 `task_label`），不要等一个完成后才启动下一个；按下方预设的工具权限选对人。',
@@ -518,7 +613,7 @@ export function presetListText(enabled, orchestration = false, options = {}) {
 		} else {
 			lines.push(
 				'',
-				'## 编排模式（已启用）',
+				heading,
 				'你是 Orchestrator（大管家）：主会话专注规划、盯进度与验收汇总，复杂任务尽量派给预设子智能体执行，不要自己包揽重活；简单任务不必强行编排。',
 				'1. 先制定简短计划，拆出可独立完成的子任务，并明确最终验收标准。',
 				'2. 独立子任务要在同一批次并行调用多次 `dispatch_preset_agent`（带上清晰的 `task_label`），不要等一个完成后才启动下一个；按下方预设的工具权限选对人。',
@@ -529,27 +624,58 @@ export function presetListText(enabled, orchestration = false, options = {}) {
 			)
 		}
 	}
-	lines.push('', '## 可用预设')
-	for (const preset of enabled) {
-		const toolsText = Array.isArray(preset.tools) && preset.tools.length > 0
-			? preset.tools.join(', ')
-			: '无（纯推理）'
-		const caps = classifyToolCapabilities(preset.tools, preset.mcp)
-		const capsText = caps.length > 0 ? ` [${caps.join('+')}]` : ''
-		const tagsText = Array.isArray(preset.tags) && preset.tags.length > 0
-			? ` ${preset.tags.map((t) => `#${t}`).join(' ')}`
-			: ''
-		const vars = extractTemplateVars((preset.systemPrompt || '') + '\n' + (preset.outputContract || ''))
-		const varsText = vars.length > 0
-			? ` {vars: ${vars.map((v) => (v.required ? v.name : `${v.name}?`)).join(', ')}}`
-			: ''
-		lines.push(`- ${preset.id}｜${preset.name}：${preset.description}${capsText}${tagsText}${varsText}（工具：${toolsText}）`)
+
+	if (enabled.length > compactThreshold) {
+		// 两级渐进式发现：置顶优先 + 历史派发量高的优先，常驻最多 10 份核心预设，其余走标签目录按需召回。
+		const maxCore = Math.min(10, compactThreshold)
+		const ranked = enabled
+			.map((preset, index) => ({
+				preset,
+				index,
+				pinned: preset.pinned === true ? 1 : 0,
+				hits: telemetryStats?.[preset.id]?.dispatches ?? 0,
+			}))
+			.sort((a, b) => (b.pinned - a.pinned) || (b.hits - a.hits) || (a.index - b.index))
+		const core = ranked.slice(0, maxCore).map((x) => x.preset)
+		const omittedCount = enabled.length - core.length
+		const tagCounts = new Map()
+		let untagged = 0
+		for (const p of enabled) {
+			if (!Array.isArray(p.tags) || p.tags.length === 0) {
+				untagged++
+			} else {
+				for (const tag of p.tags) tagCounts.set(tag, (tagCounts.get(tag) ?? 0) + 1)
+			}
+		}
+		const indexParts = [...tagCounts.entries()]
+			.sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+			.map(([tag, count]) => `#${tag}(${count})`)
+		if (untagged > 0) indexParts.push(`未分类(${untagged})`)
+
+		lines.push('', `## 可用预设（共 ${enabled.length} 个｜渐进式发现：常驻核心 ${core.length} 个，其余 ${omittedCount} 个请用 list_preset_agents 按需检索）`)
+		for (const preset of core) {
+			lines.push(formatPresetCatalogLine(preset))
+		}
+		lines.push(`- 更多预设标签索引：${indexParts.join(' · ')}（调用 \`list_preset_agents({ tag / query })\` 即可秒查）`)
+	} else {
+		lines.push('', '## 可用预设')
+		for (const preset of enabled) {
+			lines.push(formatPresetCatalogLine(preset))
+		}
+	}
+
+	if (Array.isArray(workflows) && workflows.length > 0) {
+		lines.push('', '## 可用多智能体编排剧本（调用 `preset_workflow` 查看计划或一键启动首波）')
+		for (const wf of workflows) {
+			const stageText = (wf.stages || []).map((s) => `${s.id}[${(s.presets || []).join('+')}]`).join(' → ')
+			lines.push(`- ${wf.id}｜${wf.name}：${wf.description}（流程：${stageText}）`)
+		}
 	}
 	return lines.join('\n')
 }
 
 /** 序列化单个预设的摘要视图（不含完整 systemPrompt，节省主会话上下文）。 */
-function summarizePreset(preset, meta) {
+function summarizePreset(preset, meta, stats) {
 	const summary = {
 		id: preset.id,
 		name: preset.name,
@@ -559,6 +685,7 @@ function summarizePreset(preset, meta) {
 		capabilities: classifyToolCapabilities(preset.tools, preset.mcp),
 		prompt_length: typeof preset.systemPrompt === 'string' ? preset.systemPrompt.length : 0,
 	}
+	if (preset.pinned === true) summary.pinned = true
 	if (preset.model) summary.model = preset.model
 	if (preset.reasoningEffort) summary.reasoning_effort = preset.reasoningEffort
 	if (preset.runtimeContext) summary.runtime_context = preset.runtimeContext
@@ -572,6 +699,14 @@ function summarizePreset(preset, meta) {
 	if (meta?.scope) summary.scope = meta.scope
 	if (meta?.overridesUser) summary.overrides_user = true
 	if (typeof meta?.historyCount === 'number' && meta.historyCount > 0) summary.history_count = meta.historyCount
+	if (stats && stats.dispatches > 0) {
+		summary.stats = {
+			dispatches: stats.dispatches,
+			success_rate: stats.successRate,
+			avg_duration_ms: stats.avgDurationMs,
+			stale: stats.stale,
+		}
+	}
 	return summary
 }
 
@@ -580,15 +715,16 @@ function summarizePreset(preset, meta) {
  *
  * @param presetsOrGetter - 预设数组或读取函数。
  * @param readMeta - 可选读取单个预设存储元信息的函数。
+ * @param telemetry - 可选本地遥测实例。
  */
-export function buildListPresetsTool(presetsOrGetter, readMeta) {
+export function buildListPresetsTool(presetsOrGetter, readMeta, telemetry) {
 	const readPresets = asPresetReader(presetsOrGetter)
 	const getMeta = typeof readMeta === 'function' ? readMeta : () => undefined
 	return {
 		name: 'list_preset_agents',
 		description:
-			'列出已保存的子智能体预设摘要（默认包含已停用预设、模型、思考强度、工具权限、标签与存储作用域，不含完整系统提示词）。' +
-			'适合盘点全部预设、查找被停用的预设、或按关键词/标签筛选；需要看某份预设的完整系统提示词请调用 get_preset_agent。',
+			'列出已保存的子智能体预设摘要（默认包含已停用预设、模型、思考强度、工具权限、标签、置顶状态与调用统计，不含完整系统提示词）。' +
+			'适合盘点全部预设、查找被停用的预设、或在预设超过 15 个时按关键词/标签召回；需要看完整系统提示词请调用 get_preset_agent。',
 		parameters: {
 			query: {
 				type: 'string',
@@ -610,6 +746,7 @@ export function buildListPresetsTool(presetsOrGetter, readMeta) {
 		isConcurrencySafe: () => true,
 		async execute(args) {
 			const all = readPresets()
+			const statsMap = telemetry ? telemetry.getStatsMap(all.map((p) => p.id)) : {}
 			const includeDisabled = args.include_disabled !== false
 			const keyword = typeof args.query === 'string' ? args.query.trim().toLowerCase() : ''
 			const tagFilter = typeof args.tag === 'string' ? args.tag.trim().toLowerCase() : ''
@@ -624,6 +761,7 @@ export function buildListPresetsTool(presetsOrGetter, readMeta) {
 						preset.model ?? '',
 						...(preset.tools ?? []),
 						...(preset.tags ?? []),
+						...(preset.mcp ?? []),
 					]
 					if (!haystack.some((field) => typeof field === 'string' && field.toLowerCase().includes(keyword))) {
 						return false
@@ -635,7 +773,7 @@ export function buildListPresetsTool(presetsOrGetter, readMeta) {
 				ok: true,
 				total: all.length,
 				matched: matched.length,
-				presets: matched.map((p) => summarizePreset(p, getMeta(p.id))),
+				presets: matched.map((p) => summarizePreset(p, getMeta(p.id), statsMap[p.id])),
 			}
 		},
 	}
@@ -646,14 +784,15 @@ export function buildListPresetsTool(presetsOrGetter, readMeta) {
  *
  * @param presetsOrGetter - 预设数组或读取函数。
  * @param readMeta - 可选读取单个预设存储元信息的函数。
+ * @param telemetry - 可选本地遥测实例。
  */
-export function buildGetPresetTool(presetsOrGetter, readMeta) {
+export function buildGetPresetTool(presetsOrGetter, readMeta, telemetry) {
 	const readPresets = asPresetReader(presetsOrGetter)
 	const getMeta = typeof readMeta === 'function' ? readMeta : () => undefined
 	return {
 		name: 'get_preset_agent',
 		description:
-			'读取单个预设子智能体的完整配置（含完整 system_prompt、model、reasoning_effort、tools、tags、runtime_context 与 persona_mode）。' +
+			'读取单个预设子智能体的完整配置（含完整 system_prompt、model、reasoning_effort、tools、mcp、output_contract、tags 与最近调用统计）。' +
 			'当用户要求审查、优化、复制或排错某个预设时，先调用本工具再修改，避免盲猜覆盖。',
 		parameters: {
 			id: {
@@ -676,11 +815,13 @@ export function buildGetPresetTool(presetsOrGetter, readMeta) {
 			if (!preset) {
 				return { ok: false, code: 'preset_not_found', message: `没有找到预设 ${JSON.stringify(id)}，可先调用 list_preset_agents 查看全部预设。` }
 			}
+			const stats = telemetry ? telemetry.getStatsMap([preset.id])[preset.id] : undefined
 			return {
 				ok: true,
 				preset: {
-					...summarizePreset(preset, getMeta(preset.id)),
+					...summarizePreset(preset, getMeta(preset.id), stats),
 					system_prompt: preset.systemPrompt,
+					...(stats && stats.recentRuns?.length > 0 ? { recent_runs: stats.recentRuns } : {}),
 				},
 			}
 		},
@@ -770,6 +911,10 @@ export function buildSavePresetTool(writePresets) {
 				type: 'boolean',
 				description: '是否启用，默认 true。',
 			},
+			pinned: {
+				type: 'boolean',
+				description: '是否置顶（在 50+ 预设渐进式发现中优先常驻主会话清单）。',
+			},
 			overwrite: {
 				type: 'boolean',
 				description: '同 ID 已存在时是否覆盖更新，默认 false（新建保持 false 防误覆盖；修改已有预设传 true）。',
@@ -844,6 +989,10 @@ export function buildSavePresetTool(writePresets) {
 					const nextExtra = args.extra_plugins !== undefined ? args.extra_plugins : base.extraPlugins
 					if (Array.isArray(nextExtra) && nextExtra.length > 0) {
 						candidate.extraPlugins = nextExtra
+					}
+					const nextPinned = args.pinned !== undefined ? args.pinned : base.pinned
+					if (nextPinned === true) {
+						candidate.pinned = true
 					}
 					const nextPresets = existed ? list.slice() : [...list, candidate]
 					if (existed) nextPresets[index] = candidate
@@ -1100,6 +1249,10 @@ export function buildPatchPresetsTool(writePresets) {
 				type: 'boolean',
 				description: '可选：统一启用（true）或停用（false）。',
 			},
+			pinned: {
+				type: 'boolean',
+				description: '可选：统一置顶（true）或取消置顶（false）。',
+			},
 			model: {
 				type: 'string',
 				description: '可选：统一设置模型（provider/model），传空字符串 "" 表示恢复继承主会话模型。',
@@ -1153,7 +1306,7 @@ export function buildPatchPresetsTool(writePresets) {
 				return { ok: false, code: 'invalid_selector', message: '请至少提供 ids、match_tag 或 all: true 之一来指定要修改的预设。' }
 			}
 			const hasPatchField = [
-				args.enabled, args.model, args.reasoning_effort,
+				args.enabled, args.pinned, args.model, args.reasoning_effort,
 				args.runtime_context, args.persona_mode,
 				args.add_tools, args.remove_tools, args.add_tags, args.remove_tags,
 			].some((v) => v !== undefined)
@@ -1191,6 +1344,10 @@ export function buildPatchPresetsTool(writePresets) {
 						if (!targetSet.has(preset.id)) return preset
 						const copy = { ...preset }
 						if (args.enabled !== undefined) copy.enabled = args.enabled
+						if (args.pinned !== undefined) {
+							if (args.pinned) copy.pinned = true
+							else delete copy.pinned
+						}
 						if (args.model !== undefined) {
 							const trimmed = args.model.trim()
 							if (trimmed === '') delete copy.model
@@ -1334,12 +1491,185 @@ export function buildPresetHistoryTool(store) {
 }
 
 /**
+ * 构造 preset_workflow 工具定义：管理并执行多智能体编排剧本（Workflow / Playbook）。
+ *
+ * @param ctx - 插件上下文。
+ * @param workflowStore - 工作流存储实例。
+ * @param presetsOrGetter - 预设清单或读取函数。
+ * @param telemetry - 可选遥测记录器。
+ */
+export function buildWorkflowTool(ctx, workflowStore, presetsOrGetter, telemetry) {
+	const readPresets = asPresetReader(presetsOrGetter)
+	return {
+		name: 'preset_workflow',
+		description:
+			'管理与运行可复用的多智能体编排剧本（Workflow / Playbook）：查看全部剧本（list）、读取详情（get）、保存新剧本（save）、删除剧本（delete）、' +
+			'以及按目标编译拓扑波次执行计划（plan，可选 launch_first_wave: true 立即并行派发第一波子智能体）。',
+		parameters: {
+			action: {
+				type: 'string',
+				required: true,
+				enum: ['list', 'get', 'save', 'delete', 'plan'],
+				description: '操作类型：list / get / save / delete / plan。',
+			},
+			id: {
+				type: 'string',
+				description: '工作流 ID（get / delete / plan 时必填；save 时也可放在 workflow.id）。',
+			},
+			workflow: {
+				type: 'object',
+				properties: {
+					id: { type: 'string' },
+					name: { type: 'string' },
+					description: { type: 'string' },
+					enabled: { type: 'boolean' },
+					stages: {
+						type: 'array',
+						minItems: 1,
+						items: {
+							type: 'object',
+							properties: {
+								id: { type: 'string' },
+								presets: { type: 'array', minItems: 1, items: { type: 'string' } },
+								goal: { type: 'string' },
+								dependsOn: { type: 'array', items: { type: 'string' } },
+								parallel: { type: 'boolean' },
+							},
+							required: ['id', 'presets', 'goal'],
+						},
+					},
+				},
+				required: ['id', 'name', 'description', 'stages'],
+				description: 'action 为 save 时要保存的工作流定义（含 stages DAG 阶段）。',
+			},
+			overwrite: {
+				type: 'boolean',
+				description: 'action 为 save 且同 ID 已存在时是否覆盖，默认 false。',
+			},
+			goal: {
+				type: 'string',
+				description: 'action 为 plan 时的总体任务目标，会注入到每个阶段的派发指令中。',
+			},
+			vars: {
+				type: 'object',
+				additionalProperties: { type: 'string' },
+				description: 'action 为 plan 时传递给阶段目标与预设模板的变量键值表。',
+			},
+			launch_first_wave: {
+				type: 'boolean',
+				description: 'action 为 plan 时是否立即并行派发第 1 波全部子智能体，默认 false（仅输出执行计划）。',
+			},
+		},
+		output: {
+			schema: { type: 'object' },
+			render: (_args, value) => [{ type: 'text', text: JSON.stringify(value) }],
+		},
+		isConcurrencySafe: () => false,
+		async execute(args, exec) {
+			try {
+				if (args.action === 'list') {
+					const list = workflowStore.list()
+					return { ok: true, count: list.length, workflows: list }
+				}
+				if (args.action === 'get') {
+					const id = typeof args.id === 'string' ? args.id.trim() : ''
+					const wf = workflowStore.get(id)
+					if (!wf) return { ok: false, code: 'workflow_not_found', message: `找不到工作流 ${JSON.stringify(id)}。` }
+					return { ok: true, workflow: wf }
+				}
+				if (args.action === 'save') {
+					if (!args.workflow) return { ok: false, code: 'invalid_workflow', message: 'save 需要提供 workflow 对象。' }
+					const res = workflowStore.upsert(args.workflow, { overwrite: args.overwrite === true })
+					return {
+						ok: true,
+						...res,
+						message: `已保存多智能体工作流「${res.workflow.name}」（${res.workflow.id}），共 ${res.workflow.stages.length} 个阶段。`,
+					}
+				}
+				if (args.action === 'delete') {
+					const id = typeof args.id === 'string' ? args.id.trim() : ''
+					const removed = workflowStore.remove(id)
+					return { ok: true, action: 'deleted', id: removed.id, message: `已删除工作流「${removed.name}」（${removed.id}）。` }
+				}
+				if (args.action === 'plan') {
+					const id = typeof args.id === 'string' ? args.id.trim() : ''
+					const wf = workflowStore.get(id)
+					if (!wf) return { ok: false, code: 'workflow_not_found', message: `找不到工作流 ${JSON.stringify(id)}。` }
+					const allPresets = readPresets()
+					const plan = buildWorkflowExecutionPlan(wf, allPresets, args.goal || '', args.vars || {})
+					if (!plan.ok) return plan
+					if (args.launch_first_wave !== true) {
+						return {
+							...plan,
+							message: `已生成 ${plan.totalWaves} 个波次的执行计划；可按波次并行调用 dispatch_preset_agent，或重调并传 launch_first_wave: true 立即启动第 1 波。`,
+						}
+					}
+					const firstWave = plan.waves[0]
+					const dispatchList = firstWave ? firstWave.stages.flatMap((s) => s.dispatches) : []
+					const launched = await Promise.all(dispatchList.map(async (item) => {
+						const preset = allPresets.find((p) => p.id === item.preset_id)
+						const compiled = compileDispatchTask(preset, {
+							task_scope: item.task_scope,
+							task_label: item.task_label,
+							vars: args.vars,
+						})
+						if (!compiled.ok) return { preset_id: item.preset_id, ok: false, message: compiled.message }
+						const startedAt = Date.now()
+						try {
+							const activation = await ctx.subagents.startActivation({
+								provider: 'spawn',
+								label: compiled.label,
+								prompt: [{ type: 'text', text: compiled.promptText }],
+								parent: exec?.agent,
+								signal: exec?.signal,
+								delivery: 'parent',
+								maxDepth: ctx.subagents.resolveMaxDepth(),
+								agentPreset: presetKey(preset.id),
+								agentOptions: compiled.agentOptions,
+							})
+							telemetry?.record({
+								presetId: preset.id,
+								status: 'ok',
+								durationMs: Date.now() - startedAt,
+								label: compiled.label,
+								model: preset.model,
+								taskPreview: item.task_scope,
+							})
+							return { preset_id: item.preset_id, ok: true, name: activation.name, sessionId: activation.childId }
+						} catch (error) {
+							telemetry?.record({
+								presetId: preset.id,
+								status: 'failed',
+								durationMs: Date.now() - startedAt,
+								label: compiled.label,
+								errorCode: 'dispatch_failed',
+								taskPreview: item.task_scope,
+							})
+							return { preset_id: item.preset_id, ok: false, message: String(error?.message ?? error) }
+						}
+					}))
+					return {
+						...plan,
+						launchedFirstWave: launched,
+						message: `已并行启动第 1 波 ${launched.filter((x) => x.ok).length}/${launched.length} 个子智能体；待其完成后继续按后续波次派发。`,
+					}
+				}
+				return { ok: false, code: 'invalid_action', message: `不支持的 action：${args.action}` }
+			} catch (error) {
+				return { ok: false, code: 'workflow_failed', message: String(error?.message ?? error) }
+			}
+		},
+	}
+}
+
+/**
  * 构造 dispatch_preset_agent 工具定义。
  *
  * @param ctx - 插件上下文（借它拿 subagents 服务）。
  * @param presetsOrGetter - 全部预设或动态读取函数（含停用，报错时可提示"已停用"）。
+ * @param telemetry - 可选本地遥测记录器。
  */
-export function buildDispatchTool(ctx, presetsOrGetter) {
+export function buildDispatchTool(ctx, presetsOrGetter, telemetry) {
 	const readPresets = asPresetReader(presetsOrGetter)
 	return {
 		name: 'dispatch_preset_agent',
@@ -1411,6 +1741,7 @@ export function buildDispatchTool(ctx, presetsOrGetter) {
 			}
 			const compiled = compileDispatchTask(preset, args)
 			if (!compiled.ok) return compiled
+			const startedAt = Date.now()
 			try {
 				const activation = await ctx.subagents.startActivation({
 					provider: 'spawn', // 空白上下文子智能体；fork 不支持挂预设，已砍
@@ -1423,6 +1754,14 @@ export function buildDispatchTool(ctx, presetsOrGetter) {
 					agentPreset: presetKey(preset.id),
 					agentOptions: compiled.agentOptions,
 				})
+				telemetry?.record({
+					presetId: preset.id,
+					status: 'ok',
+					durationMs: Date.now() - startedAt,
+					label: compiled.label,
+					model: args.model_override || preset.model,
+					taskPreview: args.task_scope,
+				})
 				return {
 					ok: true,
 					name: activation.name,
@@ -1431,6 +1770,15 @@ export function buildDispatchTool(ctx, presetsOrGetter) {
 					message: '子智能体已开始工作。完成后会自动收到通知；可用 send_message 按名称或 Session ID 沟通。',
 				}
 			} catch (error) {
+				telemetry?.record({
+					presetId: preset.id,
+					status: 'failed',
+					durationMs: Date.now() - startedAt,
+					label: compiled.label,
+					model: args.model_override || preset.model,
+					errorCode: 'dispatch_failed',
+					taskPreview: args.task_scope,
+				})
 				return { ok: false, code: 'dispatch_failed', message: String(error?.message ?? error) }
 			}
 		},

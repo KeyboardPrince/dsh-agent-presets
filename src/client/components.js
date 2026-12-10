@@ -72,6 +72,22 @@ function Icon(props) {
 			)
 		case 'play':
 			return h('svg', common, h('path', { d: 'M7 4l13 8-13 8V4z' }))
+		case 'star':
+			return h('svg', {
+				...common,
+				fill: props.filled ? 'currentColor' : 'none',
+			}, h('path', { d: 'M12 2l3.09 6.26L22 9.27l-5 4.87L18.18 22 12 18.56 5.82 22 7 14.14l-5-4.87 6.91-1.01L12 2z' }))
+		case 'pack':
+			return h('svg', common,
+				h('path', { d: 'M12 3v12M7 10l5 5 5-5M4 19h16' }),
+			)
+		case 'workflow':
+			return h('svg', common,
+				h('rect', { x: 3, y: 4, width: 6, height: 6, rx: 1.5 }),
+				h('rect', { x: 15, y: 4, width: 6, height: 6, rx: 1.5 }),
+				h('rect', { x: 9, y: 14, width: 6, height: 6, rx: 1.5 }),
+				h('path', { d: 'M9 7h6M12 10v4' }),
+			)
 		case 'alert':
 			return h('svg', common,
 				h('circle', { cx: 12, cy: 12, r: 9 }),

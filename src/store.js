@@ -200,6 +200,8 @@ export function createPresetStore(options) {
 	let userEntries = new Map()
 	let workspaceEntries = new Map()
 	let orchestration = false
+	let orchestrationPolicy = 'balanced'
+	let customOrchestrationPrompt = ''
 	let writeChain = Promise.resolve()
 	let suppressWatchUntil = 0
 	const watchers = []
@@ -289,6 +291,12 @@ export function createPresetStore(options) {
 		} else {
 			orchestration = options.legacyOrchestration === true
 		}
+		orchestrationPolicy = typeof settings?.orchestrationPolicy === 'string' && settings.orchestrationPolicy
+			? settings.orchestrationPolicy
+			: (options.legacyOrchestrationPolicy || 'balanced')
+		customOrchestrationPrompt = typeof settings?.customOrchestrationPrompt === 'string'
+			? settings.customOrchestrationPrompt
+			: (options.legacyCustomOrchestrationPrompt || '')
 	}
 
 	function enqueue(fn) {
@@ -395,16 +403,24 @@ export function createPresetStore(options) {
 		})
 	}
 
-	/** 写入编排开关到 `_settings.json`（零重启）。 */
-	function writeOrchestration(enabled) {
+	/** 写入编排开关及编排策略到 `_settings.json`（零重启）。 */
+	function writeOrchestration(enabled, policyOptions = {}) {
 		return enqueue(async () => {
 			if (typeof enabled !== 'boolean') throw new Error('orchestration 必须是布尔值')
 			suppressWatchUntil = Date.now() + 300
 			const settingsPath = join(userDir, SETTINGS_FILE)
 			const current = readJsonSafe(settingsPath, {})
 			const next = { ...(current && typeof current === 'object' ? current : {}), orchestration: enabled }
+			if (typeof policyOptions.policy === 'string' && policyOptions.policy !== '') {
+				next.orchestrationPolicy = policyOptions.policy
+			}
+			if (typeof policyOptions.customPrompt === 'string') {
+				next.customOrchestrationPrompt = policyOptions.customPrompt.trim()
+			}
 			atomicWriteVerified(settingsPath, JSON.stringify(next, null, 2) + '\n')
 			orchestration = enabled
+			if (typeof next.orchestrationPolicy === 'string') orchestrationPolicy = next.orchestrationPolicy
+			if (typeof next.customOrchestrationPrompt === 'string') customOrchestrationPrompt = next.customOrchestrationPrompt
 			suppressWatchUntil = Date.now() + 200
 			await onChangeHook?.(presets)
 		})
@@ -672,6 +688,8 @@ export function createPresetStore(options) {
 		getMeta: (id) => metaMap.get(id),
 		getMetaMap: () => Object.fromEntries(metaMap.entries()),
 		getOrchestration: () => orchestration,
+		getOrchestrationPolicy: () => orchestrationPolicy,
+		getCustomOrchestrationPrompt: () => customOrchestrationPrompt,
 		setOnChange: (fn) => { onChangeHook = fn },
 		reload: () => {
 			loadFromDisk()

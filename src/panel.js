@@ -10,8 +10,9 @@
  * @module dsh-agent-presets/panel
  */
 
-import { validateConfig, validatePreset, KNOWN_TOOLS } from './config.js'
+import { ORCHESTRATION_POLICIES, validateConfig, validatePreset, KNOWN_TOOLS } from './config.js'
 import { lintPreset } from './linter.js'
+import { applyImportPayload, exportPresetPack, inspectImportPayload } from './pack.js'
 import { getStarterTemplates } from './starters.js'
 
 /** 面板调用的唯一路由。 */
@@ -64,12 +65,18 @@ function createPanelHandler(deps) {
 				const presetMeta = typeof deps.getPresetMeta === 'function' ? deps.getPresetMeta() : {}
 				const trashItems = typeof deps.listTrash === 'function' ? deps.listTrash() : []
 				const workspaceAvailable = typeof deps.isWorkspaceAvailable === 'function' ? deps.isWorkspaceAvailable() === true : false
+				const orchestrationPolicy = typeof deps.getOrchestrationPolicy === 'function' ? deps.getOrchestrationPolicy() : 'balanced'
+				const customOrchestrationPrompt = typeof deps.getCustomOrchestrationPrompt === 'function' ? deps.getCustomOrchestrationPrompt() : ''
+				const telemetry = typeof deps.getTelemetry === 'function' ? deps.getTelemetry() : {}
+				const workflows = typeof deps.listWorkflows === 'function' ? deps.listWorkflows() : []
 				const starters = getStarterTemplates({ platform, lang })
 				return Response.json({
 					ok: true,
 					presets: deps.getPresets(),
 					knownTools: KNOWN_TOOLS,
 					orchestration: deps.getOrchestration() === true,
+					orchestrationPolicy,
+					customOrchestrationPrompt,
 					availableModels: Array.isArray(availableModels) ? availableModels : [],
 					platform,
 					capabilities,
@@ -78,6 +85,8 @@ function createPanelHandler(deps) {
 					presetMeta,
 					trashCount: Array.isArray(trashItems) ? trashItems.length : 0,
 					workspaceAvailable,
+					telemetry,
+					workflows,
 				})
 			}
 			if (request.method !== 'POST') {
@@ -86,7 +95,101 @@ function createPanelHandler(deps) {
 			const body = await request.json()
 			if (body?.action === 'setOrchestration') {
 				if (typeof body.enabled !== 'boolean') throw new Error('setOrchestration 需要布尔 enabled')
-				await deps.writeOrchestration(body.enabled)
+				if (body.policy !== undefined && !ORCHESTRATION_POLICIES.includes(body.policy)) {
+					throw new Error(`setOrchestration 的 policy 必须是 ${ORCHESTRATION_POLICIES.join(' / ')} 之一`)
+				}
+				await deps.writeOrchestration(body.enabled, {
+					policy: body.policy,
+					customPrompt: typeof body.customPrompt === 'string' ? body.customPrompt : undefined,
+				})
+				return Response.json({ ok: true })
+			}
+			if (body?.action === 'setPinned') {
+				if (typeof body.id !== 'string' || body.id.trim() === '' || typeof body.pinned !== 'boolean') {
+					throw new Error('setPinned 需要非空 id 与布尔 pinned')
+				}
+				await deps.writePresets((current) => {
+					const idx = current.findIndex((p) => p.id === body.id.trim())
+					if (idx < 0) throw new Error(`setPinned 找不到预设：${body.id}`)
+					const next = current.slice()
+					const copy = { ...next[idx] }
+					if (body.pinned) copy.pinned = true
+					else delete copy.pinned
+					next[idx] = copy
+					const validated = validateConfig({ presets: next })
+					if (validated.issues) throw new Error(validated.issues.map((i) => i.message).join('；'))
+					return validated.value.presets
+				})
+				return Response.json({ ok: true })
+			}
+			if (body?.action === 'exportPack') {
+				const all = deps.getPresets()
+				const selected = Array.isArray(body.ids) && body.ids.length > 0
+					? all.filter((p) => body.ids.includes(p.id))
+					: all
+				if (selected.length === 0) throw new Error('没有可导出的预设。')
+				const workflows = body.includeWorkflows !== false && typeof deps.listWorkflows === 'function'
+					? deps.listWorkflows()
+					: []
+				const exported = exportPresetPack(selected, {
+					format: body.format === 'markdown' ? 'markdown' : 'json',
+					workflows: body.format === 'markdown' ? [] : workflows,
+				})
+				return Response.json({ ok: true, ...exported })
+			}
+			if (body?.action === 'inspectImport') {
+				const availableModels = typeof deps.getAvailableModels === 'function'
+					? await deps.getAvailableModels({ forceRefresh: false })
+					: []
+				const inspection = inspectImportPayload(body.content, {
+					existingPresets: deps.getPresets(),
+					availableModels,
+				})
+				return Response.json({ ok: true, inspection })
+			}
+			if (body?.action === 'applyImport') {
+				const availableModels = typeof deps.getAvailableModels === 'function'
+					? await deps.getAvailableModels({ forceRefresh: false })
+					: []
+				const inspection = inspectImportPayload(body.content, {
+					existingPresets: deps.getPresets(),
+					availableModels,
+				})
+				let importSummary
+				await deps.writePresets((current) => {
+					const applied = applyImportPayload(inspection.presets, {
+						currentPresets: current,
+						conflictMode: body.conflictMode || 'rename',
+						modelMap: body.modelMap || {},
+						stripHighRisk: body.stripHighRisk === true,
+					})
+					importSummary = { imported: applied.imported, skipped: applied.skipped }
+					return applied.presets
+				})
+				let importedWorkflows = 0
+				if (body.importWorkflows !== false && inspection.workflows.length > 0 && typeof deps.saveWorkflow === 'function') {
+					for (const wf of inspection.workflows) {
+						try {
+							deps.saveWorkflow(wf, { overwrite: body.conflictMode === 'overwrite' })
+							importedWorkflows++
+						} catch { /* ignore conflicting workflow */ }
+					}
+				}
+				return Response.json({ ok: true, ...importSummary, importedWorkflows })
+			}
+			if (body?.action === 'saveWorkflow') {
+				if (typeof deps.saveWorkflow !== 'function') throw new Error('当前环境不支持工作流剧本保存。')
+				const saved = deps.saveWorkflow(body.workflow, { overwrite: body.overwrite === true })
+				return Response.json({ ok: true, ...saved })
+			}
+			if (body?.action === 'deleteWorkflow') {
+				if (typeof deps.deleteWorkflow !== 'function') throw new Error('当前环境不支持工作流剧本删除。')
+				if (typeof body.id !== 'string' || body.id.trim() === '') throw new Error('deleteWorkflow 需要非空 id')
+				const removed = deps.deleteWorkflow(body.id.trim())
+				return Response.json({ ok: true, id: removed.id })
+			}
+			if (body?.action === 'clearTelemetry') {
+				deps.clearTelemetry?.()
 				return Response.json({ ok: true })
 			}
 			if (body?.action === 'lint') {

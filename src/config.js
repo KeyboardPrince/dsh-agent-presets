@@ -33,6 +33,10 @@ const RUNTIME_CONTEXT_SET = new Set(RUNTIME_CONTEXT_MODES)
 export const PERSONA_MODES = ['complete', 'append']
 const PERSONA_MODE_SET = new Set(PERSONA_MODES)
 
+/** 允许的编排策略模式。 */
+export const ORCHESTRATION_POLICIES = ['balanced', 'strict-review', 'parallel-explore', 'custom']
+const ORCHESTRATION_POLICY_SET = new Set(ORCHESTRATION_POLICIES)
+
 /** 单个标签合法长度上限。 */
 const MAX_TAG_LENGTH = 32
 
@@ -56,7 +60,7 @@ export function validatePreset(raw, seen) {
 		'id', 'name', 'description', 'systemPrompt',
 		'model', 'reasoningEffort', 'tools', 'enabled',
 		'runtimeContext', 'personaMode', 'tags',
-		'mcp', 'extraPlugins', 'outputContract',
+		'mcp', 'extraPlugins', 'outputContract', 'pinned',
 	]
 	const issues = []
 	for (const key of Object.keys(raw)) {
@@ -250,6 +254,16 @@ export function validatePreset(raw, seen) {
 		}
 	}
 
+	// pinned：可选布尔，置顶核心预设（在 50+ 预设渐进式发现中优先常驻主会话清单）。
+	let pinned
+	if (raw.pinned !== undefined && raw.pinned !== null) {
+		if (typeof raw.pinned !== 'boolean') {
+			issues.push({ message: '预设 pinned 必须是布尔值' })
+		} else if (raw.pinned === true) {
+			pinned = true
+		}
+	}
+
 	// enabled：可选布尔，默认 true。
 	let enabled = true
 	if (raw.enabled !== undefined && raw.enabled !== null) {
@@ -274,6 +288,7 @@ export function validatePreset(raw, seen) {
 	if (mcp !== undefined) value.mcp = mcp
 	if (extraPlugins !== undefined) value.extraPlugins = extraPlugins
 	if (outputContract !== undefined) value.outputContract = outputContract
+	if (pinned === true) value.pinned = true
 	return { value }
 }
 
@@ -295,7 +310,10 @@ export function validateConfig(value) {
 	if (typeof value !== 'object' || Array.isArray(value)) {
 		return { issues: [{ message: 'agent-presets config 必须是对象' }] }
 	}
-	const allowedConfigKeys = ['presets', 'orchestration', 'storageMode', 'storageDir', 'workspaceDir']
+	const allowedConfigKeys = [
+		'presets', 'orchestration', 'orchestrationPolicy', 'customOrchestrationPrompt',
+		'storageMode', 'storageDir', 'workspaceDir',
+	]
 	const unknown = Object.keys(value).filter((key) => !allowedConfigKeys.includes(key))
 	if (unknown.length > 0) {
 		return { issues: [{ message: `agent-presets config 只接受 ${allowedConfigKeys.join(' / ')} 字段，不认识 ${unknown.join(', ')}` }] }
@@ -307,6 +325,22 @@ export function validateConfig(value) {
 			issues.push({ message: 'agent-presets config orchestration 必须是布尔值' })
 		} else {
 			orchestration = value.orchestration
+		}
+	}
+	let orchestrationPolicy
+	if (value.orchestrationPolicy !== undefined && value.orchestrationPolicy !== null && value.orchestrationPolicy !== '') {
+		if (typeof value.orchestrationPolicy !== 'string' || !ORCHESTRATION_POLICY_SET.has(value.orchestrationPolicy)) {
+			issues.push({ message: `agent-presets config orchestrationPolicy 必须是 ${ORCHESTRATION_POLICIES.join(' / ')} 之一` })
+		} else {
+			orchestrationPolicy = value.orchestrationPolicy
+		}
+	}
+	let customOrchestrationPrompt
+	if (value.customOrchestrationPrompt !== undefined && value.customOrchestrationPrompt !== null && value.customOrchestrationPrompt !== '') {
+		if (typeof value.customOrchestrationPrompt !== 'string') {
+			issues.push({ message: 'agent-presets config customOrchestrationPrompt 必须是字符串' })
+		} else if (value.customOrchestrationPrompt.trim() !== '') {
+			customOrchestrationPrompt = value.customOrchestrationPrompt.trim()
 		}
 	}
 	let storageMode
@@ -351,6 +385,8 @@ export function validateConfig(value) {
 	const result = { presets: accepted }
 	// 未提供的字段整个省略，避免 YAML undefined/null 触发 configEditor 自检误报。
 	if (orchestration !== undefined) result.orchestration = orchestration
+	if (orchestrationPolicy !== undefined) result.orchestrationPolicy = orchestrationPolicy
+	if (customOrchestrationPrompt !== undefined) result.customOrchestrationPrompt = customOrchestrationPrompt
 	if (storageMode !== undefined) result.storageMode = storageMode
 	if (storageDir !== undefined) result.storageDir = storageDir
 	if (workspaceDir !== undefined) result.workspaceDir = workspaceDir
