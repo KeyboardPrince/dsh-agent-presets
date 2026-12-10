@@ -53,6 +53,10 @@ function createPanelHandler(deps) {
 				const platform = typeof deps.getPlatform === 'function'
 					? deps.getPlatform()
 					: process.platform
+				const storageMode = typeof deps.getStorageMode === 'function' ? deps.getStorageMode() : 'config'
+				const presetMeta = typeof deps.getPresetMeta === 'function' ? deps.getPresetMeta() : {}
+				const trashItems = typeof deps.listTrash === 'function' ? deps.listTrash() : []
+				const workspaceAvailable = typeof deps.isWorkspaceAvailable === 'function' ? deps.isWorkspaceAvailable() === true : false
 				return Response.json({
 					ok: true,
 					presets: deps.getPresets(),
@@ -60,6 +64,10 @@ function createPanelHandler(deps) {
 					orchestration: deps.getOrchestration() === true,
 					availableModels: Array.isArray(availableModels) ? availableModels : [],
 					platform,
+					storageMode,
+					presetMeta,
+					trashCount: Array.isArray(trashItems) ? trashItems.length : 0,
+					workspaceAvailable,
 				})
 			}
 			if (request.method !== 'POST') {
@@ -71,9 +79,57 @@ function createPanelHandler(deps) {
 				await deps.writeOrchestration(body.enabled)
 				return Response.json({ ok: true })
 			}
-			// 读—改—写必须落在 configEditor 的串行写回调里。提前根据旧闭包
-			// 算 next，会让两个并发请求互相覆盖，静默丢掉先完成的修改。
-			await deps.writePresets((current) => applyAction(current, body))
+			if (body?.action === 'getHistory') {
+				if (typeof deps.listHistory !== 'function') {
+					throw new Error('当前存储模式不支持历史版本查看。')
+				}
+				if (typeof body.id !== 'string' || body.id.trim() === '') {
+					throw new Error('getHistory 需要非空 id')
+				}
+				return Response.json({ ok: true, versions: deps.listHistory(body.id.trim()) })
+			}
+			if (body?.action === 'rollback') {
+				if (typeof deps.rollback !== 'function') {
+					throw new Error('当前存储模式不支持历史版本回滚。')
+				}
+				if (typeof body.id !== 'string' || body.id.trim() === '' || typeof body.versionId !== 'string' || body.versionId.trim() === '') {
+					throw new Error('rollback 需要 id 与 versionId')
+				}
+				const restored = await deps.rollback(body.id.trim(), body.versionId.trim(), body.scope)
+				return Response.json({ ok: true, preset: restored })
+			}
+			if (body?.action === 'listTrash') {
+				const items = typeof deps.listTrash === 'function' ? deps.listTrash() : []
+				return Response.json({ ok: true, items })
+			}
+			if (body?.action === 'restoreTrash') {
+				if (typeof deps.restoreTrash !== 'function') {
+					throw new Error('当前存储模式不支持回收站恢复。')
+				}
+				if (typeof body.trashId !== 'string' || body.trashId.trim() === '') {
+					throw new Error('restoreTrash 需要 trashId')
+				}
+				const restored = await deps.restoreTrash(body.trashId.trim(), { overwrite: body.overwrite === true })
+				return Response.json({ ok: true, preset: restored })
+			}
+			if (body?.action === 'purgeTrash') {
+				if (typeof deps.purgeTrash !== 'function') {
+					throw new Error('当前存储模式不支持清空回收站。')
+				}
+				const result = await deps.purgeTrash(typeof body.trashId === 'string' && body.trashId.trim() !== '' ? body.trashId.trim() : undefined)
+				return Response.json({ ok: true, ...result })
+			}
+			// 读—改—写必须落在串行写回调里，并透传作用域与改名上下文给文件存储。
+			const writeOptions = {}
+			if (body?.action === 'upsert' && body.preset && typeof body.preset === 'object') {
+				if (body.scope === 'user' || body.scope === 'workspace') {
+					writeOptions.scopeOverrides = { [body.preset.id]: body.scope }
+				}
+				if (typeof body.originalId === 'string' && body.originalId !== '' && body.originalId !== body.preset.id) {
+					writeOptions.renamedFrom = { [body.preset.id]: body.originalId }
+				}
+			}
+			await deps.writePresets((current) => applyAction(current, body), writeOptions)
 			return Response.json({ ok: true })
 		} catch (error) {
 			return Response.json({ ok: false, message: String(error?.message ?? error) }, { status: 400 })

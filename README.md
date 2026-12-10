@@ -48,7 +48,7 @@ dsh plugin --profile <你的 profile 名> add ./dsh-agent-presets
 ## 开发
 
 ```sh
-npm test    # 148 项断言，不需要装依赖
+npm test    # 170 项断言，不需要装依赖
 ```
 
 零第三方依赖，纯 Node.js 内置模块跑测试。
@@ -59,7 +59,7 @@ npm test    # 148 项断言，不需要装依赖
 - **预设 = 官方 agent preset**。每个启用的预设通过 `agentPresets.register()` 注册为真正的智能体预设：`@deepseek-ai/dsh-persona` 行承载完整系统提示词（`complete: true`），工具行按白名单挂载官方工具插件。派发的子智能体拥有独立的预设组合，进入原生子智能体树。
 - **派发 = 原生 spawn 后端**。`dispatch_preset_agent` 内部调用 `subagents.startActivation({ provider: 'spawn', agentPreset, agentOptions })`，立即返回子智能体名称与 Session ID，不阻塞主会话；完成通知自动送达，`send_message`、`wait_agent`、Agent Teams 全部无缝可用。
 - **发现 = 系统提示词钩子**。`systemPrompt.section()` 只注入精简清单（id / name / description / 工具权限摘要），完整 systemPrompt 不进主会话上下文。
-- **持久化 = 插件 Config**。预设存在 profile 的 `cordis.patch.yml`，随升级保留；面板每次保存走 `configEditor`，保存后插件自动重启并重建预设注册。
+- **持久化 = 零重启分层 Markdown 热存储**。默认在 profile 的 `agent-presets/*.md`（以及可选的项目级 `<workspace>/.dsh/presets/*.md`）采用 YAML Frontmatter + Markdown 正文存储，一份预设一个文件，可直接进 Git 协作。首次启动自动从旧版 `cordis.patch.yml` 无感迁移；增删改走原子写盘 + 写后读回校验 + `HotPresetRegistrar` 增量热同步，**不再触发插件重启**，覆盖前自动写入 `.history/`、删除移入 `.trash/` 支持一键回滚与恢复。也可通过 `storageMode: "config"` 回退传统 YAML 模式。
 
 ## 图形化管理
 
@@ -86,7 +86,8 @@ npm test    # 148 项断言，不需要装依赖
 - `get_preset_agent(id)`：只读获取单个预设的完整配置（含完整 `system_prompt`），用于审查、调优或排错。
 - `save_preset_agent(id, name?, description?, system_prompt?, tools?, model?, reasoning_effort?, runtime_context?, persona_mode?, tags?, enabled?, overwrite?)`：让主会话帮用户新建或修改预设子智能体（默认不覆盖已有 ID），保存后立即生效。
 - `patch_preset_agents(ids? | match_tag? | all?, enabled?, model?, reasoning_effort?, runtime_context?, persona_mode?, add_tools?, remove_tools?, add_tags?, remove_tags?)`：批量局部修改多份预设的指定字段（无需重发系统提示词），一次写入生效。
-- `delete_preset_agent(id)`：按用户明确要求删除预设子智能体。删除不可撤销；只是暂时不用请把 `enabled` 设为 false。
+- `delete_preset_agent(id)`：按用户明确要求删除预设子智能体（文件存储模式下移入回收站，可用 `preset_history` 恢复；只是暂时不用请把 `enabled` 设为 false）。
+- `preset_history(action, id?, version_id?, trash_id?, overwrite?)`：在文件存储模式下查看预设历史版本快照（`list`）、一键回滚（`rollback`）、查看回收站（`list_trash`）以及恢复已删除预设（`restore`）。
 - `save_preset_agents(presets[])`：一次保存多份预设，整批校验、整批失败，只写一次配置（统一支持 `snake_case`，并兼容旧 `camelCase`）。批量导入或整批重写提示词用它。
 
 ## 已知边界

@@ -1,0 +1,279 @@
+/**
+ * Phase 1 存储与零重启热同步回归测试（纯 Node 内置模块，临时目录自动清理）。
+ * 用法：node test/store.test.mjs
+ */
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { apply } from '../index.js'
+import { createHotRegistrar } from '../src/hot-registrar.js'
+import { parseMarkdownPreset, serializeMarkdownPreset } from '../src/markdown-codec.js'
+import { createPresetStore } from '../src/store.js'
+
+const assert = (name, cond) => {
+	if (!cond) { console.error('FAIL', name); process.exitCode = 1 }
+	else console.log('PASS', name)
+}
+const rejects = async (fn) => { try { await fn(); return false } catch { return true } }
+
+// ── 1. Markdown + Frontmatter 编解码测试 ─────────────────────────────
+{
+	const rich = {
+		id: 'sec-reviewer',
+		name: '安全审查员：OWASP #1',
+		description: '检查 "SQL 注入" 与权限边界: 高严格度',
+		systemPrompt: '# 身份\n你是安全审查员。\n\n```js\nconst x = "ok"\n```\n- 绝不放过越权',
+		model: 'magpie/auto/deepseek-v4.1-flash',
+		reasoningEffort: 'high',
+		runtimeContext: 'always',
+		personaMode: 'append',
+		tools: ['read', 'glob', 'grep'],
+		tags: ['security', 'review'],
+		enabled: true,
+	}
+	const md = serializeMarkdownPreset(rich)
+	const decoded = parseMarkdownPreset(md)
+	assert('Markdown 序列化与反序列化 100% 无损往返（含特殊字符与代码块）',
+		decoded.id === rich.id &&
+		decoded.name === rich.name &&
+		decoded.description === rich.description &&
+		decoded.systemPrompt === rich.systemPrompt &&
+		decoded.model === rich.model &&
+		decoded.reasoningEffort === rich.reasoningEffort &&
+		decoded.runtimeContext === rich.runtimeContext &&
+		decoded.personaMode === rich.personaMode &&
+		decoded.enabled === true &&
+		JSON.stringify(decoded.tools) === JSON.stringify(rich.tools) &&
+		JSON.stringify(decoded.tags) === JSON.stringify(rich.tags))
+
+	const handWritten = '\uFEFF---\r\n# 人类手写注释\r\nname: 代码助手\r\ndescription: 简单写代码\r\ntools: [read, edit, pwsh]\r\ntags: [coding, "fast"]\r\nenabled: false\r\n---\r\n\r\n你是代码助手。'
+	const parsedHand = parseMarkdownPreset(handWritten, 'hand-coder')
+	assert('兼容人类手写 BOM / CRLF / 行内数组 / 注释与文件名推导 ID',
+		parsedHand.id === 'hand-coder' &&
+		parsedHand.name === '代码助手' &&
+		parsedHand.enabled === false &&
+		JSON.stringify(parsedHand.tools) === JSON.stringify(['read', 'edit', 'pwsh']) &&
+		JSON.stringify(parsedHand.tags) === JSON.stringify(['coding', 'fast']) &&
+		parsedHand.systemPrompt === '你是代码助手。')
+
+	let threw = false
+	try { parseMarkdownPreset('没有 frontmatter 的正文') } catch { threw = true }
+	assert('缺少 Frontmatter 时明确抛错', threw)
+}
+
+// ── 2. 分层存储、迁移、版本回滚、回收站、并发安全测试 ────────────────
+const rootTmp = mkdtempSync(join(tmpdir(), 'dsh-presets-test-'))
+try {
+	const userDir = join(rootTmp, 'user')
+	const wsDir = join(rootTmp, 'workspace', '.dsh', 'presets')
+
+	const legacyA = { id: 'alpha', name: '甲', description: '旧版甲', systemPrompt: '你是甲 v1。', tools: ['read'], enabled: true }
+	const legacyB = { id: 'beta', name: '乙', description: '旧版乙', systemPrompt: '你是乙 v1。', tools: [], enabled: false }
+
+	const store = createPresetStore({
+		userDir,
+		workspaceDir: wsDir,
+		legacyPresets: [legacyA, legacyB],
+		legacyOrchestration: true,
+	})
+	assert('首次启动自动从旧版 config.presets 与 orchestration 无感迁移',
+		store.getAll().length === 2 &&
+		store.getAll()[0].id === 'alpha' &&
+		store.getAll()[1].id === 'beta' &&
+		store.getOrchestration() === true &&
+		existsSync(join(userDir, 'alpha.md')) &&
+		existsSync(join(userDir, 'beta.md')))
+
+	// 更新生成历史版本，且可回滚；回滚本身也保留历史版本。
+	await store.mutatePresets((cur) => cur.map((p) => (p.id === 'alpha' ? { ...p, systemPrompt: '你是甲 v2。', name: '甲 v2' } : p)))
+	const hist1 = store.listHistory('alpha')
+	assert('覆盖更新自动留存历史快照', hist1.length === 1 && hist1[0].name === '甲')
+	assert('当前值已更新为 v2', store.getById('alpha').systemPrompt === '你是甲 v2。')
+
+	await store.rollback('alpha', hist1[0].versionId)
+	const hist2 = store.listHistory('alpha')
+	assert('一键回滚恢复 v1 且把 v2 也留存进历史快照',
+		store.getById('alpha').systemPrompt === '你是甲 v1。' &&
+		store.getById('alpha').name === '甲' &&
+		hist2.length === 2)
+
+	// 删除进入回收站，可列出并一键恢复。
+	await store.mutatePresets((cur) => cur.filter((p) => p.id !== 'beta'))
+	const trash = store.listTrash()
+	assert('删除预设后进入回收站而不永久丢失',
+		store.getAll().length === 1 &&
+		trash.length === 1 &&
+		trash[0].id === 'beta')
+
+	await store.restoreTrash(trash[0].trashId)
+	assert('回收站一键恢复预设并清空对应回收记录',
+		store.getAll().length === 2 &&
+		store.getById('beta')?.systemPrompt === '你是乙 v1。' &&
+		store.listTrash().length === 0)
+
+	// 路径穿越防护
+	assert('rollback 拒绝路径穿越版本号', await rejects(() => store.rollback('alpha', '../evil')))
+	assert('restoreTrash 拒绝路径穿越回收站 ID', await rejects(() => store.restoreTrash('../../secret')))
+
+	// Workspace 层覆盖 User 层；删除 Workspace 覆盖后底层 User 预设恢复显现。
+	await store.mutatePresets(
+		(cur) => cur.map((p) => (p.id === 'alpha' ? { ...p, name: '项目版甲', systemPrompt: '项目专用甲。' } : p)),
+		{ scopeOverrides: { alpha: 'workspace', __keepOldScope: true } },
+	)
+	assert('Workspace 预设优先覆盖同名 User 预设并标记 overridesUser',
+		existsSync(join(wsDir, 'alpha.md')) &&
+		existsSync(join(userDir, 'alpha.md')) &&
+		store.getById('alpha').name === '项目版甲' &&
+		store.getMeta('alpha')?.scope === 'workspace' &&
+		store.getMeta('alpha')?.overridesUser === true)
+
+	await store.mutatePresets((cur) => cur.filter((p) => p.id !== 'alpha'))
+	assert('删除 Workspace 覆盖后底层 User 预设自动恢复生效',
+		!existsSync(join(wsDir, 'alpha.md')) &&
+		store.getById('alpha')?.name === '甲' &&
+		store.getMeta('alpha')?.scope === 'user')
+
+	// 并发写事务不丢修改
+	await Promise.all([
+		store.mutatePresets((cur) => [...cur, { id: 'c1', name: '并1', description: 'x', systemPrompt: 'x', enabled: true }]),
+		store.mutatePresets((cur) => [...cur, { id: 'c2', name: '并2', description: 'y', systemPrompt: 'y', enabled: true }]),
+	])
+	assert('并发文件写事务串行化不丢失任一修改',
+		Boolean(store.getById('c1')) && Boolean(store.getById('c2')))
+
+	// 外部手改磁盘 .md 后 reload 立即可见
+	const externalPath = join(userDir, 'ext.md')
+	writeFileSync(externalPath, serializeMarkdownPreset({ id: 'ext', name: '外部编辑', description: 'IDE 新建', systemPrompt: '来自外部编辑器。', enabled: true }), 'utf8')
+	store.reload()
+	assert('外部编辑 .md 文件后 reload 即时发现', store.getById('ext')?.name === '外部编辑')
+
+	// 编排模式写入 _settings.json 持久化
+	await store.writeOrchestration(false)
+	assert('writeOrchestration 零重启写入 _settings.json',
+		store.getOrchestration() === false &&
+		JSON.parse(readFileSync(join(userDir, '_settings.json'), 'utf8')).orchestration === false)
+
+	// ── 3. HotPresetRegistrar 增量 Diff 测试 ────────────────────────────
+	const regEvents = []
+	const activeDefs = new Set()
+	const registrar = createHotRegistrar({
+		agentPresets: {
+			register: async (def) => {
+				if (activeDefs.has(def.id)) throw new Error('Duplicate ' + def.id)
+				activeDefs.add(def.id)
+				regEvents.push('+' + def.id)
+				return async () => {
+					activeDefs.delete(def.id)
+					regEvents.push('-' + def.id)
+				}
+			},
+		},
+		logger: { warn: () => {} },
+	})
+	await registrar.sync([
+		{ id: 'a', name: 'A', description: 'a', systemPrompt: 'A', enabled: true },
+		{ id: 'b', name: 'B', description: 'b', systemPrompt: 'B', enabled: true },
+	])
+	regEvents.length = 0
+	// 只改 b，不动 a：a 不应该被注销或重新注册！
+	await registrar.sync([
+		{ id: 'a', name: 'A', description: 'a', systemPrompt: 'A', enabled: true },
+		{ id: 'b', name: 'B2', description: 'b', systemPrompt: 'B2', enabled: true },
+		{ id: 'c', name: 'C', description: 'c', systemPrompt: 'C', enabled: true },
+	])
+	assert('HotPresetRegistrar 仅增量替换变更项与新增项，未变预设纹丝不动',
+		regEvents.length === 3 &&
+		!regEvents.some((e) => e.includes('agent-presets-a')) &&
+		regEvents.indexOf('-agent-presets-b') >= 0 &&
+		regEvents.indexOf('+agent-presets-b') > regEvents.indexOf('-agent-presets-b') &&
+		regEvents.includes('+agent-presets-c') &&
+		activeDefs.size === 3)
+	await registrar.disposeAll()
+	assert('disposeAll 彻底注销所有预设', activeDefs.size === 0)
+
+	// ── 4. 零重启端到端集成测试（同一实例同一步骤：新建 → 派发 → 修改 → 回滚 → 删除 → 恢复）
+	const e2eDir = join(rootTmp, 'e2e')
+	const e2eTools = new Map()
+	const e2eDefs = new Set()
+	const e2eSpawns = []
+	const e2eSections = []
+	const e2eCleanups = []
+	const e2eCtx = {
+		baseDir: e2eDir,
+		agentPresets: {
+			register: async (def) => {
+				if (e2eDefs.has(def.id)) throw new Error('Duplicate ' + def.id)
+				e2eDefs.add(def.id)
+				return async () => { e2eDefs.delete(def.id) }
+			},
+		},
+		subagents: {
+			resolveMaxDepth: () => 2,
+			startActivation: async (spec) => {
+				e2eSpawns.push(spec)
+				return { name: spec.label, childId: 'child-' + e2eSpawns.length }
+			},
+		},
+		systemPrompt: { section: (spec) => { e2eSections.push(spec); return () => {} } },
+		agents: { list: () => [] },
+		logger: { warn: () => {} },
+		effect: (fn) => { const d = fn(); e2eCleanups.push(d); return d },
+		inject: (deps, cb) => {
+			if (deps[0] === 'tools') {
+				cb({
+					effect: (fn) => fn(),
+					tools: { register: (tool) => { e2eTools.set(tool.name, tool); return () => {} } },
+				})
+			}
+		},
+		on: () => () => {},
+		get: () => undefined,
+	}
+	apply(e2eCtx, { presets: [] })
+	const saveTool = e2eTools.get('save_preset_agent')
+	const dispatchTool = e2eTools.get('dispatch_preset_agent')
+	const deleteTool = e2eTools.get('delete_preset_agent')
+	const historyTool = e2eTools.get('preset_history')
+
+	// 同一步骤不重启：创建预设 -> 立即派发 -> 检查系统提示词动态反映！
+	const created = await saveTool.execute({
+		id: 'instant-coder',
+		name: '即时代码手',
+		description: '零重启测试',
+		system_prompt: '你是即时代码手 v1。',
+		tools: ['read'],
+	})
+	const dispatched = await dispatchTool.execute(
+		{ preset_id: 'instant-coder', task_scope: '检查 README' },
+		{ agent: { id: 'root' }, signal: new AbortController().signal },
+	)
+	const promptAfterCreate = e2eSections[0].text({ agent: { id: 'root', session: { header: {} } } })
+	assert('零重启端到端：同一插件实例内新建预设后立即热注册、动态进系统提示词且马上可派发',
+		created.ok === true &&
+		dispatched.ok === true &&
+		e2eDefs.has('agent-presets-instant-coder') &&
+		e2eSpawns.length === 1 &&
+		promptAfterCreate.includes('instant-coder') &&
+		promptAfterCreate.includes('零重启热存储'))
+
+	// 更新 -> 查看历史 -> 回滚
+	await saveTool.execute({ id: 'instant-coder', system_prompt: '你是即时代码手 v2。', overwrite: true })
+	const hList = await historyTool.execute({ action: 'list', id: 'instant-coder' })
+	const rolled = await historyTool.execute({ action: 'rollback', id: 'instant-coder', version_id: hList.versions[0].versionId })
+	assert('preset_history 工具支持查看历史并零重启回滚',
+		hList.ok === true && hList.count === 1 && rolled.ok === true && rolled.action === 'rolled_back')
+
+	// 删除 -> 回收站恢复
+	await deleteTool.execute({ id: 'instant-coder' })
+	assert('删除后立即从宿主 agentPresets 注销', !e2eDefs.has('agent-presets-instant-coder'))
+	const tList = await historyTool.execute({ action: 'list_trash' })
+	const restored = await historyTool.execute({ action: 'restore', trash_id: tList.items[0].trashId })
+	assert('preset_history 工具支持从回收站恢复并重新热注册',
+		tList.ok === true && tList.count === 1 && restored.ok === true && e2eDefs.has('agent-presets-instant-coder'))
+
+	for (const cleanup of e2eCleanups) await cleanup?.()
+} finally {
+	rmSync(rootTmp, { recursive: true, force: true })
+}
+
+console.log('done')

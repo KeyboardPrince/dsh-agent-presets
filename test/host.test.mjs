@@ -139,14 +139,14 @@ function applyHarness({ presets = [], liveAgents = [], register, agentTeams, orc
 	const root = fakeAgent('root')
 	const child = fakeAgent('child', 'subagent')
 	const harness = applyHarness({ liveAgents: [root, child] })
-	assert('apply 立即补挂现有根 Agent', root.state.count === 7)
+	assert('apply 立即补挂现有根 Agent', root.state.count === 8)
 	assert('现有子 Agent 不挂派发与管理工具', child.state.count === 0)
 	harness.created(root)
 	harness.created(child)
-	assert('重复 created 不重复注册', root.state.count === 7 && child.state.count === 0)
+	assert('重复 created 不重复注册', root.state.count === 8 && child.state.count === 0)
 	const newRoot = fakeAgent('new-root')
 	harness.created(newRoot)
-	assert('未来根 Agent 正常注册', newRoot.state.count === 7)
+	assert('未来根 Agent 正常注册', newRoot.state.count === 8)
 }
 
 // 模拟官方注册表：先占 ID，activation 完成后再给 disposer。
@@ -555,7 +555,7 @@ assert('无启用预设时仍提示可用 save_preset_agent 创建预设', empty
 	const throwingAgent = fakeAgent('boom')
 	throwingAgent.ctx.tools.register = () => { throw new Error('tool "x" is already registered in this scope') }
 	const agentHarness = applyHarness({ liveAgents: [root, throwingAgent] })
-	assert('单个 Agent 注册失败不影响其它 Agent', root.state.count === 7 && throwingAgent.state.count === 0)
+	assert('单个 Agent 注册失败不影响其它 Agent', root.state.count === 8 && throwingAgent.state.count === 0)
 
 	let registered = 0
 	let undone = 0

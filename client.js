@@ -962,6 +962,63 @@ window.__ModuleLoader__.load({
   align-items: center;
   gap: 8px;
 }
+.af-drawer {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px 14px;
+  border-radius: var(--dsw-radius-md, 12px);
+  border: .5px solid var(--dsw-alias-border-l2);
+  background: var(--dsw-alias-bg-layer-2);
+}
+.af-drawer-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.af-drawer-title {
+  font-size: 13px;
+  line-height: 20px;
+  font-weight: 500;
+  color: var(--dsw-alias-label-primary);
+}
+.af-drawer-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.af-drawer-item {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 10px;
+  border-radius: var(--dsw-radius-sm, 8px);
+  background: var(--dsw-alias-bg-layer-3);
+  border: .5px solid var(--dsw-alias-border-l2);
+}
+.af-drawer-item-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.af-drawer-item-meta {
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--dsw-alias-label-tertiary);
+}
+.af-drawer-item-preview {
+  font-size: 12px;
+  line-height: 17px;
+  color: var(--dsw-alias-label-secondary);
+  white-space: pre-wrap;
+  word-break: break-word;
+  max-height: 54px;
+  overflow: hidden;
+}
 .af-editor-footer {
   display: flex;
   align-items: center;
@@ -1155,6 +1212,11 @@ window.__ModuleLoader__.load({
 					)
 				case 'refresh':
 					return h('svg', common, h('path', { d: 'M21 12a9 9 0 1 1-2.64-6.36M21 3v6h-6' }))
+				case 'history':
+					return h('svg', common,
+						h('path', { d: 'M3 12a9 9 0 1 0 3-6.7L3 8' }),
+						h('path', { d: 'M3 3v5h5M12 7v5l3 2' }),
+					)
 				case 'alert':
 					return h('svg', common,
 						h('circle', { cx: 12, cy: 12, r: 9 }),
@@ -1292,7 +1354,7 @@ window.__ModuleLoader__.load({
 			return {
 				id, name: '', description: '', systemPrompt: '',
 				model: '', reasoningEffort: '', runtimeContext: '', personaMode: '',
-				tagsText: '',
+				tagsText: '', scope: 'user',
 				tools: ['read', 'glob', 'grep'], enabled: true, isNew: true,
 			}
 		}
@@ -1322,6 +1384,7 @@ window.__ModuleLoader__.load({
 			if ((draft.reasoningEffort || '') !== (initial.reasoningEffort || '')) return true
 			if ((draft.runtimeContext || '') !== (initial.runtimeContext || '')) return true
 			if ((draft.personaMode || '') !== (initial.personaMode || '')) return true
+			if ((draft.scope || 'user') !== (initial.scope || 'user')) return true
 			if (Boolean(draft.enabled) !== Boolean(initial.enabled)) return true
 			if (JSON.stringify(parseTagsText(draft.tagsText || '')) !== JSON.stringify(parseTagsText(initial.tagsText || ''))) return true
 			const aTools = [...(draft.tools || [])].sort()
@@ -1590,6 +1653,10 @@ window.__ModuleLoader__.load({
 			const [error, setError] = useState('')
 			const [fieldErrors, setFieldErrors] = useState({})
 			const [confirmDiscard, setConfirmDiscard] = useState(false)
+			const [historyOpen, setHistoryOpen] = useState(false)
+			const [historyLoading, setHistoryLoading] = useState(false)
+			const [historyItems, setHistoryItems] = useState([])
+			const [historyError, setHistoryError] = useState('')
 			const saveRef = useRef(null)
 			const cancelRef = useRef(null)
 
@@ -1679,6 +1746,37 @@ window.__ModuleLoader__.load({
 				}
 			}
 
+			const toggleHistory = async () => {
+				if (historyOpen) {
+					setHistoryOpen(false)
+					return
+				}
+				setHistoryOpen(true)
+				setHistoryLoading(true)
+				setHistoryError('')
+				try {
+					const res = await api({ action: 'getHistory', id: props.initial.id })
+					setHistoryItems(Array.isArray(res.versions) ? res.versions : [])
+				} catch (err) {
+					setHistoryError(String(err.message || err))
+				} finally {
+					setHistoryLoading(false)
+				}
+			}
+
+			const handleRollback = async (version) => {
+				if (busy) return
+				setBusy(true)
+				setHistoryError('')
+				try {
+					await api({ action: 'rollback', id: props.initial.id, versionId: version.versionId, scope: version.scope })
+					await props.onSaved((version.name || props.initial.name || props.initial.id) + '（已回滚）')
+				} catch (err) {
+					setHistoryError(String(err.message || err))
+					setBusy(false)
+				}
+			}
+
 			const pickTools = (candidates) => {
 				if (busy) return
 				const allowed = new Set(knownTools)
@@ -1732,7 +1830,11 @@ window.__ModuleLoader__.load({
 					if (draft.tools.length > 0) preset.tools = draft.tools
 					// originalId: null 明确表示新建，让服务端把撞已有 ID 当冲突拒绝；
 					// 其余情况传原 ID 以支持原地改名。
-					await api({ action: 'upsert', preset, originalId: draft.isNew ? null : props.initial.id })
+					const payload = { action: 'upsert', preset, originalId: draft.isNew ? null : props.initial.id }
+					if (props.workspaceAvailable && (draft.scope === 'user' || draft.scope === 'workspace')) {
+						payload.scope = draft.scope
+					}
+					await api(payload)
 					await props.onSaved(trimmedName)
 				} catch (err) {
 					setError(String(err.message || err))
@@ -1768,6 +1870,12 @@ window.__ModuleLoader__.load({
 								draft.isNew ? '新建预设' : '编辑预设：' + (draft.name || draft.id)),
 						),
 						h('div', { style: { display: 'flex', gap: 8 } },
+							!draft.isNew && props.storageMode === 'files'
+								? h(Button, { outline: true, small: true, disabled: busy, onClick: toggleHistory },
+									h(Icon, { name: 'history', size: 13 }),
+									'历史版本' + (props.historyCount > 0 ? '（' + props.historyCount + '）' : ''),
+								)
+								: null,
 							h(Button, { outline: true, disabled: busy, onClick: requestCancel }, '取消'),
 							h(Button, { primary: true, disabled: busy, ariaBusy: busy, onClick: save, title: '保存预设（Ctrl/Cmd+S）' },
 								h(Icon, { name: 'check', size: 14 }),
@@ -1775,6 +1883,32 @@ window.__ModuleLoader__.load({
 							),
 						),
 					),
+					historyOpen ? h('div', { className: 'af-drawer' },
+						h('div', { className: 'af-drawer-head' },
+							h('span', { className: 'af-drawer-title' }, '历史版本快照（回滚前会自动保留当前版本）'),
+							h(Button, { small: true, onClick: () => setHistoryOpen(false) }, '收起'),
+						),
+						historyError ? h('div', { className: 'af-inline-error', role: 'alert' }, historyError) : null,
+						historyLoading
+							? h('div', { className: 'af-drawer-item-meta' }, '加载历史版本中…')
+							: historyItems.length === 0
+								? h('div', { className: 'af-drawer-item-meta' }, '暂无历史快照。修改并保存预设后会自动留存历史版本。')
+								: h('div', { className: 'af-drawer-list' },
+									historyItems.map((ver) => h('div', { key: ver.scope + ':' + ver.versionId, className: 'af-drawer-item' },
+										h('div', { className: 'af-drawer-item-main' },
+											h('div', { className: 'af-row-title-line' },
+												h('span', { className: 'af-row-name' }, ver.name),
+												h('span', { className: 'af-code-badge' }, ver.versionId),
+												h('span', { className: 'af-tag' }, ver.promptLength + ' 字'),
+											),
+											h('div', { className: 'af-drawer-item-meta' },
+												'保存于 ' + ver.savedAt.replace('T', ' ').slice(0, 19) + (ver.model ? ' · ' + ver.model : '')),
+											ver.promptPreview ? h('div', { className: 'af-drawer-item-preview' }, ver.promptPreview) : null,
+										),
+										h(Button, { small: true, outline: true, disabled: busy, onClick: () => handleRollback(ver) }, '回滚此版'),
+									)),
+								),
+					) : null,
 					confirmDiscard ? h('div', { className: 'af-dirty-bar', role: 'alert' },
 						h('span', null, '当前有未保存的修改，确认放弃并返回列表？'),
 						h('div', { className: 'af-dirty-actions' },
@@ -1895,6 +2029,20 @@ window.__ModuleLoader__.load({
 									onChange: (val) => set('personaMode', val),
 								})),
 						),
+						props.workspaceAvailable ? h(Field, {
+							label: '存储作用域',
+							hint: '项目级预设保存在当前仓库 .dsh/presets/*.md，可提交 Git 与团队共享，且优先覆盖同名全局预设。',
+						},
+							h(OptionSelect, {
+								value: draft.scope || 'user',
+								options: [
+									{ value: 'user', label: '全局（当前 Profile）', sub: '' },
+									{ value: 'workspace', label: '当前项目（.dsh/presets，可提交 Git）', sub: '' },
+								],
+								ariaLabel: '选择存储作用域',
+								disabled: busy,
+								onChange: (val) => set('scope', val || 'user'),
+							})) : null,
 						h(Field, {
 							label: '分类标签（可选，逗号或空格分隔）',
 							hint: '便于在面板检索以及让主会话按标签批量调整模型或启停。',
@@ -2040,6 +2188,10 @@ window.__ModuleLoader__.load({
 							? h('span', { className: 'af-capsule', title: '思考强度：' + p.reasoningEffort },
 								'思考：' + (matchedEffort ? matchedEffort.name : p.reasoningEffort))
 							: null,
+						props.meta && props.meta.scope === 'workspace'
+							? h('span', { className: 'af-tag af-tag-accent', title: props.meta.overridesUser ? '项目级预设（覆盖同名全局预设）' : '项目级预设（.dsh/presets）' },
+								props.meta.overridesUser ? '项目 · 覆盖全局' : '项目')
+							: null,
 						...(Array.isArray(p.tags) ? p.tags.map((tag) => h('span', { key: 'tag-' + tag, className: 'af-tag' }, '#' + tag)) : []),
 						!p.enabled ? h('span', { className: 'af-tag' }, '已停用') : null,
 					),
@@ -2160,7 +2312,11 @@ window.__ModuleLoader__.load({
 		/** 主面板（6.2）。 */
 		function Panel() {
 			useStyle()
-			const [state, setState] = useState({ loading: true, loaded: false, presets: [], knownTools: [], availableModels: [], orchestration: false, platform: '', error: '' })
+			const [state, setState] = useState({
+				loading: true, loaded: false, presets: [], knownTools: [], availableModels: [],
+				orchestration: false, platform: '', storageMode: 'config', presetMeta: {},
+				trashCount: 0, workspaceAvailable: false, error: '',
+			})
 			const [editing, setEditing] = useState(null)
 			const [toast, setToast] = useState(null)
 			const toastSeqRef = useRef(0)
@@ -2173,6 +2329,11 @@ window.__ModuleLoader__.load({
 			const [selectMode, setSelectMode] = useState(false)
 			// 搜索词：按 id / 名称 / 用途 / 工具名 / 标签 / 模型过滤，作用于列表与全选。
 			const [query, setQuery] = useState('')
+			// 回收站抽屉状态（文件存储模式下展示）。
+			const [trashOpen, setTrashOpen] = useState(false)
+			const [trashLoading, setTrashLoading] = useState(false)
+			const [trashItems, setTrashItems] = useState([])
+			const [trashError, setTrashError] = useState('')
 
 			const showToast = useCallback((text) => {
 				toastSeqRef.current += 1
@@ -2195,6 +2356,10 @@ window.__ModuleLoader__.load({
 						availableModels: Array.isArray(data.availableModels) ? data.availableModels : [],
 						orchestration: data.orchestration === true,
 						platform: typeof data.platform === 'string' ? data.platform : '',
+						storageMode: typeof data.storageMode === 'string' ? data.storageMode : 'config',
+						presetMeta: data.presetMeta && typeof data.presetMeta === 'object' ? data.presetMeta : {},
+						trashCount: typeof data.trashCount === 'number' ? data.trashCount : 0,
+						workspaceAvailable: data.workspaceAvailable === true,
 						error: '',
 					})
 				} catch (err) {
@@ -2203,6 +2368,57 @@ window.__ModuleLoader__.load({
 			}, [])
 
 			useEffect(() => { reload() }, [reload])
+
+			const loadTrash = useCallback(async () => {
+				setTrashLoading(true)
+				setTrashError('')
+				try {
+					const res = await api({ action: 'listTrash' })
+					setTrashItems(Array.isArray(res.items) ? res.items : [])
+				} catch (err) {
+					setTrashError(String(err.message || err))
+				} finally {
+					setTrashLoading(false)
+				}
+			}, [])
+
+			const toggleTrash = useCallback(() => {
+				setTrashOpen((old) => {
+					const next = !old
+					if (next) void loadTrash()
+					return next
+				})
+			}, [loadTrash])
+
+			const restoreTrashItem = useCallback(async (item) => {
+				setBusy(true)
+				setTrashError('')
+				try {
+					await api({ action: 'restoreTrash', trashId: item.trashId })
+					await reload()
+					await loadTrash()
+					showToast('已恢复预设「' + (item.name || item.id) + '」')
+				} catch (err) {
+					setTrashError(String(err.message || err))
+				} finally {
+					setBusy(false)
+				}
+			}, [reload, loadTrash, showToast])
+
+			const purgeTrashItem = useCallback(async (trashId) => {
+				setBusy(true)
+				setTrashError('')
+				try {
+					await api(trashId ? { action: 'purgeTrash', trashId } : { action: 'purgeTrash' })
+					await reload()
+					await loadTrash()
+					showToast(trashId ? '已彻底删除回收站记录' : '已清空回收站')
+				} catch (err) {
+					setTrashError(String(err.message || err))
+				} finally {
+					setBusy(false)
+				}
+			}, [reload, loadTrash, showToast])
 
 			const toastNode = h(Toast, { toast, onDone: clearToast })
 
@@ -2269,12 +2485,16 @@ window.__ModuleLoader__.load({
 				}
 			}, [reload, showToast])
 			if (editing) {
+				const editMeta = editing.isNew ? null : state.presetMeta[editing.id]
 				return h(React.Fragment, null,
 					h(Editor, {
 						initial: editing,
 						knownTools: state.knownTools,
 						availableModels: state.availableModels,
 						platform: state.platform,
+						storageMode: state.storageMode,
+						workspaceAvailable: state.workspaceAvailable,
+						historyCount: editMeta && typeof editMeta.historyCount === 'number' ? editMeta.historyCount : 0,
 						onRefreshModels: () => reload({ refreshModels: true }),
 						onCancel: () => setEditing(null),
 						onSaved: async (savedName) => {
@@ -2307,6 +2527,16 @@ window.__ModuleLoader__.load({
 								'把子智能体的系统提示词、指定模型和工具白名单存成模板。主会话通过 dispatch_preset_agent 一键派发，完成后自动通知，并可直接用 send_message 续派或配合智能体团队协作。'),
 						),
 						h('div', { className: 'af-header-actions' },
+							state.storageMode === 'files' && state.trashCount > 0
+								? h(Button, {
+									outline: true,
+									disabled: state.loading || busy,
+									onClick: toggleTrash,
+								},
+									h(Icon, { name: 'history', size: 14 }),
+									'回收站（' + state.trashCount + '）',
+								)
+								: null,
 							h(Button, {
 								primary: true,
 								disabled: state.loading || Boolean(state.error),
@@ -2317,6 +2547,39 @@ window.__ModuleLoader__.load({
 							),
 						),
 					),
+					trashOpen ? h('div', { className: 'af-drawer' },
+						h('div', { className: 'af-drawer-head' },
+							h('span', { className: 'af-drawer-title' }, '回收站（已删除预设，可随时一键恢复）'),
+							h('div', { className: 'af-dirty-actions' },
+								trashItems.length > 0
+									? h(Button, { small: true, dangerGhost: true, disabled: busy, onClick: () => purgeTrashItem() }, '清空全部')
+									: null,
+								h(Button, { small: true, onClick: () => setTrashOpen(false) }, '收起'),
+							),
+						),
+						trashError ? h('div', { className: 'af-inline-error', role: 'alert' }, trashError) : null,
+						trashLoading
+							? h('div', { className: 'af-drawer-item-meta' }, '加载回收站中…')
+							: trashItems.length === 0
+								? h('div', { className: 'af-drawer-item-meta' }, '回收站是空的。')
+								: h('div', { className: 'af-drawer-list' },
+									trashItems.map((item) => h('div', { key: item.trashId, className: 'af-drawer-item' },
+										h('div', { className: 'af-drawer-item-main' },
+											h('div', { className: 'af-row-title-line' },
+												h('span', { className: 'af-row-name' }, item.name),
+												h('span', { className: 'af-code-badge' }, item.id),
+												item.scope === 'workspace' ? h('span', { className: 'af-tag af-tag-accent' }, '项目') : null,
+											),
+											h('div', { className: 'af-drawer-item-meta' },
+												'删除于 ' + item.deletedAt.replace('T', ' ').slice(0, 19) + (item.description ? ' · ' + item.description : '')),
+										),
+										h('div', { className: 'af-dirty-actions' },
+											h(Button, { small: true, outline: true, disabled: busy, onClick: () => restoreTrashItem(item) }, '恢复'),
+											h(IconButton, { icon: 'trash', danger: true, disabled: busy, label: '彻底删除', onClick: () => purgeTrashItem(item.trashId) }),
+										),
+									)),
+								),
+					) : null,
 					h(OrchestrationRow, {
 						enabled: state.orchestration,
 						loading: state.loading,
@@ -2440,6 +2703,7 @@ window.__ModuleLoader__.load({
 									: h('div', { className: 'af-list' },
 									visiblePresets.map((p) => h(PresetRow, {
 										key: p.id, preset: p,
+										meta: state.presetMeta[p.id],
 										availableModels: state.availableModels,
 										busy,
 										selectMode,
@@ -2453,6 +2717,7 @@ window.__ModuleLoader__.load({
 											runtimeContext: preset.runtimeContext || '',
 											personaMode: preset.personaMode || '',
 											tagsText: Array.isArray(preset.tags) ? preset.tags.join(', ') : '',
+											scope: (state.presetMeta[preset.id] && state.presetMeta[preset.id].scope) || 'user',
 											tools: preset.tools || [],
 											isNew: false,
 										}),

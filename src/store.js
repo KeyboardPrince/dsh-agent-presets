@@ -1,0 +1,689 @@
+/**
+ * 分层 Markdown 热重载预设存储（PresetStore）。
+ *
+ * 把预设数据从 `cordis.patch.yml` 解耦为独立的 `<id>.md` 文件：
+ * - 两层覆盖：Workspace 级（`<workspace>/.dsh/presets/*.md`）> Profile/User 级（`<storageDir>/*.md`）
+ * - 零重启热写：串行互斥锁 + 原子写盘（tmp + rename）+ 写后读回对账
+ * - 无痛迁移：首次启动自动将旧版 `cordis.patch.yml` 中的 presets 导出为 `.md`（不覆盖已有文件）
+ * - 安全可撤回：覆盖前自动写入 `.history/<id>/<ts>.md`（保留最近 20 版）；删除移入 `.trash/` 支持恢复
+ * - 外部改动热同步：防抖 `fs.watch` 监听磁盘编辑或 Git pull，自动刷新内存并回调热注册器
+ *
+ * @module dsh-agent-presets/store
+ */
+
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, unlinkSync, watch as fsWatch, writeFileSync } from 'node:fs'
+import { basename, join, resolve } from 'node:path'
+import { validateConfig, validatePreset } from './config.js'
+import { parseMarkdownPreset, serializeMarkdownPreset } from './markdown-codec.js'
+
+const MAX_HISTORY_PER_PRESET = 20
+const MAX_TRASH_ITEMS = 50
+const ORDER_FILE = '_order.json'
+const SETTINGS_FILE = '_settings.json'
+const MIGRATED_MARKER = '.migrated.json'
+const HISTORY_DIR = '.history'
+const TRASH_DIR = '.trash'
+
+const SAFE_SEGMENT = /^[A-Za-z0-9._-]+$/
+const ID_PATTERN = /^[a-z][a-z0-9-]*$/
+
+/** 原子写盘并做写后读回对账，Windows 上对瞬态 EPERM/EBUSY 自动短暂重试。 */
+function atomicWriteVerified(filePath, content) {
+	const tmp = `${filePath}.${process.pid}.${Math.random().toString(36).slice(2, 8)}.tmp`
+	writeFileSync(tmp, content, 'utf8')
+	try {
+		let renamed = false
+		let lastErr
+		for (let i = 0; i < 4; i++) {
+			try {
+				renameSync(tmp, filePath)
+				renamed = true
+				break
+			} catch (err) {
+				lastErr = err
+				if (err?.code !== 'EPERM' && err?.code !== 'EBUSY') throw err
+				// 极短自旋等待，避免把同步原子写入拆散
+				const until = Date.now() + 15 * (i + 1)
+				while (Date.now() < until) { /* wait */ }
+			}
+		}
+		if (!renamed) throw lastErr
+	} catch (err) {
+		try { unlinkSync(tmp) } catch { /* ignore */ }
+		throw err
+	}
+	const landed = readFileSync(filePath, 'utf8')
+	if (landed !== content) {
+		throw new Error(`写入后对账失败：磁盘文件内容与意图写入内容不一致（${basename(filePath)}）`)
+	}
+}
+
+function ensureDir(dirPath) {
+	if (!existsSync(dirPath)) mkdirSync(dirPath, { recursive: true })
+}
+
+function formatTimestamp(date = new Date()) {
+	const pad = (n, len = 2) => String(n).padStart(len, '0')
+	return [
+		date.getUTCFullYear(),
+		pad(date.getUTCMonth() + 1),
+		pad(date.getUTCDate()),
+		'T',
+		pad(date.getUTCHours()),
+		pad(date.getUTCMinutes()),
+		pad(date.getUTCSeconds()),
+		pad(date.getUTCMilliseconds(), 3),
+		'Z',
+	].join('')
+}
+
+function readJsonSafe(filePath, fallback) {
+	if (!existsSync(filePath)) return fallback
+	try {
+		return JSON.parse(readFileSync(filePath, 'utf8'))
+	} catch {
+		return fallback
+	}
+}
+
+/** 扫描单个目录中的 `.md` 预设文件，跳过隐藏/下划线文件与非法文件（记告警不崩溃）。 */
+function scanPresetDir(dirPath, logger) {
+	const map = new Map()
+	if (!dirPath || !existsSync(dirPath)) return map
+	let entries
+	try {
+		entries = readdirSync(dirPath, { withFileTypes: true })
+	} catch (error) {
+		logger?.warn?.(`agent-presets: 读取目录 ${dirPath} 失败：${String(error?.message ?? error)}`)
+		return map
+	}
+	for (const entry of entries) {
+		if (!entry.isFile()) continue
+		const name = entry.name
+		if (!name.endsWith('.md') || name.startsWith('.') || name.startsWith('_')) continue
+		const fallbackId = name.slice(0, -3)
+		const fullPath = join(dirPath, name)
+		try {
+			const rawText = readFileSync(fullPath, 'utf8')
+			const parsed = parseMarkdownPreset(rawText, fallbackId)
+			const validated = validatePreset(parsed, new Set())
+			if (validated.issues) {
+				logger?.warn?.(`agent-presets: 跳过非法预设文件 ${fullPath}：${validated.issues.map((i) => i.message).join('；')}`)
+				continue
+			}
+			const stat = statSync(fullPath)
+			map.set(validated.value.id, {
+				preset: validated.value,
+				filePath: fullPath,
+				updatedAt: stat.mtime.toISOString(),
+			})
+		} catch (error) {
+			logger?.warn?.(`agent-presets: 解析预设文件 ${fullPath} 失败：${String(error?.message ?? error)}`)
+		}
+	}
+	return map
+}
+
+function countHistoryFiles(baseDir, id) {
+	if (!baseDir || !ID_PATTERN.test(id)) return 0
+	const dir = join(baseDir, HISTORY_DIR, id)
+	if (!existsSync(dir)) return 0
+	try {
+		return readdirSync(dir).filter((f) => f.endsWith('.md')).length
+	} catch {
+		return 0
+	}
+}
+
+function writeSnapshot(baseDir, id, rawContent) {
+	const dir = join(baseDir, HISTORY_DIR, id)
+	ensureDir(dir)
+	const seq = Math.random().toString(36).slice(2, 6)
+	const versionId = `${formatTimestamp()}-${seq}`
+	atomicWriteVerified(join(dir, `${versionId}.md`), rawContent)
+	// 仅保留最近 MAX_HISTORY_PER_PRESET 个版本
+	try {
+		const files = readdirSync(dir).filter((f) => f.endsWith('.md')).sort()
+		if (files.length > MAX_HISTORY_PER_PRESET) {
+			const obsolete = files.slice(0, files.length - MAX_HISTORY_PER_PRESET)
+			for (const file of obsolete) {
+				try { unlinkSync(join(dir, file)) } catch { /* ignore */ }
+			}
+		}
+	} catch { /* ignore */ }
+	return versionId
+}
+
+function writeTrashEntry(baseDir, id, rawContent) {
+	const dir = join(baseDir, TRASH_DIR)
+	ensureDir(dir)
+	const seq = Math.random().toString(36).slice(2, 6)
+	const trashId = `${id}__${formatTimestamp()}-${seq}`
+	atomicWriteVerified(join(dir, `${trashId}.md`), rawContent)
+	// 仅保留最近 MAX_TRASH_ITEMS 份回收站记录
+	try {
+		const files = readdirSync(dir)
+			.filter((f) => f.endsWith('.md'))
+			.map((f) => ({ name: f, mtime: statSync(join(dir, f)).mtimeMs }))
+			.sort((a, b) => a.mtime - b.mtime)
+		if (files.length > MAX_TRASH_ITEMS) {
+			for (const item of files.slice(0, files.length - MAX_TRASH_ITEMS)) {
+				try { unlinkSync(join(dir, item.name)) } catch { /* ignore */ }
+			}
+		}
+	} catch { /* ignore */ }
+	return trashId
+}
+
+/**
+ * 创建分层 Markdown 热存储实例。
+ *
+ * @param options
+ * @param options.userDir - Profile / User 级预设目录（必填）。
+ * @param options.workspaceDir - 可选 Workspace 级预设目录（如 `<workspace>/.dsh/presets`）。
+ * @param options.legacyPresets - 旧版 `cordis.patch.yml` 中的 presets（首次自动迁移）。
+ * @param options.legacyOrchestration - 旧版 `cordis.patch.yml` 中的 orchestration 布尔值。
+ * @param options.logger - 可选日志对象。
+ * @param options.onChange - 数据变化（内部写入或外部文件变动）时的同步钩子。
+ */
+export function createPresetStore(options) {
+	const userDir = resolve(options.userDir)
+	const workspaceDir = options.workspaceDir && resolve(options.workspaceDir) !== userDir
+		? resolve(options.workspaceDir)
+		: null
+	const logger = options.logger
+	let onChangeHook = typeof options.onChange === 'function' ? options.onChange : null
+
+	let presets = []
+	/** @type {Map<string, { scope: 'user' | 'workspace', overridesUser: boolean, filePath: string, updatedAt: string, historyCount: number }>} */
+	let metaMap = new Map()
+	let userEntries = new Map()
+	let workspaceEntries = new Map()
+	let orchestration = false
+	let writeChain = Promise.resolve()
+	let suppressWatchUntil = 0
+	const watchers = []
+	let watchDebounceTimer = null
+
+	ensureDir(userDir)
+	migrateLegacyIfNeeded()
+	loadFromDisk()
+
+	function migrateLegacyIfNeeded() {
+		const markerPath = join(userDir, MIGRATED_MARKER)
+		const legacyPresets = Array.isArray(options.legacyPresets) ? options.legacyPresets : []
+		if (legacyPresets.length > 0 && !existsSync(markerPath)) {
+			const migratedIds = []
+			for (const preset of legacyPresets) {
+				if (!preset?.id || !ID_PATTERN.test(preset.id)) continue
+				const target = join(userDir, `${preset.id}.md`)
+				if (!existsSync(target)) {
+					atomicWriteVerified(target, serializeMarkdownPreset(preset))
+					migratedIds.push(preset.id)
+				}
+			}
+			const orderPath = join(userDir, ORDER_FILE)
+			if (!existsSync(orderPath)) {
+				atomicWriteVerified(orderPath, JSON.stringify(legacyPresets.map((p) => p.id), null, 2) + '\n')
+			}
+			atomicWriteVerified(
+				markerPath,
+				JSON.stringify({ migratedAt: new Date().toISOString(), ids: migratedIds }, null, 2) + '\n',
+			)
+		}
+		const settingsPath = join(userDir, SETTINGS_FILE)
+		if (!existsSync(settingsPath) && typeof options.legacyOrchestration === 'boolean') {
+			atomicWriteVerified(settingsPath, JSON.stringify({ orchestration: options.legacyOrchestration }, null, 2) + '\n')
+		}
+	}
+
+	function loadFromDisk() {
+		userEntries = scanPresetDir(userDir, logger)
+		workspaceEntries = workspaceDir ? scanPresetDir(workspaceDir, logger) : new Map()
+
+		const merged = new Map()
+		const nextMeta = new Map()
+		for (const [id, entry] of userEntries.entries()) {
+			merged.set(id, entry.preset)
+			nextMeta.set(id, {
+				scope: 'user',
+				overridesUser: false,
+				filePath: entry.filePath,
+				updatedAt: entry.updatedAt,
+				historyCount: countHistoryFiles(userDir, id),
+			})
+		}
+		for (const [id, entry] of workspaceEntries.entries()) {
+			const overridesUser = userEntries.has(id)
+			merged.set(id, entry.preset)
+			nextMeta.set(id, {
+				scope: 'workspace',
+				overridesUser,
+				filePath: entry.filePath,
+				updatedAt: entry.updatedAt,
+				historyCount: countHistoryFiles(workspaceDir, id),
+			})
+		}
+
+		// 按 _order.json 稳定排序；未记录的新文件按 ID 字母序追加在后面。
+		const savedOrder = readJsonSafe(join(userDir, ORDER_FILE), [])
+		const orderIndex = new Map()
+		if (Array.isArray(savedOrder)) {
+			savedOrder.forEach((id, idx) => {
+				if (typeof id === 'string' && !orderIndex.has(id)) orderIndex.set(id, idx)
+			})
+		}
+		const orderedIds = [...merged.keys()].sort((a, b) => {
+			const ia = orderIndex.has(a) ? orderIndex.get(a) : Number.MAX_SAFE_INTEGER
+			const ib = orderIndex.has(b) ? orderIndex.get(b) : Number.MAX_SAFE_INTEGER
+			if (ia !== ib) return ia - ib
+			return a.localeCompare(b)
+		})
+
+		presets = orderedIds.map((id) => merged.get(id))
+		metaMap = nextMeta
+
+		const settings = readJsonSafe(join(userDir, SETTINGS_FILE), null)
+		if (settings && typeof settings.orchestration === 'boolean') {
+			orchestration = settings.orchestration
+		} else {
+			orchestration = options.legacyOrchestration === true
+		}
+	}
+
+	function enqueue(fn) {
+		const next = writeChain.then(fn, fn)
+		writeChain = next.then(() => undefined, () => undefined)
+		return next
+	}
+
+	function resolveTargetDir(scope) {
+		if (scope === 'workspace') {
+			if (!workspaceDir) throw new Error('当前环境未配置项目级预设目录，无法保存到 workspace 作用域。')
+			ensureDir(workspaceDir)
+			return workspaceDir
+		}
+		ensureDir(userDir)
+		return userDir
+	}
+
+	/**
+	 * 串行事务更新预设清单（与旧版 `writePresets(update)` 签名兼容，额外支持 scopeMap 选项）。
+	 *
+	 * @param {(current: Array<object>) => Array<object>} update - 根据当前最新清单计算下一份清单。
+	 * @param {{ scopeOverrides?: Record<string, 'user' | 'workspace'>, renamedFrom?: Record<string, string> }} [writeOptions]
+	 */
+	function mutatePresets(update, writeOptions = {}) {
+		return enqueue(async () => {
+			// 先刷新一次确保基于磁盘最新状态计算
+			loadFromDisk()
+			const currentSnapshot = presets.map((p) => structuredClone(p))
+			const prevMeta = new Map(metaMap)
+			const prevById = new Map(currentSnapshot.map((p) => [p.id, p]))
+
+			const nextRaw = update(currentSnapshot)
+			const validated = validateConfig({ presets: nextRaw })
+			if (validated.issues) {
+				throw new Error(validated.issues.map((issue) => issue.message).join('；'))
+			}
+			const nextList = validated.value.presets
+			const nextById = new Map(nextList.map((p) => [p.id, p]))
+			const scopeOverrides = writeOptions.scopeOverrides || {}
+			const renamedFrom = writeOptions.renamedFrom || {}
+
+			suppressWatchUntil = Date.now() + 400
+
+			// 1. 识别删除的预设：写入回收站后移除对应作用域文件
+			for (const [oldId, oldPreset] of prevById.entries()) {
+				if (nextById.has(oldId)) continue
+				const oldMeta = prevMeta.get(oldId)
+				const dir = oldMeta?.scope === 'workspace' && workspaceDir ? workspaceDir : userDir
+				const filePath = join(dir, `${oldId}.md`)
+				if (existsSync(filePath)) {
+					const rawBefore = readFileSync(filePath, 'utf8')
+					// 若本次属于原地改名，把旧版本留在 history 而不是进回收站
+					const isRenamed = Object.values(renamedFrom).includes(oldId)
+					if (!isRenamed) {
+						writeTrashEntry(dir, oldId, rawBefore)
+					}
+					unlinkSync(filePath)
+				}
+			}
+
+			// 2. 识别新增或内容变化的预设：旧版先存 history，再原子写盘并写后对账
+			for (const nextPreset of nextList) {
+				const oldPreset = prevById.get(nextPreset.id)
+				const prevScope = prevMeta.get(nextPreset.id)?.scope
+				const renamedOldId = renamedFrom[nextPreset.id]
+				const targetScope = scopeOverrides[nextPreset.id]
+					|| prevScope
+					|| (renamedOldId ? prevMeta.get(renamedOldId)?.scope : undefined)
+					|| 'user'
+				const targetDir = resolveTargetDir(targetScope)
+				const targetPath = join(targetDir, `${nextPreset.id}.md`)
+				const serialized = serializeMarkdownPreset(nextPreset)
+
+				// 如果用户把一个已存在预设切换了 scope，顺手清理旧 scope 里的原文件（保留历史）
+				if (prevScope && prevScope !== targetScope && !scopeOverrides.__keepOldScope) {
+					const oldDir = prevScope === 'workspace' && workspaceDir ? workspaceDir : userDir
+					const oldPath = join(oldDir, `${nextPreset.id}.md`)
+					if (existsSync(oldPath)) {
+						writeSnapshot(oldDir, nextPreset.id, readFileSync(oldPath, 'utf8'))
+						unlinkSync(oldPath)
+					}
+				}
+
+				const alreadyOnDisk = existsSync(targetPath) ? readFileSync(targetPath, 'utf8') : null
+				if (alreadyOnDisk !== serialized) {
+					if (alreadyOnDisk !== null) {
+						writeSnapshot(targetDir, nextPreset.id, alreadyOnDisk)
+					} else if (oldPreset && prevScope === targetScope) {
+						writeSnapshot(targetDir, nextPreset.id, serializeMarkdownPreset(oldPreset))
+					}
+					atomicWriteVerified(targetPath, serialized)
+				}
+			}
+
+			// 3. 写顺序索引
+			const nextOrder = nextList.map((p) => p.id)
+			atomicWriteVerified(join(userDir, ORDER_FILE), JSON.stringify(nextOrder, null, 2) + '\n')
+
+			loadFromDisk()
+			suppressWatchUntil = Date.now() + 250
+			await onChangeHook?.(presets)
+			return presets
+		})
+	}
+
+	/** 写入编排开关到 `_settings.json`（零重启）。 */
+	function writeOrchestration(enabled) {
+		return enqueue(async () => {
+			if (typeof enabled !== 'boolean') throw new Error('orchestration 必须是布尔值')
+			suppressWatchUntil = Date.now() + 300
+			const settingsPath = join(userDir, SETTINGS_FILE)
+			const current = readJsonSafe(settingsPath, {})
+			const next = { ...(current && typeof current === 'object' ? current : {}), orchestration: enabled }
+			atomicWriteVerified(settingsPath, JSON.stringify(next, null, 2) + '\n')
+			orchestration = enabled
+			suppressWatchUntil = Date.now() + 200
+			await onChangeHook?.(presets)
+		})
+	}
+
+	/** 列出单个预设的历史版本快照（按最新在前）。 */
+	function listHistory(id) {
+		if (typeof id !== 'string' || !ID_PATTERN.test(id)) return []
+		const meta = metaMap.get(id)
+		const dirs = []
+		if (meta?.scope === 'workspace' && workspaceDir) dirs.push({ scope: 'workspace', dir: workspaceDir })
+		dirs.push({ scope: 'user', dir: userDir })
+		if (workspaceDir && meta?.scope !== 'workspace') dirs.push({ scope: 'workspace', dir: workspaceDir })
+
+		const items = []
+		const seen = new Set()
+		for (const { scope, dir } of dirs) {
+			const hDir = join(dir, HISTORY_DIR, id)
+			if (!existsSync(hDir)) continue
+			let files
+			try {
+				files = readdirSync(hDir).filter((f) => f.endsWith('.md')).sort().reverse()
+			} catch {
+				continue
+			}
+			for (const file of files) {
+				const versionId = file.slice(0, -3)
+				const key = `${scope}:${versionId}`
+				if (seen.has(key)) continue
+				seen.add(key)
+				const fullPath = join(hDir, file)
+				try {
+					const rawText = readFileSync(fullPath, 'utf8')
+					const stat = statSync(fullPath)
+					const parsed = parseMarkdownPreset(rawText, id)
+					items.push({
+						versionId,
+						scope,
+						savedAt: stat.mtime.toISOString(),
+						name: parsed.name || id,
+						description: parsed.description || '',
+						model: parsed.model || '',
+						tools: Array.isArray(parsed.tools) ? parsed.tools : [],
+						promptLength: typeof parsed.systemPrompt === 'string' ? parsed.systemPrompt.length : 0,
+						promptPreview: typeof parsed.systemPrompt === 'string' ? parsed.systemPrompt.slice(0, 160) : '',
+					})
+				} catch { /* ignore corrupted snapshot */ }
+			}
+		}
+		return items.sort((a, b) => b.versionId.localeCompare(a.versionId))
+	}
+
+	/** 回滚单个预设到指定历史版本（回滚前会自动把当前版本存进 history，保证回滚本身也可撤回）。 */
+	function rollback(id, versionId, scopeHint) {
+		if (typeof id !== 'string' || !ID_PATTERN.test(id)) {
+			return Promise.reject(new Error(`非法的预设 ID：${id}`))
+		}
+		if (typeof versionId !== 'string' || !SAFE_SEGMENT.test(versionId)) {
+			return Promise.reject(new Error(`非法的版本号：${versionId}`))
+		}
+		return enqueue(async () => {
+			loadFromDisk()
+			const candidates = []
+			if (scopeHint === 'workspace' && workspaceDir) candidates.push({ scope: 'workspace', dir: workspaceDir })
+			else if (scopeHint === 'user') candidates.push({ scope: 'user', dir: userDir })
+			else {
+				const curScope = metaMap.get(id)?.scope
+				if (curScope === 'workspace' && workspaceDir) candidates.push({ scope: 'workspace', dir: workspaceDir })
+				candidates.push({ scope: 'user', dir: userDir })
+				if (workspaceDir && curScope !== 'workspace') candidates.push({ scope: 'workspace', dir: workspaceDir })
+			}
+
+			let found = null
+			for (const c of candidates) {
+				const snapPath = join(c.dir, HISTORY_DIR, id, `${versionId}.md`)
+				if (existsSync(snapPath)) {
+					found = { ...c, snapPath }
+					break
+				}
+			}
+			if (!found) {
+				throw new Error(`找不到预设 ${id} 的历史版本 ${versionId}`)
+			}
+			const rawSnap = readFileSync(found.snapPath, 'utf8')
+			const parsed = parseMarkdownPreset(rawSnap, id)
+			const validated = validatePreset(parsed, new Set())
+			if (validated.issues) {
+				throw new Error(`历史快照校验失败：${validated.issues.map((i) => i.message).join('；')}`)
+			}
+			const targetPath = join(found.dir, `${id}.md`)
+			suppressWatchUntil = Date.now() + 400
+			if (existsSync(targetPath)) {
+				writeSnapshot(found.dir, id, readFileSync(targetPath, 'utf8'))
+			}
+			atomicWriteVerified(targetPath, serializeMarkdownPreset(validated.value))
+			loadFromDisk()
+			suppressWatchUntil = Date.now() + 250
+			await onChangeHook?.(presets)
+			return validated.value
+		})
+	}
+
+	/** 列出回收站中可恢复的已删除预设。 */
+	function listTrash() {
+		const dirs = [{ scope: 'user', dir: userDir }]
+		if (workspaceDir) dirs.push({ scope: 'workspace', dir: workspaceDir })
+		const items = []
+		for (const { scope, dir } of dirs) {
+			const tDir = join(dir, TRASH_DIR)
+			if (!existsSync(tDir)) continue
+			let files
+			try {
+				files = readdirSync(tDir).filter((f) => f.endsWith('.md'))
+			} catch {
+				continue
+			}
+			for (const file of files) {
+				const trashId = file.slice(0, -3)
+				const fullPath = join(tDir, file)
+				try {
+					const rawText = readFileSync(fullPath, 'utf8')
+					const stat = statSync(fullPath)
+					const fallbackId = trashId.split('__')[0]
+					const parsed = parseMarkdownPreset(rawText, fallbackId)
+					items.push({
+						trashId,
+						scope,
+						id: parsed.id || fallbackId,
+						name: parsed.name || fallbackId,
+						description: parsed.description || '',
+						tools: Array.isArray(parsed.tools) ? parsed.tools : [],
+						deletedAt: stat.mtime.toISOString(),
+					})
+				} catch { /* ignore */ }
+			}
+		}
+		return items.sort((a, b) => b.deletedAt.localeCompare(a.deletedAt))
+	}
+
+	/** 从回收站恢复已删除的预设。 */
+	function restoreTrash(trashId, { overwrite = false } = {}) {
+		if (typeof trashId !== 'string' || !SAFE_SEGMENT.test(trashId)) {
+			return Promise.reject(new Error(`非法的回收站 ID：${trashId}`))
+		}
+		return enqueue(async () => {
+			loadFromDisk()
+			const dirs = [{ scope: 'user', dir: userDir }]
+			if (workspaceDir) dirs.push({ scope: 'workspace', dir: workspaceDir })
+			let found = null
+			for (const d of dirs) {
+				const p = join(d.dir, TRASH_DIR, `${trashId}.md`)
+				if (existsSync(p)) {
+					found = { ...d, trashPath: p }
+					break
+				}
+			}
+			if (!found) throw new Error(`回收站中找不到记录：${trashId}`)
+			const rawText = readFileSync(found.trashPath, 'utf8')
+			const fallbackId = trashId.split('__')[0]
+			const parsed = parseMarkdownPreset(rawText, fallbackId)
+			const validated = validatePreset(parsed, new Set())
+			if (validated.issues) {
+				throw new Error(`回收站记录校验失败：${validated.issues.map((i) => i.message).join('；')}`)
+			}
+			const preset = validated.value
+			const targetPath = join(found.dir, `${preset.id}.md`)
+			if (existsSync(targetPath) && overwrite !== true) {
+				throw new Error(`预设 ${preset.id} 已存在；如需覆盖恢复请传 overwrite: true。`)
+			}
+			suppressWatchUntil = Date.now() + 400
+			if (existsSync(targetPath)) {
+				writeSnapshot(found.dir, preset.id, readFileSync(targetPath, 'utf8'))
+			}
+			atomicWriteVerified(targetPath, serializeMarkdownPreset(preset))
+			try { unlinkSync(found.trashPath) } catch { /* ignore */ }
+			loadFromDisk()
+			suppressWatchUntil = Date.now() + 250
+			await onChangeHook?.(presets)
+			return preset
+		})
+	}
+
+	/** 彻底清理回收站（指定 trashId 删单条，省略则清空全部）。 */
+	function purgeTrash(trashId) {
+		return enqueue(async () => {
+			const dirs = [userDir]
+			if (workspaceDir) dirs.push(workspaceDir)
+			if (trashId !== undefined) {
+				if (typeof trashId !== 'string' || !SAFE_SEGMENT.test(trashId)) {
+					throw new Error(`非法的回收站 ID：${trashId}`)
+				}
+				let removed = false
+				for (const dir of dirs) {
+					const target = join(dir, TRASH_DIR, `${trashId}.md`)
+					if (existsSync(target)) {
+						unlinkSync(target)
+						removed = true
+					}
+				}
+				if (!removed) throw new Error(`回收站中找不到记录：${trashId}`)
+				return { removed: 1 }
+			}
+			let count = 0
+			for (const dir of dirs) {
+				const tDir = join(dir, TRASH_DIR)
+				if (!existsSync(tDir)) continue
+				for (const file of readdirSync(tDir)) {
+					if (!file.endsWith('.md')) continue
+					rmSync(join(tDir, file), { force: true })
+					count++
+				}
+			}
+			return { removed: count }
+		})
+	}
+
+	/** 启动对外部磁盘变更（IDE 手改 / Git pull）的防抖监听，返回注销函数。 */
+	function startWatching() {
+		const triggerReload = () => {
+			if (Date.now() < suppressWatchUntil) return
+			if (watchDebounceTimer) clearTimeout(watchDebounceTimer)
+			watchDebounceTimer = setTimeout(() => {
+				watchDebounceTimer = null
+				if (Date.now() < suppressWatchUntil) return
+				void enqueue(async () => {
+					loadFromDisk()
+					await onChangeHook?.(presets)
+				})
+			}, 150)
+		}
+
+		const dirsToWatch = [userDir]
+		if (workspaceDir && existsSync(workspaceDir)) dirsToWatch.push(workspaceDir)
+		for (const dir of dirsToWatch) {
+			try {
+				const watcher = fsWatch(dir, { persistent: false }, (_eventType, filename) => {
+					if (filename && (filename.endsWith('.tmp') || filename.startsWith('.'))) return
+					triggerReload()
+				})
+				watcher.on?.('error', () => {})
+				watchers.push(watcher)
+			} catch (error) {
+				logger?.warn?.(`agent-presets: 监听目录 ${dir} 失败（已忽略）：${String(error?.message ?? error)}`)
+			}
+		}
+
+		return () => {
+			if (watchDebounceTimer) {
+				clearTimeout(watchDebounceTimer)
+				watchDebounceTimer = null
+			}
+			for (const w of watchers.splice(0)) {
+				try { w.close() } catch { /* ignore */ }
+			}
+		}
+	}
+
+	return {
+		mode: 'files',
+		userDir,
+		workspaceDir,
+		getAll: () => presets,
+		getEnabled: () => presets.filter((p) => p.enabled !== false),
+		getById: (id) => presets.find((p) => p.id === id),
+		getMeta: (id) => metaMap.get(id),
+		getMetaMap: () => Object.fromEntries(metaMap.entries()),
+		getOrchestration: () => orchestration,
+		setOnChange: (fn) => { onChangeHook = fn },
+		reload: () => {
+			loadFromDisk()
+			return presets
+		},
+		mutatePresets,
+		writeOrchestration,
+		listHistory,
+		rollback,
+		listTrash,
+		restoreTrash,
+		purgeTrash,
+		startWatching,
+	}
+}

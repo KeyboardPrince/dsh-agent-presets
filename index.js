@@ -15,9 +15,13 @@
  * @module dsh-agent-presets
  */
 
+import { homedir } from 'node:os'
+import { join } from 'node:path'
 import { Config, KNOWN_TOOLS, PERSONA_MODES, RUNTIME_CONTEXT_MODES, validateConfig } from './src/config.js'
 import { defineTool } from './src/define-tool.js'
+import { createHotRegistrar } from './src/hot-registrar.js'
 import { registerPanel } from './src/panel.js'
+import { createPresetStore } from './src/store.js'
 import { buildPresetPlugins, classifyToolCapabilities, presetKey } from './src/tools-map.js'
 
 export { Config }
@@ -33,50 +37,87 @@ function asPresetReader(presetsOrGetter) {
 }
 
 /**
- * 插件入口。config 已被 Standard Schema 校验，内含 presets 数组。
+ * 解析存储模式与目录：
+ * - storageMode='config'：显式使用旧版 cordis.patch.yml 模式；
+ * - storageMode='files' / 指定 storageDir / 环境变量 / 宿主提供 baseDir：启用零重启 Markdown 分层热存储；
+ * - 其余（如无目录上下文的极简测试桩）：回退 legacy config 模式，绝不误写用户真实主目录。
+ */
+export function resolveStorageOptions(ctx, config) {
+	if (config?.storageMode === 'config') return { mode: 'config' }
+	const envDir = typeof process.env.DSH_AGENT_PRESETS_DIR === 'string' && process.env.DSH_AGENT_PRESETS_DIR.trim() !== ''
+		? process.env.DSH_AGENT_PRESETS_DIR.trim()
+		: null
+	const baseDir = (typeof ctx?.baseDir === 'string' && ctx.baseDir.trim() !== '')
+		? ctx.baseDir.trim()
+		: ((typeof ctx?.root?.baseDir === 'string' && ctx.root.baseDir.trim() !== '') ? ctx.root.baseDir.trim() : null)
+
+	const explicitFiles = config?.storageMode === 'files'
+	const userDir = config?.storageDir
+		|| envDir
+		|| (baseDir ? join(baseDir, 'agent-presets') : null)
+		|| (explicitFiles ? join(homedir(), '.dsh', 'agent-presets') : null)
+
+	if (!userDir) return { mode: 'config' }
+
+	const ctxWorkspace = (typeof ctx?.workspaceDir === 'string' && ctx.workspaceDir.trim() !== '')
+		? join(ctx.workspaceDir.trim(), '.dsh', 'presets')
+		: ((typeof ctx?.cwd === 'string' && ctx.cwd.trim() !== '') ? join(ctx.cwd.trim(), '.dsh', 'presets') : null)
+	const workspaceDir = config?.workspaceDir || ctxWorkspace || null
+	return { mode: 'files', userDir, workspaceDir }
+}
+
+/**
+ * 插件入口。config 已被 Standard Schema 校验。
  *
  * @param ctx - Cordis 上下文。
- * @param config - 校验后的 `{ presets, orchestration? }`。
+ * @param config - 校验后的插件配置。
  */
 export function apply(ctx, config) {
-	const presets = config.presets ?? []
-	const orchestration = config.orchestration === true
-	const enabled = presets.filter((preset) => preset.enabled !== false)
-	const readPresets = () => presets
+	const initialPresets = config.presets ?? []
+	const initialOrchestration = config.orchestration === true
+	const storageSpec = resolveStorageOptions(ctx, config)
+
+	let store = null
+	if (storageSpec.mode === 'files') {
+		try {
+			store = createPresetStore({
+				userDir: storageSpec.userDir,
+				workspaceDir: storageSpec.workspaceDir,
+				legacyPresets: initialPresets,
+				legacyOrchestration: initialOrchestration,
+				logger: ctx.logger,
+			})
+		} catch (error) {
+			ctx.logger?.warn?.(`agent-presets: 初始化文件存储失败，自动回退配置模式：${String(error?.message ?? error)}`)
+			store = null
+		}
+	}
+
+	const storageMode = store ? 'files' : 'config'
+	const readPresets = () => (store ? store.getAll() : initialPresets)
+	const readEnabled = () => readPresets().filter((preset) => preset.enabled !== false)
+	const readOrchestration = () => (store ? store.getOrchestration() : initialOrchestration)
+	const readPresetMeta = (id) => (store ? store.getMeta(id) : undefined)
 	const getAvailableModels = createModelCache(ctx)
 
-	// ── 1. 把启用的预设注册成真正的 agent preset ──────────────────────
-	// 清理必须等待 pending 注册完成并释放旧 ID。否则慢注册时重载，新实例会
-	// 先撞 Duplicate，旧实例随后又把唯一记录删掉，预设就彻底消失。
-	for (const preset of enabled) {
-		ctx.effect(() => {
-			const pending = (async () => {
-				try {
-					return await ctx.agentPresets.register({
-						id: presetKey(preset.id),
-						name: preset.name,
-						description: preset.description,
-						plugins: buildPresetPlugins(preset),
-					})
-				} catch (error) {
-					ctx.logger?.warn?.(`agent-presets: 预设 ${preset.id} 注册失败：${String(error?.message ?? error)}`)
-					return undefined
-				}
-			})()
-			return async () => {
-				try {
-					const dispose = await pending
-					await dispose?.()
-				} catch (error) {
-					ctx.logger?.warn?.(`agent-presets: 预设 ${preset.id} 注销失败：${String(error?.message ?? error)}`)
-				}
-			}
-		}, `agent-presets: preset ${preset.id}`)
+	// ── 1. 把启用的预设注册成真正的 agent preset（支持增量热更新）──────
+	// HotPresetRegistrar 维护按 ID 的活跃注册表：文件存储模式下变更只增量替换
+	// 受影响的 preset，无需重启插件；清理时同样严格等待 pending 注册完成。
+	const hotRegistrar = createHotRegistrar(ctx)
+	if (store) {
+		store.setOnChange((nextPresets) => hotRegistrar.sync(nextPresets))
+	}
+	ctx.effect(() => {
+		hotRegistrar.sync(readPresets())
+		return () => hotRegistrar.disposeAll()
+	}, 'agent-presets: hot preset registrar')
+
+	if (store) {
+		ctx.effect(() => store.startWatching(), 'agent-presets: file watcher')
 	}
 
 	// ── 2. 主会话发现：提示词里注入精简清单（不含完整 systemPrompt）────
-	// 清单随配置变化而变，而配置变化 = 插件重启 = apply 重建，不存在
-	// mid-session 漂移；即使当前没有启用预设，也保留创建引导。
+	// text() 动态读取实时清单：热存储模式下增删改下一轮立即反映，无需重启插件。
 	ctx.effect(
 		() => ctx.systemPrompt.section({
 			name: 'agent-presets:presets',
@@ -84,8 +125,9 @@ export function apply(ctx, config) {
 			interpolate: false,
 			text: (params) => {
 				if (params?.agent?.session?.header?.origin === 'subagent') return ''
-				return presetListText(enabled, orchestration, {
+				return presetListText(readEnabled(), readOrchestration(), {
 					teamMode: isTeamModeEnabled(ctx, params?.agent),
+					storageMode,
 				})
 			},
 		}),
@@ -98,12 +140,13 @@ export function apply(ctx, config) {
 	// 全局那份给 standalone/programmatic 调用，agent 那份给模型。
 	const allTools = [
 		defineTool(buildDispatchTool(ctx, readPresets)),
-		defineTool(buildListPresetsTool(readPresets)),
-		defineTool(buildGetPresetTool(readPresets)),
+		defineTool(buildListPresetsTool(readPresets, readPresetMeta)),
+		defineTool(buildGetPresetTool(readPresets, readPresetMeta)),
 		defineTool(buildSavePresetTool(writePresets)),
 		defineTool(buildDeletePresetTool(writePresets)),
 		defineTool(buildSavePresetsTool(writePresets)),
 		defineTool(buildPatchPresetsTool(writePresets)),
+		defineTool(buildPresetHistoryTool(store)),
 	]
 	ctx.inject(['tools'], (scope) => {
 		scope.effect(() => {
@@ -170,11 +213,21 @@ export function apply(ctx, config) {
 	ctx.inject(['connection'], (scope) => {
 		scope.effect(
 			() => registerPanel(scope, {
-				getPresets: () => presets,
-				getOrchestration: () => orchestration,
+				getPresets: readPresets,
+				getOrchestration: readOrchestration,
 				getAvailableModels,
+				getStorageMode: () => storageMode,
+				getPresetMeta: () => (store ? store.getMetaMap() : {}),
+				isWorkspaceAvailable: () => Boolean(store?.workspaceDir),
 				writePresets,
 				writeOrchestration,
+				...(store ? {
+					listHistory: (id) => store.listHistory(id),
+					rollback: (id, versionId, scopeHint) => store.rollback(id, versionId, scopeHint),
+					listTrash: () => store.listTrash(),
+					restoreTrash: (trashId, opts) => store.restoreTrash(trashId, opts),
+					purgeTrash: (trashId) => store.purgeTrash(trashId),
+				} : {}),
 			}),
 			'agent-presets: panel route',
 		)
@@ -183,14 +236,18 @@ export function apply(ctx, config) {
 	/**
 	 * 在串行写回调里基于最新 presets 计算下一份清单，避免并发覆盖。
 	 *
-	 * 写完必须对账：实测出现过「工具返回成功、配置却没变」。静默成功比失败更危险，
-	 * 所以拿磁盘上实际落地的值和意图值比一遍，对不上就抛错，让调用方看到失败。
+	 * - 文件存储模式：走原子写盘 + 读回校验 + 增量热同步（零重启，不失效工具）；
+	 * - 旧配置模式：走 configEditor + verifyLandedPresets 写后对账。
 	 */
-	async function writePresets(update) {
+	async function writePresets(update, writeOptions) {
+		if (store) {
+			await store.mutatePresets(update, writeOptions)
+			return
+		}
 		let intended
 		await editConfig((current) => {
 			// 首次保存时 patch 可能还没显式写 presets，回退到当前生效的默认清单。
-			intended = { ...current, presets: update(current.presets ?? presets) }
+			intended = { ...current, presets: update(current.presets ?? initialPresets) }
 			return intended
 		})
 		const problem = verifyLandedPresets(intended.presets, readLandedPresets())
@@ -213,6 +270,10 @@ export function apply(ctx, config) {
 
 	/** 开关编排模式；presets 与其它插件配置原样保留。 */
 	async function writeOrchestration(enabled) {
+		if (store) {
+			await store.writeOrchestration(enabled)
+			return
+		}
 		return editConfig((current) => ({ ...current, orchestration: enabled }))
 	}
 
@@ -419,14 +480,17 @@ function isTeamModeEnabled(ctx, agent) {
  * @param options - 可选项：`teamMode` 表示当前会话已开启智能体团队。
  */
 export function presetListText(enabled, orchestration = false, options = {}) {
-	const { teamMode = false } = options
+	const { teamMode = false, storageMode = 'config' } = options
+	const writeNote = storageMode === 'files'
+		? '当前已启用零重启热存储：新建、修改、批量更新与删除均即时热生效，不重启插件、不失效工具，可在同一步骤里保存后立即派发；覆盖前自动留存历史版本、删除移入回收站，可用 `preset_history` 查看、回滚或恢复。'
+		: '要一次新建或整批重写多份预设时用 `save_preset_agents`（一次调用只写一次配置）。写配置会让插件重启，当前步骤手里的工具表随即失效，同一步骤里再调用保存、删除或派发都会报 unknown tool，下一个步骤才恢复；所以不要在同一步骤里连续调用写操作。'
 	const lines = [
 		'# 预定义子智能体（Agent Presets）',
 		'查看全部预设（含已停用预设、模型与标签摘要）调用 `list_preset_agents`；要读取某份预设的完整系统提示词以便审阅或优化时，调用 `get_preset_agent`。',
 		'当用户要求新建或修改可复用的预设子智能体时，调用 `save_preset_agent` 保存（保存后立即生效并在「智能体预设」面板可见）。',
 		'要批量调整多份预设的个别字段（如统一换模型、改思考强度、批量启停或增减工具/标签）时，优先用 `patch_preset_agents`（无需重写系统提示词）。',
-		'当用户明确要求删除某个预设时，调用 `delete_preset_agent`（删除不可撤销，只在用户明确要求时调用；只是暂时不用请改用 save_preset_agent 或 patch_preset_agents 把 enabled 设为 false）。',
-		'要一次新建或整批重写多份预设时用 `save_preset_agents`（一次调用只写一次配置）。写配置会让插件重启，当前步骤手里的工具表随即失效，同一步骤里再调用保存、删除或派发都会报 unknown tool，下一个步骤才恢复；所以不要在同一步骤里连续调用写操作。',
+		'当用户明确要求删除某个预设时，调用 `delete_preset_agent`（只是暂时不用请改用 save_preset_agent 或 patch_preset_agents 把 enabled 设为 false）。',
+		writeNote,
 	]
 	if (enabled.length === 0) return lines.join('\n')
 	lines.push(
@@ -476,7 +540,7 @@ export function presetListText(enabled, orchestration = false, options = {}) {
 }
 
 /** 序列化单个预设的摘要视图（不含完整 systemPrompt，节省主会话上下文）。 */
-function summarizePreset(preset) {
+function summarizePreset(preset, meta) {
 	const summary = {
 		id: preset.id,
 		name: preset.name,
@@ -491,6 +555,9 @@ function summarizePreset(preset) {
 	if (preset.runtimeContext) summary.runtime_context = preset.runtimeContext
 	if (preset.personaMode) summary.persona_mode = preset.personaMode
 	if (Array.isArray(preset.tags) && preset.tags.length > 0) summary.tags = preset.tags
+	if (meta?.scope) summary.scope = meta.scope
+	if (meta?.overridesUser) summary.overrides_user = true
+	if (typeof meta?.historyCount === 'number' && meta.historyCount > 0) summary.history_count = meta.historyCount
 	return summary
 }
 
@@ -498,13 +565,15 @@ function summarizePreset(preset) {
  * 构造 list_preset_agents 工具定义：只读检索预设摘要（含已停用预设）。
  *
  * @param presetsOrGetter - 预设数组或读取函数。
+ * @param readMeta - 可选读取单个预设存储元信息的函数。
  */
-export function buildListPresetsTool(presetsOrGetter) {
+export function buildListPresetsTool(presetsOrGetter, readMeta) {
 	const readPresets = asPresetReader(presetsOrGetter)
+	const getMeta = typeof readMeta === 'function' ? readMeta : () => undefined
 	return {
 		name: 'list_preset_agents',
 		description:
-			'列出已保存的子智能体预设摘要（默认包含已停用预设、模型、思考强度、工具权限与标签，不含完整系统提示词）。' +
+			'列出已保存的子智能体预设摘要（默认包含已停用预设、模型、思考强度、工具权限、标签与存储作用域，不含完整系统提示词）。' +
 			'适合盘点全部预设、查找被停用的预设、或按关键词/标签筛选；需要看某份预设的完整系统提示词请调用 get_preset_agent。',
 		parameters: {
 			query: {
@@ -552,7 +621,7 @@ export function buildListPresetsTool(presetsOrGetter) {
 				ok: true,
 				total: all.length,
 				matched: matched.length,
-				presets: matched.map(summarizePreset),
+				presets: matched.map((p) => summarizePreset(p, getMeta(p.id))),
 			}
 		},
 	}
@@ -562,9 +631,11 @@ export function buildListPresetsTool(presetsOrGetter) {
  * 构造 get_preset_agent 工具定义：按 ID 读取单份预设完整定义（含完整 system_prompt）。
  *
  * @param presetsOrGetter - 预设数组或读取函数。
+ * @param readMeta - 可选读取单个预设存储元信息的函数。
  */
-export function buildGetPresetTool(presetsOrGetter) {
+export function buildGetPresetTool(presetsOrGetter, readMeta) {
 	const readPresets = asPresetReader(presetsOrGetter)
+	const getMeta = typeof readMeta === 'function' ? readMeta : () => undefined
 	return {
 		name: 'get_preset_agent',
 		description:
@@ -594,7 +665,7 @@ export function buildGetPresetTool(presetsOrGetter) {
 			return {
 				ok: true,
 				preset: {
-					...summarizePreset(preset),
+					...summarizePreset(preset, getMeta(preset.id)),
 					system_prompt: preset.systemPrompt,
 				},
 			}
@@ -667,6 +738,11 @@ export function buildSavePresetTool(writePresets) {
 				type: 'boolean',
 				description: '同 ID 已存在时是否覆盖更新，默认 false（新建保持 false 防误覆盖；修改已有预设传 true）。',
 			},
+			scope: {
+				type: 'string',
+				enum: ['user', 'workspace'],
+				description: '可选存储作用域（文件存储模式下生效）：user 存全局 Profile，workspace 存当前项目 .dsh/presets。',
+			},
 		},
 		output: {
 			schema: { type: 'object' },
@@ -681,6 +757,7 @@ export function buildSavePresetTool(writePresets) {
 			try {
 				let existed = false
 				let savedPreset
+				const writeOptions = args.scope ? { scopeOverrides: { [id]: args.scope } } : undefined
 				await writePresets((current) => {
 					const list = Array.isArray(current) ? current : []
 					const index = list.findIndex((item) => item.id === id)
@@ -728,7 +805,7 @@ export function buildSavePresetTool(writePresets) {
 					}
 					savedPreset = validated.value.presets[existed ? index : validated.value.presets.length - 1]
 					return validated.value.presets
-				})
+				}, writeOptions)
 				return {
 					ok: true,
 					action: existed ? 'updated' : 'created',
@@ -1098,6 +1175,98 @@ export function buildPatchPresetsTool(writePresets) {
 				}
 			} catch (error) {
 				return { ok: false, code: 'patch_failed', message: String(error?.message ?? error) }
+			}
+		},
+	}
+}
+
+/**
+ * 构造 preset_history 工具定义：查看预设历史版本、一键回滚、查看回收站并恢复误删预设。
+ *
+ * @param store - 文件存储实例（传统 cordis.patch.yml 模式下为 null）。
+ */
+export function buildPresetHistoryTool(store) {
+	return {
+		name: 'preset_history',
+		description:
+			'管理预设的历史版本与回收站（文件存储模式下可用）：查看某份预设的历史快照（list）、回滚到指定版本（rollback）、' +
+			'列出回收站中的已删除预设（list_trash）以及恢复已删除预设（restore）。',
+		parameters: {
+			action: {
+				type: 'string',
+				required: true,
+				enum: ['list', 'rollback', 'list_trash', 'restore'],
+				description: '操作类型：list（查看预设历史）、rollback（回滚版本）、list_trash（查看回收站）、restore（恢复已删预设）。',
+			},
+			id: {
+				type: 'string',
+				description: '预设短 ID（action 为 list / rollback 时必填）。',
+			},
+			version_id: {
+				type: 'string',
+				description: '要回滚到的版本号（action 为 rollback 时必填，来自 list 返回）。',
+			},
+			trash_id: {
+				type: 'string',
+				description: '要恢复的回收站记录 ID（action 为 restore 时必填，来自 list_trash 返回）。',
+			},
+			overwrite: {
+				type: 'boolean',
+				description: 'action 为 restore 且同 ID 预设已存在时是否覆盖恢复，默认 false。',
+			},
+		},
+		output: {
+			schema: { type: 'object' },
+			render: (_args, value) => [{ type: 'text', text: JSON.stringify(value) }],
+		},
+		isConcurrencySafe: () => false,
+		async execute(args) {
+			if (!store) {
+				return {
+					ok: false,
+					code: 'unsupported_mode',
+					message: '当前运行在传统 cordis.patch.yml 配置模式，历史版本与回收站需要启用文件存储模式（storageMode: "files"）。',
+				}
+			}
+			try {
+				if (args.action === 'list') {
+					const id = typeof args.id === 'string' ? args.id.trim() : ''
+					if (id === '') return { ok: false, code: 'invalid_id', message: 'list 需要提供非空预设 id。' }
+					const versions = store.listHistory(id)
+					return { ok: true, id, count: versions.length, versions }
+				}
+				if (args.action === 'rollback') {
+					const id = typeof args.id === 'string' ? args.id.trim() : ''
+					const versionId = typeof args.version_id === 'string' ? args.version_id.trim() : ''
+					if (id === '' || versionId === '') {
+						return { ok: false, code: 'invalid_args', message: 'rollback 需要同时提供 id 与 version_id。' }
+					}
+					const restored = await store.rollback(id, versionId)
+					return {
+						ok: true,
+						action: 'rolled_back',
+						preset: summarizePreset(restored, store.getMeta(restored.id)),
+						message: `已将预设「${restored.name}」（${restored.id}）回滚至版本 ${versionId}，已热生效。`,
+					}
+				}
+				if (args.action === 'list_trash') {
+					const items = store.listTrash()
+					return { ok: true, count: items.length, items }
+				}
+				if (args.action === 'restore') {
+					const trashId = typeof args.trash_id === 'string' ? args.trash_id.trim() : ''
+					if (trashId === '') return { ok: false, code: 'invalid_args', message: 'restore 需要提供 trash_id。' }
+					const restored = await store.restoreTrash(trashId, { overwrite: args.overwrite === true })
+					return {
+						ok: true,
+						action: 'restored',
+						preset: summarizePreset(restored, store.getMeta(restored.id)),
+						message: `已从回收站恢复预设「${restored.name}」（${restored.id}），已热生效。`,
+					}
+				}
+				return { ok: false, code: 'invalid_action', message: `不支持的 action：${args.action}` }
+			} catch (error) {
+				return { ok: false, code: 'history_failed', message: String(error?.message ?? error) }
 			}
 		},
 	}

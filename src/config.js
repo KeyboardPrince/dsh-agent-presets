@@ -202,6 +202,10 @@ export function validatePreset(raw, seen) {
 	return { value }
 }
 
+/** 允许的存储模式：auto 自动启用热重载文件存储（无目录上下文时回退 config），files 强制文件存储，config 沿用旧版 YAML。 */
+export const STORAGE_MODES = ['auto', 'files', 'config']
+const STORAGE_MODE_SET = new Set(STORAGE_MODES)
+
 /**
  * 校验整份插件配置。
  *
@@ -216,9 +220,10 @@ export function validateConfig(value) {
 	if (typeof value !== 'object' || Array.isArray(value)) {
 		return { issues: [{ message: 'agent-presets config 必须是对象' }] }
 	}
-	const unknown = Object.keys(value).filter((key) => !['presets', 'orchestration'].includes(key))
+	const allowedConfigKeys = ['presets', 'orchestration', 'storageMode', 'storageDir', 'workspaceDir']
+	const unknown = Object.keys(value).filter((key) => !allowedConfigKeys.includes(key))
 	if (unknown.length > 0) {
-		return { issues: [{ message: `agent-presets config 只接受 presets / orchestration 字段，不认识 ${unknown.join(', ')}` }] }
+		return { issues: [{ message: `agent-presets config 只接受 ${allowedConfigKeys.join(' / ')} 字段，不认识 ${unknown.join(', ')}` }] }
 	}
 	const issues = []
 	let orchestration
@@ -227,6 +232,30 @@ export function validateConfig(value) {
 			issues.push({ message: 'agent-presets config orchestration 必须是布尔值' })
 		} else {
 			orchestration = value.orchestration
+		}
+	}
+	let storageMode
+	if (value.storageMode !== undefined && value.storageMode !== null && value.storageMode !== '') {
+		if (typeof value.storageMode !== 'string' || !STORAGE_MODE_SET.has(value.storageMode)) {
+			issues.push({ message: `agent-presets config storageMode 必须是 ${STORAGE_MODES.join(' / ')} 之一` })
+		} else {
+			storageMode = value.storageMode
+		}
+	}
+	let storageDir
+	if (value.storageDir !== undefined && value.storageDir !== null && value.storageDir !== '') {
+		if (typeof value.storageDir !== 'string' || value.storageDir.trim() === '') {
+			issues.push({ message: 'agent-presets config storageDir 必须是非空字符串' })
+		} else {
+			storageDir = value.storageDir.trim()
+		}
+	}
+	let workspaceDir
+	if (value.workspaceDir !== undefined && value.workspaceDir !== null && value.workspaceDir !== '') {
+		if (typeof value.workspaceDir !== 'string' || value.workspaceDir.trim() === '') {
+			issues.push({ message: 'agent-presets config workspaceDir 必须是非空字符串' })
+		} else {
+			workspaceDir = value.workspaceDir.trim()
 		}
 	}
 	const rawPresets = value.presets === undefined || value.presets === null ? DEFAULT_PRESETS : value.presets
@@ -247,6 +276,9 @@ export function validateConfig(value) {
 	const result = { presets: accepted }
 	// 未提供的字段整个省略，避免 YAML undefined/null 触发 configEditor 自检误报。
 	if (orchestration !== undefined) result.orchestration = orchestration
+	if (storageMode !== undefined) result.storageMode = storageMode
+	if (storageDir !== undefined) result.storageDir = storageDir
+	if (workspaceDir !== undefined) result.workspaceDir = workspaceDir
 	return { value: result }
 }
 
