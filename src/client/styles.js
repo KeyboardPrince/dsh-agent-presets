@@ -31,6 +31,10 @@ const CSS = `
   padding-top: 28px;
   flex-wrap: wrap;
 }
+.af-header-left {
+  flex: 1 1 260px;
+  min-width: 0;
+}
 [data-platform="darwin"] .af-header {
   padding-top: calc(28px + var(--dsh-frame-top-clearance, 0px));
 }
@@ -610,7 +614,7 @@ const CSS = `
   padding: 10px 14px;
   border-radius: var(--dsw-radius-md, 12px);
   border: .5px solid var(--dsw-alias-state-error-primary);
-  background: var(--dsw-alias-state-error-secondary);
+  background: var(--dsw-alias-state-error-tertiary, rgba(235, 94, 94, .14));
   color: var(--dsw-alias-state-error-primary);
   font-size: 13px;
   line-height: 20px;

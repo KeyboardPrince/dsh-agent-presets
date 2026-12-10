@@ -69,7 +69,9 @@ function createPanelHandler(deps) {
 				const customOrchestrationPrompt = typeof deps.getCustomOrchestrationPrompt === 'function' ? deps.getCustomOrchestrationPrompt() : ''
 				const telemetry = typeof deps.getTelemetry === 'function' ? deps.getTelemetry() : {}
 				const workflows = typeof deps.listWorkflows === 'function' ? deps.listWorkflows() : []
-				const starters = getStarterTemplates({ platform, lang })
+				const startersZh = getStarterTemplates({ platform, lang: 'zh' })
+				const startersEn = getStarterTemplates({ platform, lang: 'en' })
+				const starters = lang === 'en' ? startersEn : startersZh
 				return Response.json({
 					ok: true,
 					presets: deps.getPresets(),
@@ -81,6 +83,7 @@ function createPanelHandler(deps) {
 					platform,
 					capabilities,
 					starters,
+					startersByLang: { zh: startersZh, en: startersEn },
 					storageMode,
 					presetMeta,
 					trashCount: Array.isArray(trashItems) ? trashItems.length : 0,
@@ -93,6 +96,12 @@ function createPanelHandler(deps) {
 				return Response.json({ ok: false, message: '不支持的方法。' }, { status: 405 })
 			}
 			const body = await request.json()
+			if (body?.action === 'refreshModels') {
+				const availableModels = typeof deps.getAvailableModels === 'function'
+					? await deps.getAvailableModels({ forceRefresh: true })
+					: []
+				return Response.json({ ok: true, availableModels: Array.isArray(availableModels) ? availableModels : [] })
+			}
 			if (body?.action === 'setOrchestration') {
 				if (typeof body.enabled !== 'boolean') throw new Error('setOrchestration 需要布尔 enabled')
 				if (body.policy !== undefined && !ORCHESTRATION_POLICIES.includes(body.policy)) {

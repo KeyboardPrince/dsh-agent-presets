@@ -597,10 +597,21 @@ function Panel() {
 	const reload = useCallback(async (options) => {
 		setState((old) => (old.loaded ? old : { ...old, loading: true }))
 		try {
-			const params = []
-			if (options && options.refreshModels) params.push('refreshModels=1')
-			params.push('lang=' + getLang())
-			const data = await api(undefined, { query: params.join('&') })
+			// GET 严格保持裸路径 /api/agent-presets/presets（不拼 ?query），
+			// 完全兼容 DSH connection.fetch 精确路径匹配；强制刷新模型走 POST action。
+			if (options && options.refreshModels) {
+				const refreshed = await api({ action: 'refreshModels' })
+				setState((old) => ({
+					...old,
+					availableModels: Array.isArray(refreshed.availableModels) ? refreshed.availableModels : old.availableModels,
+				}))
+				return
+			}
+			const data = await api()
+			const lang = getLang()
+			const starters = (data.startersByLang && Array.isArray(data.startersByLang[lang]))
+				? data.startersByLang[lang]
+				: (Array.isArray(data.starters) ? data.starters : [])
 			setState({
 				loading: false,
 				loaded: true,
@@ -608,7 +619,7 @@ function Panel() {
 				knownTools: data.knownTools,
 				availableModels: Array.isArray(data.availableModels) ? data.availableModels : [],
 				capabilities: data.capabilities || null,
-				starters: Array.isArray(data.starters) ? data.starters : [],
+				starters,
 				orchestration: data.orchestration === true,
 				orchestrationPolicy: typeof data.orchestrationPolicy === 'string' ? data.orchestrationPolicy : 'balanced',
 				customOrchestrationPrompt: typeof data.customOrchestrationPrompt === 'string' ? data.customOrchestrationPrompt : '',
@@ -819,7 +830,7 @@ function Panel() {
 		toastNode,
 		h('div', { className: 'af-container' },
 			h('div', { className: 'af-header' },
-				h('div', null,
+				h('div', { className: 'af-header-left' },
 					h('div', { className: 'af-title-row' },
 						h('h1', { className: 'af-title' }, t('pageTitle')),
 						!state.loading && !state.error
@@ -833,35 +844,35 @@ function Panel() {
 				),
 				h('div', { className: 'af-header-actions' },
 					state.storageMode === 'files' && state.trashCount > 0
-						? h(Button, { outline: true, disabled: state.loading || busy, onClick: toggleTrash },
-							h(Icon, { name: 'history', size: 14 }),
-							t('trashBtn', { n: state.trashCount }),
-						)
+						? h(IconButton, {
+							icon: 'history',
+							pressed: trashOpen,
+							disabled: state.loading || busy,
+							label: t('trashBtn', { n: state.trashCount }),
+							onClick: toggleTrash,
+						})
 						: null,
-					h(Button, {
-						outline: true,
+					h(IconButton, {
+						icon: 'workflow',
+						pressed: workflowOpen,
 						disabled: state.loading || Boolean(state.error),
+						label: t('workflowBtn') + (state.workflows.length > 0 ? ' (' + state.workflows.length + ')' : ''),
 						onClick: () => setWorkflowOpen((v) => !v),
-					},
-						h(Icon, { name: 'workflow', size: 14 }),
-						t('workflowBtn') + (state.workflows.length > 0 ? ' (' + state.workflows.length + ')' : ''),
-					),
-					h(Button, {
-						outline: true,
+					}),
+					h(IconButton, {
+						icon: 'pack',
+						pressed: packOpen,
 						disabled: state.loading || Boolean(state.error),
+						label: t('packBtn'),
 						onClick: () => setPackOpen((v) => !v),
-					},
-						h(Icon, { name: 'pack', size: 14 }),
-						t('packBtn'),
-					),
-					h(Button, {
-						outline: true,
+					}),
+					h(IconButton, {
+						icon: 'sparkles',
+						pressed: galleryOpen,
 						disabled: state.loading || Boolean(state.error),
+						label: t('starterGallery'),
 						onClick: () => setGalleryOpen((v) => !v),
-					},
-						h(Icon, { name: 'sparkles', size: 14 }),
-						t('starterGallery'),
-					),
+					}),
 					h(Button, {
 						primary: true,
 						disabled: state.loading || Boolean(state.error),
@@ -945,21 +956,23 @@ function Panel() {
 			) : null,
 			!state.loaded && state.loading
 				? h(SkeletonList)
-				: !state.error && state.presets.length === 0
-					? h('div', { className: 'af-empty' },
-						h('p', { className: 'af-empty-text' }, t('emptyText')),
-						h('div', { className: 'af-empty-actions' },
-							h(Button, { primary: true, onClick: createPreset },
-								h(Icon, { name: 'plus', size: 14 }),
-								t('newPreset'),
+				: state.error && state.presets.length === 0
+					? null
+					: !state.error && state.presets.length === 0
+						? h('div', { className: 'af-empty' },
+							h('p', { className: 'af-empty-text' }, t('emptyText')),
+							h('div', { className: 'af-empty-actions' },
+								h(Button, { primary: true, onClick: createPreset },
+									h(Icon, { name: 'plus', size: 14 }),
+									t('newPreset'),
+								),
+								h(Button, { outline: true, onClick: () => setGalleryOpen(true) },
+									h(Icon, { name: 'sparkles', size: 14 }),
+									t('starterGallery'),
+								),
 							),
-							h(Button, { outline: true, onClick: () => setGalleryOpen(true) },
-								h(Icon, { name: 'sparkles', size: 14 }),
-								t('starterGallery'),
-							),
-						),
-					)
-					: h('div', null,
+						)
+						: h('div', null,
 						state.presets.length > 0
 							? h('div', { className: 'af-section-head' },
 								selectMode
@@ -1067,11 +1080,14 @@ function Panel() {
 						bulkError ? h('div', { className: 'af-inline-error', role: 'alert' }, bulkError) : null,
 						visiblePresets.length === 0
 							? h('div', { className: 'af-empty-search' },
-								h('p', { className: 'af-empty-text' }, t('noSearchMatch', { q: query.trim() || tagFilter || statusFilter })),
+								h('p', { className: 'af-empty-text' },
+									query.trim() !== ''
+										? t('noSearchMatch', { q: query.trim() })
+										: t('noFilterMatch')),
 								h(Button, {
 									outline: true, small: true,
 									onClick: () => { setQuery(''); setStatusFilter('all'); setTagFilter('') },
-								}, t('clearSearch')),
+								}, query.trim() !== '' ? t('clearSearch') : t('resetFilters')),
 							)
 							: h('div', { className: 'af-list' },
 								visiblePresets.map((p) => h(PresetRow, {
@@ -1113,7 +1129,11 @@ function Panel() {
 return {
 	inject: ['slots'],
 	apply(ctx) {
-		activeLocaleService = (typeof ctx.get === 'function' && ctx.get('locale')) || ctx.locale || null
+		try {
+			activeLocaleService = (typeof ctx.get === 'function' ? ctx.get('locale') : null) || null
+		} catch {
+			activeLocaleService = null
+		}
 		ctx.slots.inject('sidebar.panellist', () =>
 			ctx.slots.register({
 				name: 'sidebar.panellist', id: 'agent-presets', order: 30,

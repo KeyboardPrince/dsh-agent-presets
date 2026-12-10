@@ -232,9 +232,19 @@ registerPanel(
 	},
 )
 const mg = await (await modelHandler(new Request(url))).json()
-assert('GET 透传可用模型列表与平台信息', Array.isArray(mg.availableModels) && mg.availableModels.length === 1 && mg.availableModels[0].value === 'magpie/auto/deepseek-v4.1-flash' && mg.platform === 'darwin' && lastForceRefresh === false)
+assert('GET 透传可用模型列表、平台信息与中英双语模板',
+	Array.isArray(mg.availableModels) &&
+	mg.availableModels.length === 1 &&
+	mg.availableModels[0].value === 'magpie/auto/deepseek-v4.1-flash' &&
+	mg.platform === 'darwin' &&
+	lastForceRefresh === false &&
+	Array.isArray(mg.startersByLang?.zh) &&
+	Array.isArray(mg.startersByLang?.en))
 await modelHandler(new Request(url + '?refreshModels=1'))
 assert('GET ?refreshModels=1 透传强制刷新标记', lastForceRefresh === true)
+lastForceRefresh = false
+const postRefresh = await (await modelHandler(new Request(url, { method: 'POST', body: JSON.stringify({ action: 'refreshModels' }) }))).json()
+assert('POST refreshModels 在裸路径上支持强制刷新模型缓存', postRefresh.ok === true && lastForceRefresh === true && postRefresh.availableModels.length === 1)
 
 // 单条删除不存在的 ID 应返回 400，不能静默写盘重启；显式编辑已被删除的 originalId 应报冲突。
 const rMissingSingle = await post({ action: 'delete', id: 'nonexistent-id' })

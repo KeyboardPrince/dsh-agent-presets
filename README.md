@@ -43,12 +43,12 @@ dsh plugin --profile <你的 profile 名> add ./dsh-agent-presets
 
 侧边栏出现「智能体预设」入口，点开是**空的**管理面板——插件不内置任何预设，装完是干净的。点右上角「新建预设」建第一个，然后在会话里说一句「用 <预设 id> 做 xxx」，主会话就会调 `dispatch_preset_agent` 派发。
 
-预设数据存在 profile 的 `cordis.patch.yml` 里，不在插件仓库中。
+预设数据默认存在 profile 的 `agent-presets/*.md`（或项目级 `.dsh/presets/*.md`），不在插件仓库中。
 
 ## 开发
 
 ```sh
-npm test          # 214 项断言，零第三方依赖
+npm test          # 215 项断言，零第三方依赖
 npm run build:client  # 由 src/client/*.js 零依赖拼接生成 client.js
 ```
 

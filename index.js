@@ -41,6 +41,16 @@ function asPresetReader(presetsOrGetter) {
 		: () => (Array.isArray(presetsOrGetter) ? presetsOrGetter : [])
 }
 
+/** 安全读取 Cordis Context 或任意对象上的可选属性，防止严格代理抛错。 */
+function safeProp(obj, key) {
+	if (!obj) return undefined
+	try {
+		return obj[key]
+	} catch {
+		return undefined
+	}
+}
+
 /**
  * 解析存储模式与目录：
  * - storageMode='config'：显式使用旧版 cordis.patch.yml 模式；
@@ -52,9 +62,8 @@ export function resolveStorageOptions(ctx, config) {
 	const envDir = typeof process.env.DSH_AGENT_PRESETS_DIR === 'string' && process.env.DSH_AGENT_PRESETS_DIR.trim() !== ''
 		? process.env.DSH_AGENT_PRESETS_DIR.trim()
 		: null
-	const baseDir = (typeof ctx?.baseDir === 'string' && ctx.baseDir.trim() !== '')
-		? ctx.baseDir.trim()
-		: ((typeof ctx?.root?.baseDir === 'string' && ctx.root.baseDir.trim() !== '') ? ctx.root.baseDir.trim() : null)
+	const rawBaseDir = safeProp(ctx, 'baseDir') ?? safeProp(safeProp(ctx, 'root'), 'baseDir')
+	const baseDir = typeof rawBaseDir === 'string' && rawBaseDir.trim() !== '' ? rawBaseDir.trim() : null
 
 	const explicitFiles = config?.storageMode === 'files'
 	const userDir = config?.storageDir
@@ -64,9 +73,11 @@ export function resolveStorageOptions(ctx, config) {
 
 	if (!userDir) return { mode: 'config' }
 
-	const ctxWorkspace = (typeof ctx?.workspaceDir === 'string' && ctx.workspaceDir.trim() !== '')
-		? join(ctx.workspaceDir.trim(), '.dsh', 'presets')
-		: ((typeof ctx?.cwd === 'string' && ctx.cwd.trim() !== '') ? join(ctx.cwd.trim(), '.dsh', 'presets') : null)
+	const rawWs = safeProp(ctx, 'workspaceDir')
+	const rawCwd = safeProp(ctx, 'cwd')
+	const ctxWorkspace = (typeof rawWs === 'string' && rawWs.trim() !== '')
+		? join(rawWs.trim(), '.dsh', 'presets')
+		: ((typeof rawCwd === 'string' && rawCwd.trim() !== '') ? join(rawCwd.trim(), '.dsh', 'presets') : null)
 	const workspaceDir = config?.workspaceDir || ctxWorkspace || null
 	return { mode: 'files', userDir, workspaceDir }
 }
@@ -103,8 +114,18 @@ export function apply(ctx, config) {
 	}
 
 	const storageMode = store ? 'files' : 'config'
-	const telemetry = createTelemetry({ dir: store?.userDir ?? null })
-	const workflowStore = createWorkflowStore({ dir: store?.userDir ?? null })
+	let telemetry
+	try {
+		telemetry = createTelemetry({ dir: store?.userDir ?? null })
+	} catch {
+		telemetry = createTelemetry()
+	}
+	let workflowStore
+	try {
+		workflowStore = createWorkflowStore({ dir: store?.userDir ?? null })
+	} catch {
+		workflowStore = createWorkflowStore()
+	}
 	const readPresets = () => (store ? store.getAll() : initialPresets)
 	const readEnabled = () => readPresets().filter((preset) => preset.enabled !== false)
 	const readOrchestration = () => (store ? store.getOrchestration() : initialOrchestration)
