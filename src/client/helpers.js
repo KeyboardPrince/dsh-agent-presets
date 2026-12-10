@@ -8,7 +8,7 @@ function getToolGroups() {
 	]
 }
 
-/** 空白草稿（新建用）：ID 自动生成，不用用户想；可改。 */
+/** 空白子智能体草稿（新建用）。 */
 function blankDraft(existingIds) {
 	const taken = new Set(existingIds || [])
 	let id
@@ -17,47 +17,102 @@ function blankDraft(existingIds) {
 	} while (taken.has(id))
 	return {
 		id, name: '', description: '', systemPrompt: '',
-		model: '', reasoningEffort: '', runtimeContext: '', personaMode: '',
-		tagsText: '', mcpText: '', outputContract: '', scope: 'user',
+		model: '', reasoningEffort: '',
+		mcpText: '', skills: [], scope: 'user',
 		tools: ['read', 'glob', 'grep'], enabled: true, isNew: true,
+		_legacy: {},
 	}
 }
 
-/** 从已有预设克隆一份新草稿（自动生成不冲突的新 ID）。 */
-function clonePresetToDraft(preset, existingIds, meta) {
-	const taken = new Set(existingIds || [])
-	let nextId = preset.id + '-copy'
-	let seq = 2
-	while (taken.has(nextId)) {
-		nextId = preset.id + '-copy-' + seq++
-	}
+/** 已有预设转编辑草稿（无损暂存界面已隐藏的旧字段，保存时不丢数据）。 */
+function presetToDraft(preset, meta) {
+	const legacy = {}
+	if (preset.runtimeContext) legacy.runtimeContext = preset.runtimeContext
+	if (preset.personaMode) legacy.personaMode = preset.personaMode
+	if (Array.isArray(preset.tags) && preset.tags.length > 0) legacy.tags = preset.tags.slice()
+	if (preset.outputContract) legacy.outputContract = preset.outputContract
+	if (Array.isArray(preset.extraPlugins) && preset.extraPlugins.length > 0) legacy.extraPlugins = preset.extraPlugins
+	if (preset.pinned === true) legacy.pinned = true
 	return {
-		id: nextId,
-		name: preset.name + (getLang() === 'en' ? ' (Copy)' : ' 副本'),
+		id: preset.id,
+		name: preset.name || '',
 		description: preset.description || '',
 		systemPrompt: preset.systemPrompt || '',
 		model: preset.model || '',
 		reasoningEffort: preset.reasoningEffort || '',
-		runtimeContext: preset.runtimeContext || '',
-		personaMode: preset.personaMode || '',
-		tagsText: Array.isArray(preset.tags) ? preset.tags.join(', ') : '',
 		mcpText: Array.isArray(preset.mcp) ? preset.mcp.join(', ') : '',
-		outputContract: preset.outputContract || '',
+		skills: Array.isArray(preset.skills) ? preset.skills.slice() : [],
 		scope: (meta && meta.scope) || 'user',
 		tools: Array.isArray(preset.tools) ? preset.tools.slice() : [],
 		enabled: preset.enabled !== false,
+		isNew: false,
+		_legacy: legacy,
+	}
+}
+
+/** 克隆已有预设为新草稿。 */
+function clonePresetToDraft(preset, existingIds, meta) {
+	const taken = new Set(existingIds || [])
+	let nextId = preset.id + '-copy'
+	let seq = 2
+	while (taken.has(nextId)) nextId = preset.id + '-copy-' + seq++
+	const base = presetToDraft(preset, meta)
+	return {
+		...base,
+		id: nextId,
+		name: preset.name + (getLang() === 'en' ? ' (Copy)' : ' 副本'),
 		isNew: true,
 	}
 }
 
-/** 从英文名称或混合名称推导合规预设 ID。 */
-function slugifyName(name, existingIds) {
+/** 空白预设团队草稿。 */
+function blankTeamDraft(existingTeamIds) {
+	const taken = new Set(existingTeamIds || [])
+	let id
+	do {
+		id = 'team-' + Math.random().toString(36).slice(2, 6)
+	} while (taken.has(id))
+	return {
+		id,
+		name: '',
+		description: '',
+		mode: 'parallel',
+		notes: '',
+		enabled: true,
+		scope: 'user',
+		members: [],
+		isNew: true,
+	}
+}
+
+function teamToDraft(team, meta) {
+	return {
+		id: team.id,
+		name: team.name || '',
+		description: team.description || '',
+		mode: team.mode === 'staged' ? 'staged' : 'parallel',
+		notes: team.notes || '',
+		enabled: team.enabled !== false,
+		scope: (meta && meta.scope) || 'user',
+		members: Array.isArray(team.members) ? team.members.map((m) => ({
+			memberId: m.memberId || '',
+			presetId: m.presetId,
+			alias: m.alias || '',
+			roleInTeam: m.roleInTeam || '',
+			stage: m.stage || 1,
+		})) : [],
+		isNew: false,
+	}
+}
+
+/** 从名称推导合法 slug ID。 */
+function slugifyName(name, existingIds, prefix) {
 	const taken = new Set(existingIds || [])
 	let base = String(name || '')
 		.toLowerCase()
 		.replace(/[^a-z0-9]+/g, '-')
 		.replace(/^-+|-+$/g, '')
-	if (!base || !/^[a-z]/.test(base)) base = 'agent-' + (base || Math.random().toString(36).slice(2, 6))
+	if (!base || !/^[a-z]/.test(base)) base = (prefix || 'agent') + '-' + (base || Math.random().toString(36).slice(2, 6))
 	let candidate = base.slice(0, 32).replace(/-+$/, '')
 	let seq = 2
 	while (taken.has(candidate)) {
@@ -66,21 +121,6 @@ function slugifyName(name, existingIds) {
 	return candidate
 }
 
-/** 把逗号/空格/顿号分隔的标签文本规整为小写去重数组。 */
-function parseTagsText(text) {
-	if (typeof text !== 'string') return []
-	const seen = new Set()
-	const result = []
-	for (const part of text.split(/[,，、\s]+/)) {
-		const tag = part.trim().toLowerCase()
-		if (!tag || seen.has(tag)) continue
-		seen.add(tag)
-		result.push(tag)
-	}
-	return result
-}
-
-/** 把逗号/空格分隔的 MCP 白名单文本规整为去重数组。 */
 function parseMcpText(text) {
 	if (typeof text !== 'string') return []
 	const seen = new Set()
@@ -94,7 +134,6 @@ function parseMcpText(text) {
 	return result
 }
 
-/** 比较草稿与初始值是否存在未保存改动。 */
 function isDraftDirty(draft, initial) {
 	if (!draft || !initial) return false
 	if (draft.id !== initial.id) return true
@@ -103,19 +142,25 @@ function isDraftDirty(draft, initial) {
 	if (draft.systemPrompt !== initial.systemPrompt) return true
 	if ((draft.model || '') !== (initial.model || '')) return true
 	if ((draft.reasoningEffort || '') !== (initial.reasoningEffort || '')) return true
-	if ((draft.runtimeContext || '') !== (initial.runtimeContext || '')) return true
-	if ((draft.personaMode || '') !== (initial.personaMode || '')) return true
-	if ((draft.outputContract || '') !== (initial.outputContract || '')) return true
 	if ((draft.scope || 'user') !== (initial.scope || 'user')) return true
 	if (Boolean(draft.enabled) !== Boolean(initial.enabled)) return true
-	if (JSON.stringify(parseTagsText(draft.tagsText || '')) !== JSON.stringify(parseTagsText(initial.tagsText || ''))) return true
 	if (JSON.stringify(parseMcpText(draft.mcpText || '')) !== JSON.stringify(parseMcpText(initial.mcpText || ''))) return true
-	const aTools = [...(draft.tools || [])].sort()
-	const bTools = [...(initial.tools || [])].sort()
-	return JSON.stringify(aTools) !== JSON.stringify(bTools)
+	if (JSON.stringify([...(draft.skills || [])].sort()) !== JSON.stringify([...(initial.skills || [])].sort())) return true
+	return JSON.stringify([...(draft.tools || [])].sort()) !== JSON.stringify([...(initial.tools || [])].sort())
 }
 
-/** 把已知工具按职责分组，未归类的放进"其他"。 */
+function isTeamDraftDirty(draft, initial) {
+	if (!draft || !initial) return false
+	if (draft.id !== initial.id) return true
+	if (draft.name !== initial.name) return true
+	if (draft.description !== initial.description) return true
+	if (draft.mode !== initial.mode) return true
+	if ((draft.notes || '') !== (initial.notes || '')) return true
+	if ((draft.scope || 'user') !== (initial.scope || 'user')) return true
+	if (Boolean(draft.enabled) !== Boolean(initial.enabled)) return true
+	return JSON.stringify(draft.members || []) !== JSON.stringify(initial.members || [])
+}
+
 function groupTools(knownTools) {
 	const knownSet = new Set(knownTools)
 	const grouped = []
@@ -132,7 +177,6 @@ function groupTools(knownTools) {
 	return grouped
 }
 
-/** 按提供商分组可用模型。 */
 function groupModelsByProvider(models) {
 	const groups = []
 	const byProvider = new Map()
@@ -149,7 +193,6 @@ function groupModelsByProvider(models) {
 	return groups
 }
 
-/** 合并全部模型的思考强度列表（未指定模型时供参考）。 */
 function collectUnionEfforts(availableModels) {
 	const seen = new Set()
 	const list = []
@@ -169,136 +212,69 @@ function collectUnionEfforts(availableModels) {
 	]
 }
 
-/** 客户端轻量 Token 估算（与服务端 src/linter.js 保持一致算法）。 */
-function estimateClientTokens(text) {
-	if (typeof text !== 'string' || text === '') return 0
-	let cjk = 0
-	let other = 0
-	for (const ch of text) {
-		const code = ch.codePointAt(0)
-		if ((code >= 0x4e00 && code <= 0x9fff) || (code >= 0x3400 && code <= 0x4dbf)) cjk++
-		else other++
-	}
-	return Math.max(1, Math.ceil(cjk / 1.5 + other / 4))
+/** 识别子智能体能力原型，供前导视觉标使用（pure / readonly / coding / mcp）。 */
+function detectPresetArchetype(preset) {
+	const tools = Array.isArray(preset.tools) ? preset.tools : []
+	const mcp = Array.isArray(preset.mcp) ? preset.mcp : []
+	if (tools.some((x) => x === 'write' || x === 'edit' || x === 'pwsh' || x === 'bash')) return 'coding'
+	if (mcp.length > 0) return 'mcp'
+	if (tools.length > 0) return 'readonly'
+	return 'pure'
 }
 
-/** 提取 `{{var}}` / `{{var|default}}` 变量清单供编辑器即时展示。 */
-function extractClientVars(text) {
-	if (typeof text !== 'string' || !text.includes('{{')) return []
-	const re = /\{\{\s*([A-Za-z_][A-Za-z0-9_.-]*)(?:\|([^}]*))?\s*\}\}/g
-	const map = new Map()
-	let m
-	while ((m = re.exec(text)) !== null) {
-		const name = m[1]
-		const def = m[2]
-		if (!map.has(name)) map.set(name, { name, defaultValue: def !== undefined ? def.trim() : undefined, required: def === undefined })
-	}
-	return [...map.values()]
-}
-
-/** 编辑器本地即时静态体检（零网络往返，实时随输入刷新）。 */
-function lintDraftClient(draft, platform) {
-	const findings = []
-	const tools = Array.isArray(draft.tools) ? draft.tools : []
-	const prompt = draft.systemPrompt || ''
-	const has = (name) => tools.includes(name)
-	const isEn = getLang() === 'en'
-
-	if (/修改代码|修改文件|编辑代码|编辑文件|写入文件|写代码|实现功能|修复\s*bug|edit\s+files?|write\s+code|modify\s+files?/i.test(prompt) && !has('write') && !has('edit')) {
-		findings.push({
-			code: 'missing_write_tools',
-			severity: 'warn',
-			message: isEn ? 'Prompt mentions editing/writing files, but neither write nor edit is selected.' : '提示词提到了修改/编写文件，但工具白名单未勾选 write 或 edit。',
-			quickFixTools: ['write', 'edit'],
-		})
-	}
-	if (/运行测试|跑单测|执行命令|跑测试|终端命令|npm\s+test|pytest|run\s+tests?|execute\s+commands?/i.test(prompt) && !has('pwsh') && !has('bash')) {
-		const rec = platform === 'win32' ? 'pwsh' : 'bash'
-		findings.push({
-			code: 'missing_shell_tool',
-			severity: 'warn',
-			message: isEn ? `Prompt mentions running tests/commands, but no shell tool is enabled (recommended: ${rec}).` : `提示词提到了运行测试或执行命令，但未勾选终端工具（推荐 ${rec}）。`,
-			quickFixTools: [rec],
-		})
-	}
-	if (/联网搜索|搜索资料|查网页|抓取网页|访问链接|竞品调研|web\s+search|fetch\s+url/i.test(prompt) && !has('web_search') && !has('web_fetch')) {
-		findings.push({
-			code: 'missing_web_tools',
-			severity: 'warn',
-			message: isEn ? 'Prompt mentions web research, but neither web_search nor web_fetch is enabled.' : '提示词提到了联网搜集或访问网页，但未勾选 web_search 或 web_fetch。',
-			quickFixTools: ['web_search', 'web_fetch'],
-		})
-	}
-	if (platform === 'win32' && has('bash') && !has('pwsh')) {
-		findings.push({
-			code: 'platform_shell_mismatch',
-			severity: 'warn',
-			message: isEn ? 'Running on Windows: bash is enabled without pwsh.' : '当前为 Windows 平台，勾选了 bash 但未勾选 pwsh，建议补充 pwsh。',
-			quickFixTools: ['pwsh'],
-		})
-	} else if (platform && platform !== 'win32' && has('pwsh') && !has('bash')) {
-		findings.push({
-			code: 'platform_shell_mismatch',
-			severity: 'warn',
-			message: isEn ? `Running on ${platform}: pwsh is enabled without bash.` : `当前为 ${platform} 平台，勾选了 pwsh 但未勾选 bash，建议补充 bash。`,
-			quickFixTools: ['bash'],
-		})
-	}
-
-	const promptTokens = estimateClientTokens(prompt + (draft.outputContract ? '\n' + draft.outputContract : ''))
-	if (promptTokens > 4000) {
-		findings.push({
-			code: 'large_prompt',
-			severity: 'warn',
-			message: isEn ? `System prompt is ~${promptTokens} tokens — consider trimming for faster startup.` : `系统提示词约 ${promptTokens} tokens，篇幅偏长可能增加子智能体启动成本。`,
-		})
-	}
-	const variables = extractClientVars(prompt + '\n' + (draft.outputContract || ''))
-	return { findings, promptTokens, variables }
-}
-
-/** 结构化分段 <-> Markdown 提示词双向转换。 */
-function parseStructuredPrompt(text) {
-	const src = String(text || '').replace(/\r\n/g, '\n').trim()
-	const sections = { role: '', duties: '', workflow: '', output: '', forbidden: '' }
-	if (!src) return sections
-	const headingMap = [
-		{ key: 'duties', re: /^##\s*(职责|核心职责|Responsibilities)\s*$/i },
-		{ key: 'workflow', re: /^##\s*(工作流程|工作步骤|步骤|Workflow(?:\s+Steps)?)\s*$/i },
-		{ key: 'output', re: /^##\s*(输出格式|交付格式|Output\s+Format)\s*$/i },
-		{ key: 'forbidden', re: /^##\s*(禁止|边界|禁止边界|Boundaries(?:\s*\/\s*Prohibitions)?)\s*$/i },
-	]
-	let current = 'role'
-	const buffers = { role: [], duties: [], workflow: [], output: [], forbidden: [] }
-	for (const line of src.split('\n')) {
-		const hit = headingMap.find((item) => item.re.test(line.trim()))
-		if (hit) {
-			current = hit.key
-			continue
-		}
-		buffers[current].push(line)
-	}
-	for (const key of Object.keys(sections)) {
-		sections[key] = buffers[key].join('\n').trim()
-	}
-	return sections
-}
-
-function composeStructuredPrompt(sections) {
-	const isEn = getLang() === 'en'
+/** 生成子智能体纯排版单行元数据（用 · 分隔，彻底告别胶囊风暴）。 */
+function formatPresetMetaLine(preset, availableModels, meta) {
 	const parts = []
-	if (sections.role && sections.role.trim()) parts.push(sections.role.trim())
-	if (sections.duties && sections.duties.trim()) {
-		parts.push((isEn ? '## Responsibilities\n' : '## 职责\n') + sections.duties.trim())
+	const matchedModel = preset.model ? (availableModels || []).find((m) => m.value === preset.model) : null
+	const modelLabel = matchedModel ? matchedModel.label : (preset.model || t('inheritMainModel'))
+	if (preset.reasoningEffort) {
+		const eff = matchedModel && matchedModel.reasoningEfforts
+			? matchedModel.reasoningEfforts.find((e) => e.id === preset.reasoningEffort)
+			: null
+		parts.push(modelLabel + ' (' + t('effortPrefix') + (eff ? eff.name : preset.reasoningEffort) + ')')
+	} else {
+		parts.push(modelLabel)
 	}
-	if (sections.workflow && sections.workflow.trim()) {
-		parts.push((isEn ? '## Workflow\n' : '## 工作流程\n') + sections.workflow.trim())
+	const tools = Array.isArray(preset.tools) ? preset.tools : []
+	parts.push(tools.length > 0 ? t('toolsCountMeta', { n: tools.length }) : t('pureReasoningMeta'))
+	if (Array.isArray(preset.skills) && preset.skills.length > 0) {
+		parts.push(t('skillsCountMeta', { n: preset.skills.length }))
 	}
-	if (sections.output && sections.output.trim()) {
-		parts.push((isEn ? '## Output Format\n' : '## 输出格式\n') + sections.output.trim())
+	if (Array.isArray(preset.mcp) && preset.mcp.length > 0) {
+		parts.push(t('mcpCountMeta', { n: preset.mcp.length }))
 	}
-	if (sections.forbidden && sections.forbidden.trim()) {
-		parts.push((isEn ? '## Boundaries\n' : '## 边界\n') + sections.forbidden.trim())
+	if (meta && meta.scope === 'workspace') {
+		parts.push(meta.overridesUser ? t('workspaceOverrideMeta') : t('workspaceMeta'))
 	}
-	return parts.join('\n\n')
+	return parts.join(' · ')
+}
+
+/** 生成预设团队纯排版流程摘要（并行：A + B + C；分阶段：阶段1: A → 阶段2: B + C）。 */
+function formatTeamFlowLine(team, presets, health, meta) {
+	const presetMap = new Map((presets || []).map((p) => [p.id, p]))
+	const members = (health && Array.isArray(health.members))
+		? health.members
+		: (team.members || []).map((m) => ({
+			...m,
+			displayName: m.alias || (presetMap.get(m.presetId) && presetMap.get(m.presetId).name) || m.presetId,
+		}))
+	const parts = []
+	if (team.mode === 'staged') {
+		const byStage = new Map()
+		for (const m of members) {
+			const st = m.stage || 1
+			if (!byStage.has(st)) byStage.set(st, [])
+			byStage.get(st).push(m.displayName)
+		}
+		const stages = [...byStage.entries()].sort((a, b) => a[0] - b[0])
+		parts.push(t('teamModeTagStaged', { s: stages.length, n: members.length }))
+		parts.push(stages.map(([st, names]) => t('teamStageTitle', { n: st }) + ': ' + names.join(' + ')).join(' → '))
+	} else {
+		parts.push(t('teamModeTagParallel', { n: members.length }))
+		parts.push(members.map((m) => m.displayName).join(' + '))
+	}
+	if (meta && meta.scope === 'workspace') {
+		parts.push(meta.overridesUser ? t('workspaceOverrideMeta') : t('workspaceMeta'))
+	}
+	return parts.join(' · ')
 }

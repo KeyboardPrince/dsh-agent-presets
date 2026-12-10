@@ -22,6 +22,7 @@ const MODULES = [
 	'helpers.js',
 	'components.js',
 	'editor.js',
+	'teams.js',
 	'panel.js',
 ]
 

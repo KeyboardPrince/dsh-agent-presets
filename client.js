@@ -38,392 +38,392 @@ window.__ModuleLoader__.load({
 			zh: {
 				sidebarLabel: '智能体预设',
 				pageTitle: '智能体预设',
-				pageSubtitle: '把子智能体的系统提示词、指定模型、工具白名单与 MCP 范围存成模板。主会话通过 dispatch_preset_agent 一键派发，支持零重启热生效、试跑体检与历史回滚。',
-				countSummary: '共 {total} 个 · 已启用 {enabled} 个',
-				hotStoreBadge: '零重启热存储',
+				pageSubtitle: '把常用子智能体与固定协作团队存成可复用模板，主会话一键派发并实时生效。',
+				tabPresets: '子智能体',
+				tabTeams: '预设团队',
 				newPreset: '新建预设',
-				starterGallery: '精选模板',
+				newTeam: '新建团队',
+				packBtn: '导入 / 导出',
 				trashBtn: '回收站（{n}）',
-				orchTitle: '编排模式',
-				orchDesc: '主会话模型担任大管家，负责拆单、并行派活、续派返工与验收汇总；子智能体按各自预设里的模型执行（留空继承主会话）。开启「智能体团队」时会自动配合共享任务板，不冲突；简单任务无需强行编排。',
-				orchSaving: '保存中…',
-				orchUnknown: '状态未知',
-				orchOn: '已开启',
-				orchOff: '已关闭',
+				orchLabel: '编排模式',
+				orchTooltip: '开启后主会话担任大管家：小事直做、复杂任务自动拆单或拉起预设团队并行协作，兼容 DSH 原生智能体团队。',
 				orchToastOn: '已开启编排模式',
 				orchToastOff: '已关闭编排模式',
 				retry: '重试',
-				emptyText: '还没有预设子智能体。可以新建第一个常用角色，或从精选模板库 5 秒一键导入。',
-				sectionTitle: '预设列表',
-				searchPlaceholder: '搜索预设（/）',
-				clearSearch: '清空搜索',
-				bulkSelect: '批量选择',
-				exitBulkSelect: '退出批量选择',
-				selectAll: '全选',
-				unselectAll: '取消全选',
-				bulkSelected: '已选 {n} 个预设',
-				bulkDeleteConfirm: '删除选中的 {n} 个预设？可在回收站恢复。',
-				bulkDeleteConfirmLegacy: '删除选中的 {n} 个预设？删除后无法恢复。',
-				enable: '启用',
-				disable: '停用',
-				exitBulk: '退出批量',
-				noSearchMatch: '没有匹配「{q}」的预设。换一个关键词、筛选条件，或清空搜索看全部。',
-				noFilterMatch: '当前筛选条件下没有预设。切换筛选或重置条件查看全部。',
-				resetFilters: '重置筛选',
 				filterAll: '全部',
 				filterEnabled: '已启用',
 				filterDisabled: '已停用',
-				filterWorkspace: '项目级',
-				filterPure: '纯推理',
+				searchPresetsPh: '搜索子智能体',
+				searchTeamsPh: '搜索预设团队',
+				clearSearch: '清空搜索',
+				bulkSelect: '批量选择',
+				exitBulkSelect: '退出批量',
+				selectAll: '全选',
+				unselectAll: '取消全选',
+				bulkSelected: '已选 {n} 项',
+				enable: '启用',
+				disable: '停用',
+				deleteBtn: '删除',
+				confirmDelete: '确认删除',
+				cancel: '取消',
+				close: '关闭',
+				savePreset: '保存预设',
+				saveTeam: '保存团队',
+				saving: '保存中…',
+				backToList: '返回',
+				emptyPresets: '还没有子智能体预设。新建第一个常用角色，或直接导入已有预设包。',
+				emptyTeams: '还没有预设团队。把已有的子智能体预设拉进同一个团队，对话里一句话即可召唤全队。',
+				emptyTeamsNeedPresets: '先创建至少 1 个子智能体预设，就能在这里点选拉人组队。',
+				goCreatePreset: '去新建子智能体',
+				noSearchMatch: '没有找到匹配「{q}」的条目。',
+				noFilterMatch: '当前筛选条件下没有条目。',
+				resetFilters: '重置筛选',
 				inheritMainModel: '继承主模型',
 				inheritMainModelFull: '继承主会话模型（默认）',
-				effortPrefix: '思考：',
-				pureReasoningTag: '纯推理 · 无工具',
+				effortPrefix: '思考 ',
+				pureReasoningMeta: '纯推理',
+				toolsCountMeta: '{n} 工具',
+				skillsCountMeta: '{n} Skill',
+				mcpCountMeta: '{n} MCP',
 				disabledTag: '已停用',
-				workspaceTag: '项目',
-				workspaceOverrideTag: '项目 · 覆盖全局',
-				cloneBtn: '复制预设',
+				workspaceMeta: '项目级',
+				workspaceOverrideMeta: '项目覆盖',
+				cloneBtn: '复制',
 				cloneToast: '已基于「{name}」创建副本草稿',
-				backToList: '返回列表',
-				createTitle: '新建预设',
-				editTitle: '编辑预设：{name}',
-				cancel: '取消',
-				savePreset: '保存预设',
-				saving: '保存中…',
-				dirtyPrompt: '当前有未保存的修改，确认放弃并返回列表？',
+				deletedToast: '已删除：{name}',
+				bulkDeletedToast: '已删除 {n} 项',
+				enabledToast: '已启用：{name}',
+				disabledToast: '已停用：{name}',
+				createPresetTitle: '新建子智能体',
+				editPresetTitle: '编辑：{name}',
+				createTeamTitle: '新建预设团队',
+				editTeamTitle: '编辑团队：{name}',
+				dirtyTitle: '放弃未保存的修改？',
+				dirtyDesc: '返回列表将丢失当前表单中尚未保存的更改。',
 				keepEditing: '继续编辑',
 				discardChanges: '放弃修改',
+				deletePresetTitle: '删除预设「{name}」？',
+				deletePresetDescFiles: '删除后预设会移入回收站，可随时恢复。',
+				deletePresetDescLegacy: '删除后无法恢复，请确认操作。',
+				deletePresetTeamWarn: '注意：该预设正被以下预设团队引用，删除后对应团队会标黄提示成员缺失：{teams}',
+				deleteTeamTitle: '删除预设团队「{name}」？',
+				deleteTeamDescFiles: '删除后团队会移入回收站，成员对应的子智能体预设不会被删除。',
+				deleteTeamDescLegacy: '删除后无法恢复；成员对应的子智能体预设不会被删除。',
+				bulkDeleteTitle: '删除选中的 {n} 项？',
+				bulkDeleteDescFiles: '删除的条目将移入回收站，可随时恢复。',
+				bulkDeleteDescLegacy: '删除后无法恢复，请确认操作。',
 				fieldName: '显示名称',
-				fieldNamePh: '例如 资料搜集员',
-				fieldId: '预设 ID（小写字母/数字/连字符）',
-				fieldIdHintNew: '已自动生成，主会话凭它派活；也可改成好记的英文名。',
-				fieldIdHintEdit: '修改后主会话清单立即换用新 ID，进行中的子智能体不受影响。',
+				fieldNamePh: '例如 代码审查员',
+				fieldId: '预设 ID',
+				fieldIdHintNew: '主会话凭此 ID 派活，仅含小写字母、数字和连字符。',
+				fieldIdHintEdit: '修改 ID 会自动同步更新引用它的预设团队。',
 				slugFromName: '按名称生成',
-				fieldDesc: '用途说明（给主模型看，决定什么时候派给它）',
-				fieldDescHint: '主会话提示词里只注入这一句和权限摘要，不注入完整提示词。',
-				fieldDescPh: '例如：围绕主题搜集资料，交叉验证后输出带出处的要点摘要',
-				fieldPrompt: '完整系统提示词（支持 {{变量}} / {{变量|默认值}}）',
-				fieldPromptPh: '你是……。职责：……。输出格式：……。禁止：……。',
-				modeRaw: 'Markdown 源码',
-				modeStructured: '结构化向导',
-				structRole: '角色身份',
-				structDuties: '核心职责',
-				structWorkflow: '工作步骤',
-				structOutput: '输出格式',
-				structForbidden: '禁止边界',
-				fieldModel: '指定模型（可选）',
-				fieldModelHint: '默认继承当前主会话模型；下拉支持关键词搜索。',
-				refreshModels: '刷新模型',
+				fieldDesc: '用途说明',
+				fieldDescHint: '给主模型看的一句话说明，决定什么时候派发给它。',
+				fieldDescPh: '例如：只读审查代码改动，重点排查逻辑漏洞与安全隐患',
+				fieldPrompt: '系统提示词',
+				fieldPromptPh: '你是……。职责：……。输出格式：……。边界：……。',
+				fieldModel: '指定模型',
+				fieldModelHint: '留空默认继承主会话模型。',
+				refreshModels: '刷新',
 				refreshing: '刷新中…',
-				fieldEffort: '思考强度（可选）',
-				fieldEffortDefault: '跟随默认（不单独指定）',
-				fieldEffortNone: '当前所选模型未提供可选思考强度，将按模型默认运行。',
-				fieldEffortHint: '控制子智能体思考深度；不选则跟随当前模型或主会话默认设置。',
-				fieldRuntime: '运行时上下文（可选）',
-				fieldRuntimeHint: '自动模式会在勾选本地文件/终端工具时注入工作目录与平台信息，纯推理保持关闭。',
-				runtimeAuto: '自动（带本地文件/终端工具时注入，默认）',
-				runtimeAlways: '始终注入宿主运行环境',
-				runtimeNever: '始终关闭（最省 Token）',
-				fieldPersona: '人设模式（可选）',
-				fieldPersonaHint: '完全独立人设最省 Token；如需继承宿主通用工程规范可选追加模式。',
-				personaComplete: '完全独立人设（默认）',
-				personaAppend: '保留宿主基线并追加人设',
-				fieldScope: '存储作用域',
-				fieldScopeHint: '项目级预设保存在当前仓库 .dsh/presets/*.md，可提交 Git 与团队共享，且优先覆盖同名全局预设。',
-				scopeUser: '全局（当前 Profile）',
-				scopeWorkspace: '当前项目（.dsh/presets，可提交 Git）',
-				fieldTags: '分类标签（可选，逗号或空格分隔）',
-				fieldTagsHint: '便于在面板按标签筛选，以及让主会话按标签批量调整模型或启停。',
-				fieldTagsPh: '例如：coding, review, frontend',
-				fieldMcp: 'MCP 工具白名单（可选）',
-				fieldMcpHint: '勾选已发现的 MCP Server 或手动输入名称/前缀（逗号分隔），子智能体仅限使用授权 MCP。',
-				fieldMcpPh: '例如：github, context7, playwright',
-				fieldContract: '默认交付契约（可选）',
-				fieldContractHint: '每次派发自动附加到任务尾部，约束输出结构与验收项（支持 {{变量|默认值}}）。',
-				fieldContractPh: '例如：交付需包含：1. 结论摘要 2. 修改文件清单 3. 验证输出 4. 风险点',
-				fieldTools: '工具白名单（已选 {n} 项；全不选 = 纯推理）',
+				fieldEffort: '思考强度',
+				fieldEffortDefault: '跟随默认',
+				fieldEffortNone: '当前模型未提供可选思考强度。',
+				fieldEffortHint: '留空跟随模型或主会话默认设置。',
+				fieldTools: '工具白名单（已选 {n} 项）',
 				tplReadonly: '只读搜集',
 				tplCoding: '代码开发',
-				tplClear: '清空（纯推理）',
-				globGrepHint: 'glob 和 grep 由同一官方插件提供，勾选任意一个两者都会生效。',
-				enableRowTitle: '启用此预设',
-				enableRowDesc: '停用后不再出现在主会话清单，主模型也无法派发它。',
-				historyBtn: '历史版本',
-				historyTitle: '历史版本快照（回滚前会自动保留当前版本）',
-				historyEmpty: '暂无历史快照。修改并保存预设后会自动留存历史版本。',
-				rollbackBtn: '回滚此版',
-				collapse: '收起',
-				trashTitle: '回收站（已删除预设，可随时一键恢复）',
+				tplClear: '纯推理',
+				globGrepHint: 'glob 与 grep 共用同一插件，选其一两者同时生效。',
+				fieldMcp: 'MCP 白名单',
+				fieldMcpHint: '勾选已发现的 MCP Server 或输入名称（逗号分隔），留空不额外授权。',
+				fieldMcpPh: '例如：github, context7',
+				fieldSkills: '使用 Skill（.dsh/skills/*/SKILL.md）',
+				fieldSkillsHint: '仅扫描当前项目与全局 .dsh/skills 下的技能，勾选后启动子智能体时自动注入技能正文。',
+				fieldSkillsEmpty: '未在 .dsh/skills/*/SKILL.md 中发现本地技能。',
+				fieldScope: '存储位置',
+				fieldScopeHint: '项目级保存在当前仓库 .dsh/ 目录，可提交 Git 共享。',
+				scopeUser: '全局（当前 Profile）',
+				scopeWorkspace: '当前项目（.dsh/，可提交 Git）',
+				enablePresetTitle: '启用此预设',
+				enablePresetDesc: '停用后主会话清单中不再出现，也无法被派发。',
+				enableTeamTitle: '启用此团队',
+				enableTeamDesc: '停用后主会话无法通过 dispatch_preset_team 派发此团队。',
+				teamNameLabel: '团队名称',
+				teamNamePh: '例如 发版评审团',
+				teamIdLabel: '团队 ID',
+				teamIdHint: '主会话凭此 ID 一键拉起整支团队。',
+				teamDescLabel: '适用场景',
+				teamDescPh: '例如：发版前并行检查代码质量、安全隐患与单测覆盖',
+				teamModeLabel: '协作方式',
+				teamModeParallel: '同时并行',
+				teamModeStaged: '分阶段 1-2-3',
+				teamModeHintParallel: '所有成员一键并行拉起，最适合配合 DSH 原生智能体团队自由协作。',
+				teamModeHintStaged: '按阶段顺序分波次推进，同一阶段内的成员自动并行。',
+				teamNotesLabel: '团队协作说明（可选）',
+				teamNotesPh: '例如：所有成员完成后汇总阻断项，未修复前禁止放行。',
+				teamPoolTitle: '已有子智能体（点选加入）',
+				teamPoolSearchPh: '过滤已有预设',
+				teamPoolEmpty: '暂无可用预设，请先新建子智能体。',
+				teamPoolAddedCount: '已在队 ×{n}',
+				teamAddBtn: '加入',
+				teamRosterTitle: '团队编成（{n} 名成员）',
+				teamRosterEmpty: '从左侧点选已有子智能体加入此团队。',
+				teamStageTitle: '阶段 {n}',
+				teamStageParallelHint: '{n} 人并行',
+				teamAddStage: '新增阶段',
+				teamAliasPh: '队内称呼（可选，同角色多开时区分）',
+				teamRolePh: '队内分工（可选，例如：负责只读审查逻辑与安全）',
+				teamMoveUp: '上移',
+				teamMoveDown: '下移',
+				teamRemoveMember: '移除成员',
+				teamMemberMissing: '原预设已删除',
+				teamMemberDisabled: '原预设已停用',
+				teamDegradedBadge: '成员异常（{n}）',
+				teamExportBtn: '导出团队包',
+				teamModeTagParallel: '并行 · {n} 人',
+				teamModeTagStaged: '{s} 阶段 · {n} 人',
+				savedPresetToast: '已保存预设「{name}」',
+				savedTeamToast: '已保存团队「{name}」',
+				packTitle: '导入 / 导出预设包',
+				exportAllBtn: '导出全部（JSON）',
+				uploadFileBtn: '选择 .json / .md 文件',
+				importPh: '粘贴预设包 JSON 或单个 Markdown（---）预设/团队全文…',
+				inspectBtn: '预检内容',
+				confirmImportBtn: '确认导入',
+				conflictLabel: '重名冲突策略',
+				conflictRename: '自动重命名（安全）',
+				conflictSkip: '跳过已有 ID',
+				conflictOverwrite: '覆盖已有项',
+				stripHighRiskLabel: '安全降权：剥离导入预设里的终端、写入与 MCP 权限',
+				securityAuditTitle: '高风险权限提醒：请确认来源可信后再导入',
+				modelRemapTitle: '本机模型重映射',
+				packSummary: '检出 {p} 个子智能体、{t} 个预设团队',
+				importedToast: '导入完成：预设 {p} 个，团队 {t} 个',
+				exportedToast: '已导出：{file}',
+				trashTitle: '回收站',
 				trashEmpty: '回收站是空的。',
-				purgeAll: '清空全部',
+				trashKindPreset: '预设',
+				trashKindTeam: '团队',
+				purgeAll: '清空回收站',
 				restoreBtn: '恢复',
-				playgroundBtn: '试跑 / 预览',
-				playgroundTitle: 'Playground 试跑与编译预览',
-				playgroundTaskPh: '输入一段测试任务（留空则让子智能体自我介绍职责与输出示例）',
-				playgroundReadOnly: '只读安全沙箱（自动剥离写入与终端工具）',
-				playgroundPreviewBtn: '编译预览（0 Token）',
-				playgroundLiveBtn: '实跑测试',
-				playgroundRunning: '执行中…',
-				linterTitle: '实时体检',
-				linterHealthy: '体检通过，无明显配置冲突',
-				quickFix: '一键补勾',
-				starterTitle: '精选预设模板库（按需一键导入，不预装污染配置）',
-				starterImportOne: '导入',
-				starterImportAll: '导入全部（{n}）',
-				starterImportedToast: '已导入 {n} 个预设模板',
-				selectSearchPh: '搜索选项…',
+				restoredToast: '已恢复：{name}',
+				purgedToast: '已清空回收站',
+				selectSearchPh: '筛选选项…',
 				noOptionsMatch: '无匹配项',
-				savedToast: '已保存预设「{name}」',
 				errName: '请填写显示名称',
-				errId: '请填写预设 ID',
+				errId: '请填写 ID',
 				errIdFormat: '需以小写字母开头，仅含小写字母、数字或连字符',
-				errDesc: '请填写用途说明',
-				errPrompt: '请填写完整系统提示词',
-				errTagLen: '单个标签不能超过 32 个字符',
+				errDesc: '请填写说明',
+				errPrompt: '请填写系统提示词',
+				errTeamMembers: '请至少从左侧加入 1 名子智能体成员',
 				groupFs: '文件读写',
 				groupSearch: '代码搜索',
 				groupWeb: '联网搜集',
 				groupShell: '终端执行',
 				groupTodo: '任务清单',
 				groupOther: '其他',
-				pinBtn: '置顶预设',
-				unpinBtn: '取消置顶',
-				pinnedTag: '置顶',
-				runsBadge: '{n} 次 · {rate}%',
-				staleTag: '30天未使用',
-				policyLabel: '编排策略',
-				policyBalanced: '均衡大管家（默认）',
-				policyStrict: '严格审查门控（先拆单→实现→独立验收）',
-				policyParallel: '并行探索综合（多视角并发对比）',
-				policyCustom: '自定义编排 SOP',
-				policyCustomPh: '填写自定义大管家编排准则…',
-				savePolicy: '保存策略',
-				packBtn: '导入 / 导出',
-				packTitle: 'Preset Pack 导入与导出（含模型重映射与高危权限审计）',
-				exportJsonBtn: '导出全部预设包（JSON）',
-				uploadFileBtn: '选择 .md / .json 文件',
-				importPh: '粘贴 .agent-presets.json 预设包或单个 Markdown（---）预设全文…',
-				inspectBtn: '预检与安全审计',
-				confirmImportBtn: '确认导入（{n} 个）',
-				conflictLabel: '重名冲突策略',
-				conflictRename: '自动重命名（安全）',
-				conflictSkip: '跳过已有 ID',
-				conflictOverwrite: '覆盖已有预设',
-				stripHighRiskLabel: '安全降权：剥离导入预设里的终端（pwsh/bash）、文件写入与 MCP 权限',
-				securityAuditTitle: '安全权限审计：以下预设申请了高风险权限，请确认可信后再导入',
-				modelRemapTitle: '本机模型重映射：以下导入模型在当前环境未找到',
-				importedToast: '导入完成：写入 {n} 个，跳过 {s} 个',
-				exportedToast: '已导出预设包（{file}）',
-				workflowBtn: '编排剧本',
-				workflowTitle: '多智能体编排剧本（Workflow DAG，复用原生子智能体与团队任务板）',
-				workflowEmpty: '还没有编排剧本。可在下方新建，或直接在主会话让 AI 用 preset_workflow 创建。',
-				workflowNew: '新建剧本',
-				workflowIdPh: '剧本 ID（如 feature-delivery）',
-				workflowNamePh: '剧本名称（如 标准功能交付）',
-				workflowDescPh: '一句话说明适用场景',
-				workflowStagesPh: '阶段定义（每行：阶段ID | 预设ID,预设ID | 前置阶段ID(可空) | 阶段目标）',
-				workflowSaveBtn: '保存剧本',
-				workflowSavedToast: '已保存编排剧本「{name}」',
 			},
 			en: {
 				sidebarLabel: 'Agent Presets',
 				pageTitle: 'Agent Presets',
-				pageSubtitle: 'Save reusable subagent templates (system prompt, model, tool allowlist & MCP scope). Dispatch from the main session via dispatch_preset_agent with zero-restart hot reload, dry-run playground, and version rollback.',
-				countSummary: '{total} total · {enabled} enabled',
-				hotStoreBadge: 'Hot Reload Store',
+				pageSubtitle: 'Save reusable subagents and preset teams for one-call dispatch with live hot reload.',
+				tabPresets: 'Subagents',
+				tabTeams: 'Preset Teams',
 				newPreset: 'New Preset',
-				starterGallery: 'Templates',
+				newTeam: 'New Team',
+				packBtn: 'Import / Export',
 				trashBtn: 'Trash ({n})',
-				orchTitle: 'Orchestration Mode',
-				orchDesc: 'Main session acts as Orchestrator: plans, dispatches preset subagents in parallel, follows up with send_message, and verifies final output. Coordinates seamlessly with Agent Teams when enabled.',
-				orchSaving: 'Saving…',
-				orchUnknown: 'Unknown',
-				orchOn: 'Enabled',
-				orchOff: 'Disabled',
-				orchToastOn: 'Orchestration mode enabled',
-				orchToastOff: 'Orchestration mode disabled',
+				orchLabel: 'Orchestration',
+				orchTooltip: 'Main session acts as orchestrator: handles small tasks directly, dispatches presets or teams in parallel for complex work, and coordinates with native Agent Teams.',
+				orchToastOn: 'Orchestration enabled',
+				orchToastOff: 'Orchestration disabled',
 				retry: 'Retry',
-				emptyText: 'No preset subagents yet. Create your first role or import curated starter templates in one click.',
-				sectionTitle: 'Presets',
-				searchPlaceholder: 'Search presets (/)',
-				clearSearch: 'Clear search',
-				bulkSelect: 'Bulk select',
-				exitBulkSelect: 'Exit bulk select',
-				selectAll: 'Select all',
-				unselectAll: 'Deselect all',
-				bulkSelected: '{n} selected',
-				bulkDeleteConfirm: 'Delete {n} selected presets? You can restore them from Trash.',
-				bulkDeleteConfirmLegacy: 'Delete {n} selected presets? This cannot be undone.',
-				enable: 'Enable',
-				disable: 'Disable',
-				exitBulk: 'Done',
-				noSearchMatch: 'No presets match "{q}". Try another keyword or clear filters.',
-				noFilterMatch: 'No presets match the current filter. Reset filters to view all.',
-				resetFilters: 'Reset filters',
 				filterAll: 'All',
 				filterEnabled: 'Enabled',
 				filterDisabled: 'Disabled',
-				filterWorkspace: 'Workspace',
-				filterPure: 'Pure Reasoning',
+				searchPresetsPh: 'Search subagents',
+				searchTeamsPh: 'Search teams',
+				clearSearch: 'Clear search',
+				bulkSelect: 'Bulk select',
+				exitBulkSelect: 'Done',
+				selectAll: 'Select all',
+				unselectAll: 'Deselect all',
+				bulkSelected: '{n} selected',
+				enable: 'Enable',
+				disable: 'Disable',
+				deleteBtn: 'Delete',
+				confirmDelete: 'Confirm Delete',
+				cancel: 'Cancel',
+				close: 'Close',
+				savePreset: 'Save Preset',
+				saveTeam: 'Save Team',
+				saving: 'Saving…',
+				backToList: 'Back',
+				emptyPresets: 'No subagent presets yet. Create your first role or import an existing pack.',
+				emptyTeams: 'No preset teams yet. Combine existing subagent presets into a reusable team for one-call dispatch.',
+				emptyTeamsNeedPresets: 'Create at least one subagent preset first to assemble a team here.',
+				goCreatePreset: 'Create Subagent',
+				noSearchMatch: 'No items match "{q}".',
+				noFilterMatch: 'No items match the current filter.',
+				resetFilters: 'Reset filters',
 				inheritMainModel: 'Inherit Main',
 				inheritMainModelFull: 'Inherit main session model (default)',
-				effortPrefix: 'Effort: ',
-				pureReasoningTag: 'Pure Reasoning · No Tools',
+				effortPrefix: 'Effort ',
+				pureReasoningMeta: 'Pure reasoning',
+				toolsCountMeta: '{n} tools',
+				skillsCountMeta: '{n} skills',
+				mcpCountMeta: '{n} MCP',
 				disabledTag: 'Disabled',
-				workspaceTag: 'Workspace',
-				workspaceOverrideTag: 'Workspace · Overrides Global',
-				cloneBtn: 'Duplicate preset',
+				workspaceMeta: 'Workspace',
+				workspaceOverrideMeta: 'Workspace override',
+				cloneBtn: 'Duplicate',
 				cloneToast: 'Created draft copy from "{name}"',
-				backToList: 'Back',
-				createTitle: 'New Preset',
-				editTitle: 'Edit Preset: {name}',
-				cancel: 'Cancel',
-				savePreset: 'Save Preset',
-				saving: 'Saving…',
-				dirtyPrompt: 'You have unsaved changes. Discard and go back?',
+				deletedToast: 'Deleted: {name}',
+				bulkDeletedToast: 'Deleted {n} item(s)',
+				enabledToast: 'Enabled: {name}',
+				disabledToast: 'Disabled: {name}',
+				createPresetTitle: 'New Subagent',
+				editPresetTitle: 'Edit: {name}',
+				createTeamTitle: 'New Preset Team',
+				editTeamTitle: 'Edit Team: {name}',
+				dirtyTitle: 'Discard unsaved changes?',
+				dirtyDesc: 'Returning to the list will lose all unsaved changes in this form.',
 				keepEditing: 'Keep Editing',
 				discardChanges: 'Discard',
+				deletePresetTitle: 'Delete preset "{name}"?',
+				deletePresetDescFiles: 'The preset will move to Trash and can be restored anytime.',
+				deletePresetDescLegacy: 'This action cannot be undone.',
+				deletePresetTeamWarn: 'Warning: this preset is used by teams ({teams}). Deleting it will mark those teams as degraded.',
+				deleteTeamTitle: 'Delete team "{name}"?',
+				deleteTeamDescFiles: 'The team will move to Trash. Member subagent presets will remain untouched.',
+				deleteTeamDescLegacy: 'This cannot be undone. Member subagent presets will remain untouched.',
+				bulkDeleteTitle: 'Delete {n} selected item(s)?',
+				bulkDeleteDescFiles: 'Deleted items will move to Trash and can be restored anytime.',
+				bulkDeleteDescLegacy: 'This action cannot be undone.',
 				fieldName: 'Display Name',
-				fieldNamePh: 'e.g. Research Analyst',
-				fieldId: 'Preset ID (lowercase letters, digits, hyphens)',
-				fieldIdHintNew: 'Auto-generated for dispatch_preset_agent; customize to a memorable slug.',
-				fieldIdHintEdit: 'Renaming updates the main catalog immediately without disrupting running subagents.',
+				fieldNamePh: 'e.g. Code Reviewer',
+				fieldId: 'Preset ID',
+				fieldIdHintNew: 'Used for dispatch; lowercase letters, digits, and hyphens only.',
+				fieldIdHintEdit: 'Renaming automatically updates all preset teams referencing this ID.',
 				slugFromName: 'Slugify',
-				fieldDesc: 'Description (shown to main model for routing)',
-				fieldDescHint: 'Only this summary and capability tags enter the main session prompt — not the full system prompt.',
-				fieldDescPh: 'e.g. Research a topic across primary sources and return cited takeaways',
-				fieldPrompt: 'System Prompt (supports {{var}} / {{var|default}})',
+				fieldDesc: 'Description',
+				fieldDescHint: 'One-line summary shown to the main session for routing.',
+				fieldDescPh: 'e.g. Read-only code audit focused on bugs and security issues',
+				fieldPrompt: 'System Prompt',
 				fieldPromptPh: 'You are... Responsibilities... Output format... Boundaries...',
-				modeRaw: 'Markdown Source',
-				modeStructured: 'Structured Builder',
-				structRole: 'Role & Persona',
-				structDuties: 'Responsibilities',
-				structWorkflow: 'Workflow Steps',
-				structOutput: 'Output Format',
-				structForbidden: 'Boundaries / Prohibitions',
-				fieldModel: 'Model (optional)',
-				fieldModelHint: 'Defaults to the main session model; dropdown supports search.',
+				fieldModel: 'Model',
+				fieldModelHint: 'Leave empty to inherit the main session model.',
 				refreshModels: 'Refresh',
 				refreshing: 'Refreshing…',
-				fieldEffort: 'Reasoning Effort (optional)',
-				fieldEffortDefault: 'Model / Session Default',
-				fieldEffortNone: 'Selected model does not advertise custom reasoning effort levels.',
-				fieldEffortHint: 'Controls child reasoning depth; leave unset to inherit default.',
-				fieldRuntime: 'Runtime Context (optional)',
-				fieldRuntimeHint: 'Auto injects cwd/platform context when local file/shell tools are enabled; off for pure reasoning.',
-				runtimeAuto: 'Auto (inject for local/shell tools, default)',
-				runtimeAlways: 'Always inject runtime context',
-				runtimeNever: 'Never inject (lowest token cost)',
-				fieldPersona: 'Persona Mode (optional)',
-				fieldPersonaHint: 'Complete replaces base instructions (cleanest); Append keeps host baseline guidelines.',
-				personaComplete: 'Complete standalone persona (default)',
-				personaAppend: 'Append to host baseline',
+				fieldEffort: 'Reasoning Effort',
+				fieldEffortDefault: 'Default',
+				fieldEffortNone: 'Selected model does not advertise custom effort levels.',
+				fieldEffortHint: 'Leave empty to follow model or session default.',
+				fieldTools: 'Tool Allowlist ({n} selected)',
+				tplReadonly: 'Read-only',
+				tplCoding: 'Coding',
+				tplClear: 'Pure reasoning',
+				globGrepHint: 'glob and grep share one plugin; enabling either activates both.',
+				fieldMcp: 'MCP Allowlist',
+				fieldMcpHint: 'Select discovered MCP servers or type comma-separated names.',
+				fieldMcpPh: 'e.g. github, context7',
+				fieldSkills: 'Skills (.dsh/skills/*/SKILL.md)',
+				fieldSkillsHint: 'Scans project and global .dsh/skills only; selected SKILL.md files are injected automatically.',
+				fieldSkillsEmpty: 'No local skills found in .dsh/skills/*/SKILL.md.',
 				fieldScope: 'Storage Scope',
-				fieldScopeHint: 'Workspace presets live in .dsh/presets/*.md for Git sharing and override global presets with the same ID.',
-				scopeUser: 'Global (current Profile)',
-				scopeWorkspace: 'Workspace (.dsh/presets, Git-friendly)',
-				fieldTags: 'Tags (optional, comma or space separated)',
-				fieldTagsHint: 'Filter presets in UI and target batches via patch_preset_agents(match_tag).',
-				fieldTagsPh: 'e.g. coding, review, frontend',
-				fieldMcp: 'MCP Allowlist (optional)',
-				fieldMcpHint: 'Pick discovered MCP servers or type server/prefix names (comma-separated).',
-				fieldMcpPh: 'e.g. github, context7, playwright',
-				fieldContract: 'Default Output Contract (optional)',
-				fieldContractHint: 'Appended to every dispatched task to enforce consistent deliverables (supports {{var|default}}).',
-				fieldContractPh: 'e.g. Deliver: 1. Summary 2. Changed files 3. Verification output 4. Risks',
-				fieldTools: 'Tool Allowlist ({n} selected; none = pure reasoning)',
-				tplReadonly: 'Read-only Research',
-				tplCoding: 'Code Dev',
-				tplClear: 'Clear (Pure)',
-				globGrepHint: 'glob and grep share one official plugin; enabling either enables both.',
-				enableRowTitle: 'Enable this preset',
-				enableRowDesc: 'Disabled presets are hidden from the main catalog and cannot be dispatched.',
-				historyBtn: 'History',
-				historyTitle: 'Version Snapshots (current version is saved before rollback)',
-				historyEmpty: 'No history yet. Snapshots are created automatically on update.',
-				rollbackBtn: 'Rollback',
-				collapse: 'Close',
-				trashTitle: 'Recycle Bin (restore deleted presets anytime)',
-				trashEmpty: 'Recycle bin is empty.',
+				fieldScopeHint: 'Workspace items live in .dsh/ for Git sharing.',
+				scopeUser: 'Global (Profile)',
+				scopeWorkspace: 'Workspace (.dsh/, Git-friendly)',
+				enablePresetTitle: 'Enable this preset',
+				enablePresetDesc: 'Disabled presets are hidden from the main session catalog.',
+				enableTeamTitle: 'Enable this team',
+				enableTeamDesc: 'Disabled teams cannot be dispatched via dispatch_preset_team.',
+				teamNameLabel: 'Team Name',
+				teamNamePh: 'e.g. Release Review Squad',
+				teamIdLabel: 'Team ID',
+				teamIdHint: 'Used by the main session to launch this team in one call.',
+				teamDescLabel: 'Purpose',
+				teamDescPh: 'e.g. Parallel audit of code quality, security, and test coverage before release',
+				teamModeLabel: 'Collaboration Mode',
+				teamModeParallel: 'Parallel',
+				teamModeStaged: 'Staged 1-2-3',
+				teamModeHintParallel: 'Launches all members concurrently; pairs naturally with native Agent Teams.',
+				teamModeHintStaged: 'Runs in ordered waves; members in the same stage execute in parallel.',
+				teamNotesLabel: 'Team Notes (optional)',
+				teamNotesPh: 'e.g. Hold release if any blocker is reported.',
+				teamPoolTitle: 'Available Subagents (click to add)',
+				teamPoolSearchPh: 'Filter subagents',
+				teamPoolEmpty: 'No subagents available yet. Create a preset first.',
+				teamPoolAddedCount: 'In team x{n}',
+				teamAddBtn: 'Add',
+				teamRosterTitle: 'Team Roster ({n} members)',
+				teamRosterEmpty: 'Pick existing subagent presets on the left to build your team.',
+				teamStageTitle: 'Stage {n}',
+				teamStageParallelHint: '{n} parallel',
+				teamAddStage: 'Add Stage',
+				teamAliasPh: 'Team alias (optional, differentiates duplicate roles)',
+				teamRolePh: 'Role in team (optional, e.g. focus on auth & race conditions)',
+				teamMoveUp: 'Move up',
+				teamMoveDown: 'Move down',
+				teamRemoveMember: 'Remove member',
+				teamMemberMissing: 'Preset deleted',
+				teamMemberDisabled: 'Preset disabled',
+				teamDegradedBadge: 'Needs attention ({n})',
+				teamExportBtn: 'Export team pack',
+				teamModeTagParallel: 'Parallel · {n} members',
+				teamModeTagStaged: '{s} stages · {n} members',
+				savedPresetToast: 'Saved preset "{name}"',
+				savedTeamToast: 'Saved team "{name}"',
+				packTitle: 'Import / Export Pack',
+				exportAllBtn: 'Export All (JSON)',
+				uploadFileBtn: 'Choose .json / .md',
+				importPh: 'Paste a JSON pack or a single Markdown (---) preset/team…',
+				inspectBtn: 'Inspect',
+				confirmImportBtn: 'Confirm Import',
+				conflictLabel: 'On ID Conflict',
+				conflictRename: 'Auto-rename (safe)',
+				conflictSkip: 'Skip existing',
+				conflictOverwrite: 'Overwrite existing',
+				stripHighRiskLabel: 'Strip high-risk shell, file-write, and MCP permissions on import',
+				securityAuditTitle: 'Elevated permissions detected: verify source trust before importing',
+				modelRemapTitle: 'Remap Unavailable Models',
+				packSummary: 'Detected {p} subagent(s) and {t} team(s)',
+				importedToast: 'Imported {p} preset(s) and {t} team(s)',
+				exportedToast: 'Exported: {file}',
+				trashTitle: 'Trash',
+				trashEmpty: 'Trash is empty.',
+				trashKindPreset: 'Preset',
+				trashKindTeam: 'Team',
 				purgeAll: 'Empty Trash',
 				restoreBtn: 'Restore',
-				playgroundBtn: 'Playground',
-				playgroundTitle: 'Playground Preview & Safe Test Run',
-				playgroundTaskPh: 'Enter a test task (leave empty to ask the preset to explain its role & output format)',
-				playgroundReadOnly: 'Read-only sandbox (strips write/edit/shell tools)',
-				playgroundPreviewBtn: 'Compile Preview (0 Token)',
-				playgroundLiveBtn: 'Launch Live Test',
-				playgroundRunning: 'Running…',
-				linterTitle: 'Live Diagnostics',
-				linterHealthy: 'All checks passed — no conflicts detected',
-				quickFix: 'Quick Fix',
-				starterTitle: 'Starter Template Gallery (import on demand, never pre-installed)',
-				starterImportOne: 'Import',
-				starterImportAll: 'Import All ({n})',
-				starterImportedToast: 'Imported {n} starter template(s)',
+				restoredToast: 'Restored: {name}',
+				purgedToast: 'Trash emptied',
 				selectSearchPh: 'Filter options…',
 				noOptionsMatch: 'No matches',
-				savedToast: 'Saved preset "{name}"',
 				errName: 'Display name is required',
-				errId: 'Preset ID is required',
-				errIdFormat: 'Must start with a lowercase letter and contain only a-z, 0-9, or hyphens',
+				errId: 'ID is required',
+				errIdFormat: 'Must start with a lowercase letter and use only a-z, 0-9, or hyphens',
 				errDesc: 'Description is required',
 				errPrompt: 'System prompt is required',
-				errTagLen: 'Each tag must be at most 32 characters',
+				errTeamMembers: 'Add at least 1 subagent member from the left',
 				groupFs: 'Files',
 				groupSearch: 'Search',
 				groupWeb: 'Web',
 				groupShell: 'Terminal',
 				groupTodo: 'Tasks',
 				groupOther: 'Other',
-				pinBtn: 'Pin preset',
-				unpinBtn: 'Unpin preset',
-				pinnedTag: 'Pinned',
-				runsBadge: '{n} runs · {rate}%',
-				staleTag: 'Unused 30d+',
-				policyLabel: 'Policy',
-				policyBalanced: 'Balanced Orchestrator (default)',
-				policyStrict: 'Strict Review Gate (plan → implement → independent review)',
-				policyParallel: 'Parallel Exploration (multi-perspective synthesis)',
-				policyCustom: 'Custom Orchestration SOP',
-				policyCustomPh: 'Enter custom orchestrator instructions…',
-				savePolicy: 'Save Policy',
-				packBtn: 'Import / Export',
-				packTitle: 'Preset Pack Import & Export (Model Remapping + Security Audit)',
-				exportJsonBtn: 'Export All (JSON Pack)',
-				uploadFileBtn: 'Choose .md / .json File',
-				importPh: 'Paste an .agent-presets.json pack or a single Markdown (---) preset…',
-				inspectBtn: 'Inspect & Audit',
-				confirmImportBtn: 'Confirm Import ({n})',
-				conflictLabel: 'On ID Conflict',
-				conflictRename: 'Auto-rename (safe)',
-				conflictSkip: 'Skip existing IDs',
-				conflictOverwrite: 'Overwrite existing',
-				stripHighRiskLabel: 'Strip high-risk permissions (pwsh/bash, write/edit, MCP) on import',
-				securityAuditTitle: 'Security Audit: these presets request elevated permissions — verify trust before importing',
-				modelRemapTitle: 'Model Remapping: these imported models are unavailable locally',
-				importedToast: 'Imported {n} preset(s), skipped {s}',
-				exportedToast: 'Exported pack ({file})',
-				workflowBtn: 'Workflows',
-				workflowTitle: 'Multi-Agent Workflow Playbooks (DAG stages over native subagents & Agent Teams)',
-				workflowEmpty: 'No workflow playbooks yet. Create one below or ask the main session via preset_workflow.',
-				workflowNew: 'New Workflow',
-				workflowIdPh: 'Workflow ID (e.g. feature-delivery)',
-				workflowNamePh: 'Workflow Name (e.g. Feature Delivery)',
-				workflowDescPh: 'One-line purpose description',
-				workflowStagesPh: 'Stages (one per line: stageId | preset1,preset2 | dep1,dep2 | stage goal)',
-				workflowSaveBtn: 'Save Workflow',
-				workflowSavedToast: 'Saved workflow "{name}"',
 			},
 		}
 
-		function t(key, params) {
+		function t(key, vars) {
 			const lang = getLang()
 			const dict = I18N[lang] || I18N.zh
-			let text = dict[key] !== undefined ? dict[key] : (I18N.zh[key] || key)
-			if (params) {
-				for (const [k, v] of Object.entries(params)) {
-					text = text.replaceAll('{' + k + '}', String(v))
+			let text = dict[key] !== undefined ? dict[key] : (I18N.zh[key] !== undefined ? I18N.zh[key] : key)
+			if (vars) {
+				for (const k of Object.keys(vars)) {
+					text = text.replace(new RegExp('\\{' + k + '\\}', 'g'), String(vars[k]))
 				}
 			}
 			return text
@@ -433,10 +433,25 @@ window.__ModuleLoader__.load({
 		const API = '/api/agent-presets/presets'
 		const STYLE_ID = 'dsh-agent-presets-css'
 
+		/**
+		 * 严格遵循 dsh-plugin-ui-spec.md（@deepseek-ai/dsh 0.2.2-rc.5）与 gemini-frontend-design 纪律：
+		 * - 变量层仅挂 .af-shell，绝不污染 :root；
+		 * - 字面色仅允许出现在 .af-shell 顶部兜底登记块（浅色真值），其余 100% 走宿主 --dsw-alias-*；
+		 * - 所有 999px / 50% 圆角成对声明 corner-shape: round；严禁 6/7/9/10px 遗留字面圆角；
+		 * - 结构性描边统一 .5px；z-index 严格分档（组件内 1–40 / 下拉与 Tooltip 100 / 对话框 1000 / 轻提示 1100）；
+		 * - 3 档正文字号（14/20、13/20、12/18，豁免 20/28 页标题）+ tabular-nums；严禁 transition: all。
+		 */
 		const CSS = `
 		.af-shell {
 		  --dsh-plugin-accent: var(--dsw-alias-state-business-primary, #4176e6);
+		  --dsh-plugin-danger: var(--dsw-alias-state-error-primary, #ec1313);
+		  --dsh-plugin-warn: var(--dsw-alias-state-warn-primary, #d97706);
+		  --dsh-plugin-on-accent: var(--dsw-alias-label-primary-foreground, #ffffff);
+		  --dsh-plugin-scrim: var(--dsw-alias-bg-mask-1, #0000003d);
 		  --dsh-plugin-elevation-menu: var(--dsw-elevation-prominent, 0 0 0 .5px #00000029, 0 3px 8px 0 #0000000a, 0 0 20px 0 #0000000d);
+		  --dsh-plugin-elevation-dialog: var(--dsw-elevation-prominent, 0 0 0 .5px #00000029, 0 3px 8px 0 #0000000a, 0 0 20px 0 #0000000d);
+		  --dsh-plugin-motion: var(--ds-transition-duration-fast, .1s);
+		  --dsh-plugin-ease: var(--ds-ease-in-out, cubic-bezier(.4, 0, .2, 1));
 
 		  height: 100%;
 		  overflow-x: hidden;
@@ -453,8 +468,13 @@ window.__ModuleLoader__.load({
 		  margin: 0 auto;
 		  display: flex;
 		  flex-direction: column;
-		  gap: 28px;
+		  gap: 20px;
 		}
+		.af-num {
+		  font-variant-numeric: tabular-nums;
+		}
+
+		/* 页头（6.2） */
 		.af-header {
 		  display: flex;
 		  align-items: flex-start;
@@ -463,24 +483,19 @@ window.__ModuleLoader__.load({
 		  padding-top: 28px;
 		  flex-wrap: wrap;
 		}
-		.af-header-left {
-		  flex: 1 1 260px;
-		  min-width: 0;
-		}
 		[data-platform="darwin"] .af-header {
 		  padding-top: calc(28px + var(--dsh-frame-top-clearance, 0px));
 		}
-		.af-title-row {
-		  display: flex;
-		  align-items: center;
-		  gap: 8px;
-		  flex-wrap: wrap;
+		.af-header-left {
+		  flex: 1 1 260px;
+		  min-width: 0;
 		}
 		.af-title {
 		  margin: 0;
 		  font-size: 20px;
 		  line-height: 28px;
 		  font-weight: 500;
+		  letter-spacing: -0.01em;
 		  color: var(--dsw-alias-label-primary);
 		}
 		.af-subtitle {
@@ -488,60 +503,92 @@ window.__ModuleLoader__.load({
 		  font-size: 13px;
 		  line-height: 20px;
 		  color: var(--dsw-alias-label-secondary);
-		  max-width: 68ch;
+		  max-width: 64ch;
 		}
 		.af-header-actions {
 		  display: inline-flex;
 		  align-items: center;
 		  gap: 8px;
-		  flex-wrap: wrap;
 		  white-space: nowrap;
 		}
 
-		/* 标签与胶囊（5.6） */
-		.af-tag {
+		/* 主页签栏（6.1）+ 右侧极简编排开关 */
+		.af-tabbar-row {
+		  display: flex;
+		  align-items: flex-end;
+		  justify-content: space-between;
+		  gap: 16px;
+		  border-bottom: .5px solid var(--dsw-alias-border-l2);
+		  flex-wrap: wrap;
+		}
+		.af-tabs {
+		  display: flex;
+		  align-items: flex-end;
+		  gap: 22px;
+		}
+		.af-tab {
+		  position: relative;
 		  display: inline-flex;
 		  align-items: center;
-		  gap: 4px;
-		  padding: 1px 8px;
-		  border-radius: 999px;
-		  corner-shape: round;
-		  font-size: 11px;
-		  line-height: 17px;
-		  font-weight: 500;
-		  white-space: nowrap;
-		  border: .5px solid var(--dsw-alias-border-l4);
-		  color: var(--dsw-alias-label-tertiary);
-		}
-		.af-tag-accent {
-		  border-color: transparent;
-		  background: var(--dsw-alias-state-business-tertiary);
-		  color: var(--dsh-plugin-accent);
-		}
-		.af-tag-success {
-		  border-color: transparent;
-		  background: var(--dsw-alias-state-success-tertiary);
-		  color: var(--dsw-alias-state-success-primary);
-		}
-		.af-tag-warn {
-		  border-color: transparent;
-		  background: var(--dsw-alias-state-warn-tertiary);
-		  color: var(--dsw-alias-state-warn-label, var(--dsw-alias-state-warn-primary));
-		}
-		.af-capsule {
-		  display: inline-flex;
-		  align-items: center;
-		  gap: 4px;
-		  height: 24px;
-		  padding: 0 8px;
+		  gap: 6px;
+		  padding: 7px 1px 9px;
 		  border: 0;
-		  border-radius: 999px;
-		  corner-shape: round;
+		  background: transparent;
+		  font-size: 13px;
+		  line-height: 20px;
+		  font-weight: 500;
+		  font-family: inherit;
+		  color: var(--dsw-alias-label-tertiary);
+		  cursor: pointer;
+		  outline-offset: 2px;
+		  border-radius: var(--dsw-radius-xs, 4px);
+		  transition: color var(--dsh-plugin-motion) var(--dsh-plugin-ease);
+		}
+		.af-tab[aria-selected="true"] {
+		  color: var(--dsw-alias-label-primary);
+		}
+		.af-tab::after {
+		  content: "";
+		  position: absolute;
+		  left: 0;
+		  right: 0;
+		  bottom: -1px;
+		  height: 2px;
+		  border-radius: 2px 2px 0 0;
+		  background: transparent;
+		}
+		.af-tab[aria-selected="true"]::after {
+		  background: var(--dsw-alias-label-primary);
+		}
+		@media (hover: hover) {
+		  .af-tab:hover {
+		    color: var(--dsw-alias-label-primary);
+		  }
+		}
+		.af-tab-count {
 		  font-size: 12px;
 		  line-height: 18px;
+		  font-weight: 400;
+		  color: var(--dsw-alias-label-tertiary);
+		  font-variant-numeric: tabular-nums;
+		}
+		.af-tab[aria-selected="true"] .af-tab-count {
 		  color: var(--dsw-alias-label-secondary);
-		  background: var(--dsw-alias-bg-layer-2);
-		  white-space: nowrap;
+		}
+		.af-orch-inline {
+		  display: inline-flex;
+		  align-items: center;
+		  gap: 8px;
+		  padding-bottom: 8px;
+		}
+		.af-orch-label {
+		  display: inline-flex;
+		  align-items: center;
+		  gap: 4px;
+		  font-size: 13px;
+		  line-height: 20px;
+		  color: var(--dsw-alias-label-secondary);
+		  cursor: default;
 		}
 
 		/* 按钮（5.1）：无过渡，禁用 opacity .4 */
@@ -555,7 +602,7 @@ window.__ModuleLoader__.load({
 		  border: 0;
 		  border-radius: var(--dsw-radius-md, 12px);
 		  font-size: 14px;
-		  line-height: 22px;
+		  line-height: 20px;
 		  font-family: inherit;
 		  color: var(--dsw-alias-label-primary);
 		  background: transparent;
@@ -589,8 +636,8 @@ window.__ModuleLoader__.load({
 		  color: var(--dsw-alias-label-secondary);
 		}
 		.af-btn-danger {
-		  background: var(--dsw-alias-state-error-primary);
-		  color: var(--dsw-alias-label-primary-foreground);
+		  background: var(--dsh-plugin-danger);
+		  color: var(--dsh-plugin-on-accent);
 		}
 		@media (hover: hover) {
 		  .af-btn-primary:hover:not(:disabled) {
@@ -602,10 +649,97 @@ window.__ModuleLoader__.load({
 		  }
 		  .af-btn-danger-ghost:hover:not(:disabled) {
 		    background: var(--dsw-alias-interactive-bg-hover-danger);
-		    color: var(--dsw-alias-state-error-primary);
+		    color: var(--dsh-plugin-danger);
 		  }
 		  .af-btn-danger:hover:not(:disabled) {
 		    opacity: .9;
+		  }
+		}
+
+		/* 图标按钮（5.2） */
+		.af-icon-btn {
+		  display: inline-flex;
+		  align-items: center;
+		  justify-content: center;
+		  flex-shrink: 0;
+		  width: 28px;
+		  height: 28px;
+		  padding: 0;
+		  border: 0;
+		  border-radius: var(--dsw-radius-sm, 8px);
+		  background: transparent;
+		  color: var(--dsw-alias-label-tertiary);
+		  cursor: pointer;
+		  outline-offset: 1px;
+		}
+		.af-icon-btn:disabled {
+		  opacity: .4;
+		  cursor: not-allowed;
+		}
+		.af-icon-btn-pressed {
+		  background: var(--dsw-alias-interactive-bg-hover);
+		  color: var(--dsw-alias-label-primary);
+		}
+		@media (hover: hover) {
+		  .af-icon-btn:hover:not(:disabled) {
+		    background: var(--dsw-alias-interactive-bg-hover);
+		    color: var(--dsw-alias-label-primary);
+		  }
+		  .af-icon-btn-danger:hover:not(:disabled) {
+		    background: var(--dsw-alias-interactive-bg-hover-danger);
+		    color: var(--dsh-plugin-danger);
+		  }
+		}
+
+		/* 宿主原生 5.3 分段控件（滑动指示块） */
+		.af-seg {
+		  position: relative;
+		  display: inline-grid;
+		  grid-auto-flow: column;
+		  grid-auto-columns: 1fr;
+		  gap: 2px;
+		  padding: 4px;
+		  border-radius: var(--dsw-radius-md, 12px);
+		  background: var(--dsw-alias-interactive-bg-hover);
+		}
+		.af-seg-thumb {
+		  position: absolute;
+		  top: 4px;
+		  left: 4px;
+		  height: calc(100% - 8px);
+		  width: calc((100% - 8px - 2px * (var(--af-seg-count, 2) - 1)) / var(--af-seg-count, 2));
+		  border-radius: var(--dsw-radius-sm, 8px);
+		  border: 0;
+		  pointer-events: none;
+		  background: var(--dsw-alias-bg-layer-1);
+		  box-shadow: var(--dsw-elevation-soft);
+		  transform: translateX(calc(var(--af-seg-index, 0) * (100% + 2px)));
+		  transition: transform .16s ease;
+		}
+		.af-seg-btn {
+		  position: relative;
+		  z-index: 1;
+		  height: 28px;
+		  padding: 0 14px;
+		  border: 0;
+		  border-radius: var(--dsw-radius-sm, 8px);
+		  background: transparent;
+		  font-size: 13px;
+		  line-height: 20px;
+		  font-weight: 500;
+		  font-family: inherit;
+		  color: var(--dsw-alias-label-secondary);
+		  cursor: pointer;
+		  white-space: nowrap;
+		  outline-offset: -2px;
+		  transition: color .12s ease;
+		}
+		.af-seg-btn[aria-selected="true"] {
+		  color: var(--dsw-alias-label-primary);
+		}
+		@media (hover: hover) {
+		  .af-seg-btn:hover {
+		    color: var(--dsw-alias-label-primary);
 		  }
 		}
 
@@ -666,7 +800,7 @@ window.__ModuleLoader__.load({
 		  height: 14px;
 		  border: .5px solid var(--dsw-alias-border-l4);
 		  border-radius: var(--dsw-radius-xs, 4px);
-		  transition: background-color 120ms ease, border-color 120ms ease;
+		  transition: background-color .12s ease, border-color .12s ease;
 		}
 		.af-check > svg {
 		  grid-area: 1 / 1;
@@ -685,41 +819,285 @@ window.__ModuleLoader__.load({
 		  cursor: default;
 		}
 
-		/* 图标按钮（5.2） */
-		.af-icon-btn {
+		/* 工具栏（分段筛选 + 搜索框 + 批量） */
+		.af-toolbar {
+		  display: flex;
+		  align-items: center;
+		  justify-content: space-between;
+		  gap: 12px;
+		  flex-wrap: wrap;
+		}
+		.af-toolbar-left {
+		  display: inline-flex;
+		  align-items: center;
+		  gap: 10px;
+		}
+		.af-toolbar-right {
+		  display: inline-flex;
+		  align-items: center;
+		  gap: 8px;
+		  margin-left: auto;
+		}
+		.af-search {
+		  position: relative;
+		  display: inline-flex;
+		  align-items: center;
+		  width: 220px;
+		  max-width: 100%;
+		  height: 34px;
+		  padding: 0 10px;
+		  gap: 6px;
+		  border: .5px solid var(--dsw-alias-border-l4);
+		  border-radius: var(--dsw-radius-md, 12px);
+		  background: var(--dsw-alias-bg-layer-3);
+		  color: var(--dsw-alias-label-tertiary);
+		  box-sizing: border-box;
+		}
+		.af-search:focus-within {
+		  border-color: var(--dsh-plugin-accent);
+		}
+		.af-search-input {
+		  flex: 1;
+		  min-width: 0;
+		  height: 100%;
+		  padding: 0;
+		  border: 0;
+		  background: transparent;
+		  color: var(--dsw-alias-label-primary);
+		  font-size: 13px;
+		  line-height: 20px;
+		  font-family: inherit;
+		  outline: none;
+		}
+		.af-search-input::placeholder {
+		  color: var(--dsw-alias-label-dimmed);
+		}
+		.af-search-input::-webkit-search-cancel-button,
+		.af-search-input::-webkit-search-decoration {
+		  display: none;
+		}
+		.af-kbd {
+		  display: inline-flex;
+		  align-items: center;
+		  justify-content: center;
+		  min-width: 16px;
+		  height: 16px;
+		  padding: 0 4px;
+		  border: 0;
+		  border-radius: var(--dsw-radius-xs, 4px);
+		  background: var(--dsw-alias-tooltip-key-bg, var(--dsw-alias-bg-layer-2));
+		  color: var(--dsw-alias-label-tertiary);
+		  font-family: var(--ds-font-family-code, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace);
+		  font-size: 12px;
+		  line-height: 16px;
+		  pointer-events: none;
+		}
+		.af-search-clear {
 		  display: inline-flex;
 		  align-items: center;
 		  justify-content: center;
 		  flex-shrink: 0;
-		  width: 28px;
-		  height: 28px;
+		  width: 18px;
+		  height: 18px;
 		  padding: 0;
 		  border: 0;
-		  border-radius: var(--dsw-radius-sm, 8px);
+		  border-radius: var(--dsw-radius-xs, 4px);
 		  background: transparent;
 		  color: var(--dsw-alias-label-tertiary);
 		  cursor: pointer;
-		  outline-offset: 1px;
-		}
-		.af-icon-btn:disabled {
-		  opacity: .4;
-		  cursor: not-allowed;
-		}
-		.af-icon-btn-danger {
-		  color: var(--dsw-alias-label-tertiary);
-		}
-		.af-icon-btn-pressed {
-		  background: var(--dsw-alias-interactive-bg-hover);
-		  color: var(--dsw-alias-label-primary);
 		}
 		@media (hover: hover) {
-		  .af-icon-btn:hover:not(:disabled) {
+		  .af-search-clear:hover {
 		    background: var(--dsw-alias-interactive-bg-hover);
 		    color: var(--dsw-alias-label-primary);
 		  }
-		  .af-icon-btn-danger:hover:not(:disabled) {
-		    background: var(--dsw-alias-interactive-bg-hover-danger);
-		    color: var(--dsw-alias-state-error-primary);
+		}
+
+		/* 批量栏 */
+		.af-bulk-bar {
+		  display: flex;
+		  align-items: center;
+		  justify-content: space-between;
+		  flex-wrap: wrap;
+		  gap: 8px 16px;
+		  margin: 0 -8px;
+		  padding: 8px 14px;
+		  border-radius: var(--dsw-radius-xl, 20px);
+		  background: var(--dsw-alias-bg-multi-select, var(--dsw-alias-interactive-bg-hover));
+		}
+		.af-bulk-bar-text {
+		  font-size: 13px;
+		  line-height: 20px;
+		  color: var(--dsw-alias-label-secondary);
+		  font-variant-numeric: tabular-nums;
+		}
+		.af-bulk-actions {
+		  display: inline-flex;
+		  align-items: center;
+		  gap: 8px;
+		}
+
+		/* 管理列表行（4.1 精密纯排版，零胶囊灾难） */
+		.af-list {
+		  display: flex;
+		  flex-direction: column;
+		  gap: 2px;
+		}
+		.af-row {
+		  position: relative;
+		  display: flex;
+		  align-items: center;
+		  gap: 14px;
+		  margin: 0 -8px;
+		  padding: 10px 12px;
+		  border-radius: var(--dsw-radius-xl, 20px);
+		  cursor: pointer;
+		}
+		.af-row:active {
+		  background: var(--dsw-alias-interactive-bg-active);
+		}
+		@media (hover: hover) {
+		  .af-row:hover {
+		    background: var(--dsw-alias-interactive-bg-hover);
+		  }
+		}
+		.af-row-disabled {
+		  opacity: .58;
+		}
+		.af-row-selected {
+		  background: var(--dsw-alias-bg-multi-select, var(--dsw-alias-interactive-bg-hover));
+		}
+		.af-row-lead {
+		  position: relative;
+		  z-index: 1;
+		  display: inline-flex;
+		  align-items: center;
+		  gap: 10px;
+		  flex-shrink: 0;
+		}
+		.af-glyph {
+		  display: grid;
+		  place-items: center;
+		  width: 40px;
+		  height: 40px;
+		  border-radius: var(--dsw-radius-md, 12px);
+		  border: .5px solid var(--dsw-alias-border-l3);
+		  background: var(--dsw-alias-bg-layer-2);
+		  color: var(--dsw-alias-label-secondary);
+		  flex-shrink: 0;
+		}
+		.af-glyph-team {
+		  display: grid;
+		  grid-template-columns: repeat(2, 1fr);
+		  grid-template-rows: repeat(2, 1fr);
+		  gap: 3px;
+		  padding: 7px;
+		  box-sizing: border-box;
+		}
+		.af-glyph-dot {
+		  border-radius: var(--dsw-radius-xs, 4px);
+		  background: var(--dsw-alias-border-l4);
+		}
+		.af-glyph-dot-on {
+		  background: var(--dsw-alias-label-secondary);
+		}
+		.af-glyph-dot-warn {
+		  background: var(--dsh-plugin-warn);
+		}
+		.af-row-main {
+		  flex: 1;
+		  min-width: 0;
+		  display: flex;
+		  flex-direction: column;
+		  gap: 2px;
+		}
+		.af-row-head {
+		  display: flex;
+		  align-items: baseline;
+		  gap: 8px;
+		  min-width: 0;
+		  flex-wrap: wrap;
+		}
+		.af-row-hit {
+		  padding: 0;
+		  border: 0;
+		  background: transparent;
+		  font-size: 14px;
+		  line-height: 20px;
+		  font-weight: 500;
+		  font-family: inherit;
+		  color: var(--dsw-alias-label-primary);
+		  text-align: left;
+		  cursor: pointer;
+		  outline-offset: 2px;
+		}
+		.af-row-hit::after {
+		  content: "";
+		  position: absolute;
+		  inset: 0;
+		  border-radius: var(--dsw-radius-xl, 20px);
+		}
+		.af-row-slug {
+		  font-family: var(--ds-font-family-code, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace);
+		  font-size: 12px;
+		  line-height: 18px;
+		  color: var(--dsw-alias-label-tertiary);
+		}
+		.af-status-warn {
+		  font-size: 12px;
+		  line-height: 18px;
+		  font-weight: 500;
+		  color: var(--dsh-plugin-warn);
+		}
+		.af-status-muted {
+		  font-size: 12px;
+		  line-height: 18px;
+		  color: var(--dsw-alias-label-tertiary);
+		}
+		.af-row-desc {
+		  margin: 0;
+		  font-size: 13px;
+		  line-height: 20px;
+		  color: var(--dsw-alias-label-secondary);
+		  overflow: hidden;
+		  text-overflow: ellipsis;
+		  white-space: nowrap;
+		}
+		.af-row-meta {
+		  font-size: 12px;
+		  line-height: 18px;
+		  color: var(--dsw-alias-label-tertiary);
+		  overflow: hidden;
+		  text-overflow: ellipsis;
+		  white-space: nowrap;
+		  font-variant-numeric: tabular-nums;
+		}
+		.af-row-end {
+		  position: relative;
+		  z-index: 1;
+		  display: inline-flex;
+		  align-items: center;
+		  gap: 6px;
+		  flex-shrink: 0;
+		}
+		.af-row-hover-actions {
+		  display: inline-flex;
+		  align-items: center;
+		  gap: 4px;
+		  transition: opacity var(--dsh-plugin-motion) var(--dsh-plugin-ease);
+		}
+		@media (hover: hover) {
+		  .af-row-hover-actions {
+		    opacity: 0;
+		  }
+		  .af-row:hover .af-row-hover-actions,
+		  .af-row:focus-within .af-row-hover-actions {
+		    opacity: 1;
+		  }
+		}
+		@media (hover: none) {
+		  .af-row-hover-actions {
+		    opacity: 1;
 		  }
 		}
 
@@ -740,15 +1118,9 @@ window.__ModuleLoader__.load({
 		  gap: 4px;
 		  padding-right: 48px;
 		}
-		.af-setting-title-row {
-		  display: flex;
-		  align-items: center;
-		  gap: 8px;
-		  flex-wrap: wrap;
-		}
 		.af-setting-title {
 		  font-size: 14px;
-		  line-height: 22px;
+		  line-height: 20px;
 		  font-weight: 400;
 		  color: var(--dsw-alias-label-primary);
 		}
@@ -756,288 +1128,10 @@ window.__ModuleLoader__.load({
 		  margin: 0;
 		  font-size: 12px;
 		  line-height: 18px;
-		  font-weight: 400;
 		  color: var(--dsw-alias-label-tertiary);
 		}
 
-		/* 管理列表（4.1） */
-		.af-section-head {
-		  display: flex;
-		  align-items: center;
-		  justify-content: space-between;
-		  margin-bottom: 8px;
-		}
-		.af-section-left {
-		  display: inline-flex;
-		  align-items: center;
-		  gap: 14px;
-		  padding-left: 4px;
-		}
-		.af-section-head > .af-section-title {
-		  margin-left: 4px;
-		}
-		.af-section-head > .af-icon-btn {
-		  flex-shrink: 0;
-		  margin-right: 4px;
-		}
-		.af-filter-row {
-		  display: flex;
-		  align-items: center;
-		  flex-wrap: wrap;
-		  gap: 6px;
-		  margin: 0 0 10px 4px;
-		}
-		.af-filter-pill {
-		  display: inline-flex;
-		  align-items: center;
-		  height: 24px;
-		  padding: 0 10px;
-		  border-radius: 999px;
-		  border: .5px solid var(--dsw-alias-border-l3);
-		  background: transparent;
-		  color: var(--dsw-alias-label-secondary);
-		  font-size: 12px;
-		  line-height: 18px;
-		  font-family: inherit;
-		  cursor: pointer;
-		}
-		.af-filter-pill[aria-pressed="true"] {
-		  border-color: var(--dsh-plugin-accent);
-		  background: var(--dsw-alias-state-business-tertiary);
-		  color: var(--dsh-plugin-accent);
-		}
-		.af-search {
-		  position: relative;
-		  display: inline-flex;
-		  align-items: center;
-		  flex: 0 1 220px;
-		  min-width: 0;
-		  margin-left: auto;
-		  margin-right: 4px;
-		  height: 28px;
-		  padding: 0 8px;
-		  gap: 6px;
-		  border: .5px solid var(--dsw-alias-border-l4);
-		  border-radius: var(--dsw-radius-sm, 8px);
-		  background: var(--dsw-alias-bg-layer-3);
-		  color: var(--dsw-alias-label-tertiary);
-		}
-		.af-search:focus-within {
-		  border-color: var(--dsh-plugin-accent);
-		}
-		.af-search-input {
-		  flex: 1;
-		  min-width: 0;
-		  height: 100%;
-		  padding: 0;
-		  border: 0;
-		  background: transparent;
-		  color: var(--dsw-alias-label-primary);
-		  font: var(--dsw-font-xs-13, 13px/20px inherit);
-		  outline: none;
-		}
-		.af-search-input::placeholder {
-		  color: var(--dsw-alias-label-dimmed);
-		}
-		.af-search-input::-webkit-search-cancel-button,
-		.af-search-input::-webkit-search-decoration {
-		  display: none;
-		}
-		.af-search-clear {
-		  display: inline-flex;
-		  align-items: center;
-		  justify-content: center;
-		  flex-shrink: 0;
-		  width: 16px;
-		  height: 16px;
-		  padding: 0;
-		  border: 0;
-		  border-radius: var(--dsw-radius-xs, 4px);
-		  background: transparent;
-		  color: var(--dsw-alias-label-tertiary);
-		  cursor: pointer;
-		  outline-offset: 1px;
-		}
-		@media (hover: hover) {
-		  .af-search-clear:hover {
-		    background: var(--dsw-alias-interactive-bg-hover);
-		    color: var(--dsw-alias-label-primary);
-		  }
-		}
-		.af-empty-search {
-		  padding: 24px 0;
-		  display: flex;
-		  flex-direction: column;
-		  align-items: flex-start;
-		  gap: 10px;
-		}
-		.af-bulk-bar {
-		  display: flex;
-		  align-items: center;
-		  justify-content: flex-end;
-		  flex-wrap: wrap;
-		  gap: 8px 16px;
-		  margin: 0 -8px 8px;
-		  padding: 8px 12px;
-		  border-radius: var(--dsw-radius-xl, 20px);
-		  background: var(--dsw-alias-bg-multi-select, var(--dsw-alias-interactive-bg-hover));
-		}
-		.af-bulk-bar-text {
-		  margin-right: auto;
-		  font-size: 13px;
-		  line-height: 20px;
-		  color: var(--dsw-alias-label-secondary);
-		}
-		.af-bulk-actions {
-		  display: inline-flex;
-		  align-items: center;
-		  flex-wrap: wrap;
-		  gap: 8px;
-		}
-		.af-section-title {
-		  margin: 0;
-		  font-size: 14px;
-		  line-height: 22px;
-		  font-weight: 500;
-		  color: var(--dsw-alias-label-primary);
-		}
-		.af-list {
-		  display: flex;
-		  flex-direction: column;
-		  gap: 2px;
-		}
-		.af-row {
-		  position: relative;
-		  display: flex;
-		  align-items: flex-start;
-		  gap: 14px;
-		  margin: 0 -8px;
-		  padding: 10px 12px;
-		  border-radius: var(--dsw-radius-xl, 20px);
-		  cursor: pointer;
-		}
-		.af-row:active {
-		  background: var(--dsw-alias-interactive-bg-active);
-		}
-		@media (hover: hover) {
-		  .af-row:hover {
-		    background: var(--dsw-alias-interactive-bg-hover);
-		  }
-		}
-		.af-row-hit {
-		  padding: 0;
-		  border: 0;
-		  background: transparent;
-		  font-size: 14px;
-		  line-height: 20px;
-		  font-weight: 500;
-		  font-family: inherit;
-		  color: var(--dsw-alias-label-primary);
-		  text-align: left;
-		  cursor: pointer;
-		  outline-offset: 2px;
-		}
-		.af-row-hit:disabled {
-		  cursor: default;
-		}
-		.af-row-hit::after {
-		  content: "";
-		  position: absolute;
-		  inset: 0;
-		  border-radius: var(--dsw-radius-xl, 20px);
-		}
-		.af-row-disabled {
-		  opacity: .62;
-		}
-		.af-row-selected {
-		  background: var(--dsw-alias-bg-multi-select, var(--dsw-alias-interactive-bg-hover));
-		}
-		.af-row-selected:active {
-		  background: var(--dsw-alias-interactive-bg-active);
-		}
-		@media (hover: hover) {
-		  .af-row-selected:hover {
-		    background: var(--dsw-alias-interactive-bg-hover-accent);
-		  }
-		}
-		.af-row-main {
-		  flex: 1;
-		  min-width: 0;
-		  display: flex;
-		  flex-direction: column;
-		  gap: 4px;
-		}
-		.af-row-title-line {
-		  display: flex;
-		  align-items: center;
-		  gap: 8px;
-		  flex-wrap: wrap;
-		}
-		.af-row-name {
-		  font-size: 14px;
-		  line-height: 20px;
-		  font-weight: 500;
-		  color: var(--dsw-alias-label-primary);
-		}
-		.af-code-badge {
-		  font-family: var(--ds-font-family-code, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace);
-		  font-size: 11px;
-		  line-height: 17px;
-		  padding: 1px 8px;
-		  border-radius: 999px;
-		  corner-shape: round;
-		  background: var(--dsw-alias-bg-layer-2);
-		  color: var(--dsw-alias-label-secondary);
-		}
-		.af-row-desc {
-		  margin: 0;
-		  font-size: 13px;
-		  line-height: 18px;
-		  color: var(--dsw-alias-label-tertiary);
-		}
-		.af-tools-row {
-		  display: flex;
-		  align-items: center;
-		  flex-wrap: wrap;
-		  gap: 6px;
-		  margin-top: 4px;
-		}
-		.af-tool-tag {
-		  display: inline-flex;
-		  align-items: center;
-		  padding: 1px 8px;
-		  border-radius: 999px;
-		  corner-shape: round;
-		  border: .5px solid var(--dsw-alias-border-l4);
-		  font-family: var(--ds-font-family-code, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace);
-		  font-size: 11px;
-		  line-height: 17px;
-		  font-weight: 500;
-		  color: var(--dsw-alias-label-tertiary);
-		}
-		.af-tool-tag-muted {
-		  font-family: inherit;
-		  border-color: transparent;
-		  background: var(--dsw-alias-bg-layer-2);
-		}
-		.af-row-end {
-		  position: relative;
-		  z-index: 1;
-		  display: inline-flex;
-		  align-items: center;
-		  gap: 6px;
-		  flex-shrink: 0;
-		  padding-top: 2px;
-		}
-		.af-row-lead {
-		  position: relative;
-		  z-index: 1;
-		  display: inline-flex;
-		  align-items: center;
-		  flex-shrink: 0;
-		}
-
-		/* 提示条 / 空态 / 骨架屏 */
+		/* 提示条 / 空态 / 骨架屏（6.3） */
 		.af-alert {
 		  display: flex;
 		  align-items: center;
@@ -1045,9 +1139,9 @@ window.__ModuleLoader__.load({
 		  gap: 10px;
 		  padding: 10px 14px;
 		  border-radius: var(--dsw-radius-md, 12px);
-		  border: .5px solid var(--dsw-alias-state-error-primary);
-		  background: var(--dsw-alias-state-error-tertiary, rgba(235, 94, 94, .14));
-		  color: var(--dsw-alias-state-error-primary);
+		  border: .5px solid var(--dsh-plugin-danger);
+		  background: var(--dsw-alias-state-error-tertiary);
+		  color: var(--dsh-plugin-danger);
 		  font-size: 13px;
 		  line-height: 20px;
 		}
@@ -1057,30 +1151,38 @@ window.__ModuleLoader__.load({
 		  gap: 10px;
 		  min-width: 0;
 		}
+		.af-warn-banner {
+		  padding: 10px 12px;
+		  border-radius: var(--dsw-radius-md, 12px);
+		  border: .5px solid var(--dsh-plugin-warn);
+		  background: var(--dsw-alias-state-warn-tertiary);
+		  color: var(--dsw-alias-state-warn-label, var(--dsw-alias-label-primary));
+		  font-size: 13px;
+		  line-height: 20px;
+		}
 		.af-inline-error {
 		  margin-top: 4px;
 		  font-size: 12px;
 		  line-height: 18px;
-		  color: var(--dsw-alias-state-error-primary);
+		  color: var(--dsh-plugin-danger);
 		}
 		.af-empty {
-		  padding: 32px 0;
+		  padding: 36px 0;
 		  display: flex;
 		  flex-direction: column;
 		  align-items: flex-start;
 		  gap: 12px;
-		}
-		.af-empty-actions {
-		  display: inline-flex;
-		  align-items: center;
-		  gap: 8px;
-		  flex-wrap: wrap;
 		}
 		.af-empty-text {
 		  margin: 0;
 		  font-size: 13px;
 		  line-height: 20px;
 		  color: var(--dsw-alias-label-tertiary);
+		}
+		.af-empty-actions {
+		  display: inline-flex;
+		  align-items: center;
+		  gap: 8px;
 		}
 		.af-skeleton-row {
 		  display: flex;
@@ -1092,6 +1194,12 @@ window.__ModuleLoader__.load({
 		.af-skeleton-box {
 		  background: var(--dsw-alias-bg-skeleton);
 		  animation: af-pulse 2s cubic-bezier(.36, 0, .64, 1) infinite;
+		}
+		.af-skeleton-glyph {
+		  width: 40px;
+		  height: 40px;
+		  border-radius: var(--dsw-radius-md, 12px);
+		  flex-shrink: 0;
 		}
 		.af-skeleton-lines {
 		  flex: 1;
@@ -1116,7 +1224,7 @@ window.__ModuleLoader__.load({
 		  80%, to { opacity: 1; }
 		}
 
-		/* 编辑视图与抽屉 */
+		/* 编辑器（极简分区，零套娃卡片） */
 		.af-editor-bar {
 		  display: flex;
 		  align-items: center;
@@ -1130,14 +1238,26 @@ window.__ModuleLoader__.load({
 		  padding-top: calc(28px + var(--dsh-frame-top-clearance, 0px));
 		}
 		.af-editor-left {
-		  display: flex;
+		  display: inline-flex;
 		  align-items: center;
 		  gap: 10px;
+		  min-width: 0;
+		}
+		.af-editor-actions {
+		  display: inline-flex;
+		  align-items: center;
+		  gap: 8px;
 		}
 		.af-editor-body {
 		  display: flex;
 		  flex-direction: column;
-		  gap: 18px;
+		  gap: 20px;
+		}
+		.af-divider {
+		  height: 0;
+		  border: 0;
+		  border-top: .5px solid var(--dsw-alias-border-l2);
+		  margin: 0;
 		}
 		.af-grid-2 {
 		  display: grid;
@@ -1167,6 +1287,7 @@ window.__ModuleLoader__.load({
 		  font-size: 12px;
 		  line-height: 18px;
 		  color: var(--dsw-alias-label-tertiary);
+		  font-variant-numeric: tabular-nums;
 		}
 		.af-field-hint {
 		  margin-top: 6px;
@@ -1181,11 +1302,18 @@ window.__ModuleLoader__.load({
 		  border-radius: var(--dsw-radius-md, 12px);
 		  background: var(--dsw-alias-bg-layer-3);
 		  color: var(--dsw-alias-label-primary);
-		  font: var(--dsw-font-xs-13, 13px/20px inherit);
+		  font-size: 13px;
+		  line-height: 20px;
+		  font-family: inherit;
 		}
 		.af-input {
 		  height: 34px;
 		  padding: 0 12px;
+		}
+		.af-input-sm {
+		  height: 30px;
+		  padding: 0 10px;
+		  border-radius: var(--dsw-radius-sm, 8px);
 		}
 		.af-textarea {
 		  min-height: 168px;
@@ -1203,37 +1331,13 @@ window.__ModuleLoader__.load({
 		  border-color: var(--dsh-plugin-accent);
 		}
 		.af-input[aria-invalid="true"], .af-textarea[aria-invalid="true"] {
-		  border-color: var(--dsw-alias-state-error-primary);
+		  border-color: var(--dsh-plugin-danger);
 		}
 		.af-input:disabled, .af-textarea:disabled {
 		  color: var(--dsw-alias-label-dimmed);
 		}
-		.af-mode-tabs {
-		  display: inline-flex;
-		  align-items: center;
-		  gap: 2px;
-		  padding: 2px;
-		  border-radius: var(--dsw-radius-sm, 8px);
-		  background: var(--dsw-alias-bg-layer-2);
-		}
-		.af-mode-tab {
-		  height: 24px;
-		  padding: 0 8px;
-		  border: 0;
-		  border-radius: 6px;
-		  background: transparent;
-		  color: var(--dsw-alias-label-secondary);
-		  font-size: 12px;
-		  font-family: inherit;
-		  cursor: pointer;
-		}
-		.af-mode-tab[aria-selected="true"] {
-		  background: var(--dsw-alias-bg-layer-3);
-		  color: var(--dsw-alias-label-primary);
-		  box-shadow: 0 0 0 .5px var(--dsw-alias-border-l3);
-		}
 
-		/* 自绘下拉菜单（5.5，position: fixed 视口夹取 + 内置搜索框） */
+		/* 自绘下拉菜单（5.5，z-index 严格为 100） */
 		.af-select-wrap {
 		  position: relative;
 		}
@@ -1245,8 +1349,8 @@ window.__ModuleLoader__.load({
 		  border-radius: var(--dsw-radius-md, 12px);
 		  background: var(--dsw-alias-bg-module-platform);
 		  color: var(--dsw-alias-label-primary);
-		  font-size: 14px;
-		  line-height: 22px;
+		  font-size: 13px;
+		  line-height: 20px;
 		  font-family: inherit;
 		  display: flex;
 		  align-items: center;
@@ -1272,7 +1376,7 @@ window.__ModuleLoader__.load({
 		}
 		.af-menu {
 		  position: fixed;
-		  z-index: 1050;
+		  z-index: 100;
 		  min-width: 144px;
 		  padding: 4px;
 		  border: 0;
@@ -1301,6 +1405,7 @@ window.__ModuleLoader__.load({
 		  background: var(--dsw-alias-bg-layer-3);
 		  color: var(--dsw-alias-label-primary);
 		  font-size: 12px;
+		  line-height: 18px;
 		  font-family: inherit;
 		  outline: none;
 		}
@@ -1310,13 +1415,14 @@ window.__ModuleLoader__.load({
 		.af-menu-empty {
 		  padding: 10px 8px;
 		  font-size: 12px;
+		  line-height: 18px;
 		  color: var(--dsw-alias-label-tertiary);
 		  text-align: center;
 		}
 		.af-menu-group-label {
 		  padding: 6px 8px 4px;
-		  font-size: 11px;
-		  line-height: 16px;
+		  font-size: 12px;
+		  line-height: 18px;
 		  font-weight: 500;
 		  color: var(--dsw-alias-label-tertiary);
 		}
@@ -1351,20 +1457,19 @@ window.__ModuleLoader__.load({
 		}
 		.af-menu-item-sub {
 		  font-family: var(--ds-font-family-code, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace);
-		  font-size: 11px;
-		  line-height: 16px;
+		  font-size: 12px;
+		  line-height: 18px;
 		  color: var(--dsw-alias-label-tertiary);
 		  overflow: hidden;
 		  text-overflow: ellipsis;
 		  white-space: nowrap;
 		}
 
-		/* 工具筛选排 */
+		/* 工具与 Skill 勾选矩阵（轻平铺，无冗余重盒） */
 		.af-tool-presets {
-		  display: flex;
+		  display: inline-flex;
 		  align-items: center;
 		  gap: 6px;
-		  flex-wrap: wrap;
 		}
 		.af-tool-groups {
 		  display: flex;
@@ -1379,7 +1484,6 @@ window.__ModuleLoader__.load({
 		  display: flex;
 		  align-items: flex-start;
 		  gap: 10px;
-		  flex-wrap: wrap;
 		}
 		.af-tool-group-label {
 		  width: 68px;
@@ -1426,160 +1530,285 @@ window.__ModuleLoader__.load({
 		  border-color: var(--dsh-plugin-accent);
 		  color: var(--dsh-plugin-accent);
 		}
-		.af-dirty-bar {
-		  display: flex;
-		  align-items: center;
-		  justify-content: space-between;
-		  flex-wrap: wrap;
-		  gap: 8px 16px;
-		  padding: 10px 14px;
-		  border-radius: var(--dsw-radius-md, 12px);
-		  border: .5px solid var(--dsw-alias-state-warn-primary, #d97706);
-		  background: var(--dsw-alias-state-warn-tertiary);
-		  color: var(--dsw-alias-state-warn-label, var(--dsw-alias-label-primary));
-		  font-size: 13px;
-		  line-height: 20px;
-		}
-		.af-dirty-actions {
-		  display: inline-flex;
-		  align-items: center;
-		  gap: 8px;
-		}
 
-		/* 抽屉、实时体检、模板库、Playground */
-		.af-drawer {
+		/* Skill 列表（.dsh/skills 目录） */
+		.af-skill-list {
 		  display: flex;
 		  flex-direction: column;
-		  gap: 10px;
-		  padding: 14px;
-		  border-radius: var(--dsw-radius-md, 12px);
-		  border: .5px solid var(--dsw-alias-border-l2);
-		  background: var(--dsw-alias-bg-layer-2);
+		  border-top: .5px solid var(--dsw-alias-border-l2);
 		}
-		.af-drawer-head {
+		.af-skill-item {
 		  display: flex;
 		  align-items: center;
-		  justify-content: space-between;
+		  gap: 10px;
+		  padding: 8px 4px;
+		  border-bottom: .5px solid var(--dsw-alias-border-l2);
+		}
+		.af-skill-main {
+		  flex: 1;
+		  min-width: 0;
+		  display: flex;
+		  flex-direction: column;
+		  gap: 2px;
+		}
+		.af-skill-head {
+		  display: flex;
+		  align-items: baseline;
 		  gap: 8px;
 		  flex-wrap: wrap;
 		}
-		.af-drawer-title {
+		.af-skill-name {
 		  font-size: 13px;
 		  line-height: 20px;
 		  font-weight: 500;
 		  color: var(--dsw-alias-label-primary);
 		}
-		.af-drawer-list {
+		.af-skill-desc {
+		  font-size: 12px;
+		  line-height: 18px;
+		  color: var(--dsw-alias-label-tertiary);
+		  overflow: hidden;
+		  text-overflow: ellipsis;
+		  white-space: nowrap;
+		}
+
+		/* 双栏可视化拉人组队器（无套娃卡片，.5px 分隔线分层） */
+		.af-team-builder {
+		  display: grid;
+		  grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
+		  gap: 24px;
+		  align-items: start;
+		}
+		.af-team-col {
 		  display: flex;
 		  flex-direction: column;
+		  gap: 10px;
+		  min-width: 0;
+		}
+		.af-team-col-head {
+		  display: flex;
+		  align-items: center;
+		  justify-content: space-between;
 		  gap: 8px;
 		}
-		.af-drawer-item {
-		  display: flex;
-		  align-items: flex-start;
-		  justify-content: space-between;
-		  gap: 12px;
-		  padding: 8px 10px;
-		  border-radius: var(--dsw-radius-sm, 8px);
-		  background: var(--dsw-alias-bg-layer-3);
-		  border: .5px solid var(--dsw-alias-border-l2);
+		.af-team-col-title {
+		  font-size: 14px;
+		  line-height: 20px;
+		  font-weight: 500;
+		  color: var(--dsw-alias-label-primary);
 		}
-		.af-drawer-item-main {
+		.af-pool-list {
+		  display: flex;
+		  flex-direction: column;
+		  border-top: .5px solid var(--dsw-alias-border-l2);
+		  max-height: 420px;
+		  overflow-y: auto;
+		  scrollbar-gutter: stable;
+		}
+		.af-pool-item {
+		  display: flex;
+		  align-items: center;
+		  justify-content: space-between;
+		  gap: 10px;
+		  padding: 10px 4px;
+		  border-bottom: .5px solid var(--dsw-alias-border-l2);
+		}
+		.af-pool-main {
 		  flex: 1;
 		  min-width: 0;
 		  display: flex;
 		  flex-direction: column;
-		  gap: 3px;
+		  gap: 2px;
 		}
-		.af-drawer-item-meta {
+		.af-roster-stage {
+		  display: flex;
+		  flex-direction: column;
+		  gap: 6px;
+		  padding-bottom: 12px;
+		}
+		.af-roster-stage-drop {
+		  border-top: 2px solid var(--dsh-plugin-accent);
+		}
+		.af-roster-stage-head {
+		  display: flex;
+		  align-items: center;
+		  justify-content: space-between;
+		  gap: 8px;
+		  padding: 6px 0;
+		  border-bottom: .5px solid var(--dsw-alias-border-l2);
 		  font-size: 12px;
 		  line-height: 18px;
-		  color: var(--dsw-alias-label-tertiary);
-		}
-		.af-drawer-item-preview {
-		  font-size: 12px;
-		  line-height: 17px;
+		  font-weight: 500;
 		  color: var(--dsw-alias-label-secondary);
-		  white-space: pre-wrap;
-		  word-break: break-word;
-		  max-height: 54px;
-		  overflow: hidden;
 		}
-		.af-lint-box {
+		.af-roster-item {
 		  display: flex;
 		  flex-direction: column;
 		  gap: 8px;
-		  padding: 10px 12px;
-		  border-radius: var(--dsw-radius-md, 12px);
-		  border: .5px solid var(--dsw-alias-border-l2);
-		  background: var(--dsw-alias-bg-layer-2);
+		  padding: 10px 4px;
+		  border-bottom: .5px solid var(--dsw-alias-border-l2);
 		}
-		.af-lint-head {
+		.af-roster-item-top {
 		  display: flex;
 		  align-items: center;
 		  justify-content: space-between;
 		  gap: 8px;
+		}
+		.af-roster-item-title {
+		  display: inline-flex;
+		  align-items: baseline;
+		  gap: 8px;
+		  min-width: 0;
 		  flex-wrap: wrap;
-		  font-size: 12px;
-		  color: var(--dsw-alias-label-secondary);
 		}
-		.af-lint-item {
-		  display: flex;
+		.af-roster-item-controls {
+		  display: inline-flex;
 		  align-items: center;
-		  justify-content: space-between;
-		  gap: 8px;
-		  padding: 6px 8px;
-		  border-radius: var(--dsw-radius-sm, 8px);
+		  gap: 4px;
+		  flex-shrink: 0;
+		}
+		.af-stage-pills {
+		  display: inline-flex;
+		  align-items: center;
+		  gap: 2px;
+		}
+		.af-stage-btn {
+		  min-width: 24px;
+		  height: 24px;
+		  padding: 0 6px;
+		  border: .5px solid var(--dsw-alias-border-l3);
+		  border-radius: var(--dsw-radius-xs, 4px);
+		  background: transparent;
+		  color: var(--dsw-alias-label-tertiary);
 		  font-size: 12px;
 		  line-height: 18px;
+		  font-family: inherit;
+		  font-variant-numeric: tabular-nums;
+		  cursor: pointer;
 		}
-		.af-lint-warn {
-		  background: var(--dsw-alias-state-warn-tertiary);
-		  color: var(--dsw-alias-state-warn-label, var(--dsw-alias-label-primary));
+		.af-stage-btn[aria-pressed="true"] {
+		  border-color: var(--dsh-plugin-accent);
+		  color: var(--dsh-plugin-accent);
+		  background: var(--dsw-alias-interactive-bg-hover);
 		}
-		.af-lint-info {
-		  background: var(--dsw-alias-bg-layer-3);
-		  color: var(--dsw-alias-label-secondary);
-		}
-		.af-starter-grid {
+		.af-roster-inputs {
 		  display: grid;
 		  grid-template-columns: repeat(2, minmax(0, 1fr));
-		  gap: 10px;
+		  gap: 8px;
 		}
-		.af-starter-card {
+
+		/* 宿主原生 5.7 模态对话框（z-index 1000） */
+		.af-dialog-root {
+		  position: fixed;
+		  inset: 0;
+		  z-index: 1000;
+		  display: flex;
+		  align-items: center;
+		  justify-content: center;
+		  padding: max(24px, var(--dsh-frame-overlay-top, 24px)) 24px;
+		  box-sizing: border-box;
+		}
+		.af-dialog-scrim {
+		  position: absolute;
+		  inset: var(--dsh-frame-chrome-top, 0px) 0 0;
+		  background: var(--dsh-plugin-scrim);
+		  animation: af-fade-in var(--ds-transition-duration, .2s) var(--dsh-plugin-ease);
+		}
+		.af-dialog-panel {
+		  position: relative;
+		  z-index: 1;
 		  display: flex;
 		  flex-direction: column;
+		  width: min(440px, 100%);
+		  max-height: calc(100dvh - 48px);
+		  padding: 0 0 24px;
+		  border: 0;
+		  border-radius: var(--dsw-radius-panel, 28px);
+		  background: var(--dsw-alias-bg-layer-2);
+		  box-shadow: var(--dsh-plugin-elevation-dialog);
+		  overflow: hidden;
+		  animation: af-dialog-in var(--ds-transition-duration, .2s) var(--dsh-plugin-ease);
+		}
+		.af-dialog-panel-wide {
+		  width: min(600px, 100%);
+		}
+		.af-dialog-panel:focus {
+		  outline: none;
+		}
+		.af-dialog-head {
+		  display: flex;
+		  align-items: center;
 		  justify-content: space-between;
 		  gap: 8px;
-		  padding: 12px;
-		  border-radius: var(--dsw-radius-md, 12px);
-		  border: .5px solid var(--dsw-alias-border-l2);
-		  background: var(--dsw-alias-bg-layer-3);
+		  padding: 22px 14px 12px 24px;
+		  flex-shrink: 0;
 		}
-		.af-code-pre {
+		.af-dialog-title {
 		  margin: 0;
-		  padding: 10px 12px;
-		  border-radius: var(--dsw-radius-sm, 8px);
-		  background: var(--dsw-alias-bg-layer-3);
-		  border: .5px solid var(--dsw-alias-border-l2);
-		  font-family: var(--ds-font-family-code, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace);
-		  font-size: 12px;
-		  line-height: 18px;
-		  color: var(--dsw-alias-label-secondary);
-		  white-space: pre-wrap;
-		  word-break: break-word;
-		  max-height: 240px;
-		  overflow-y: auto;
+		  font-size: 16px;
+		  line-height: 24px;
+		  font-weight: 500;
+		  color: var(--dsw-alias-label-primary);
 		}
-		.af-editor-footer {
+		.af-dialog-body {
+		  display: flex;
+		  flex-direction: column;
+		  gap: 14px;
+		  min-width: 0;
+		  min-height: 0;
+		  overflow-y: auto;
+		  scrollbar-gutter: stable;
+		  padding: 8px 24px 0;
+		  font-size: 13px;
+		  line-height: 20px;
+		  color: var(--dsw-alias-label-secondary);
+		}
+		.af-dialog-footer {
 		  display: flex;
 		  align-items: center;
 		  justify-content: flex-end;
 		  gap: 8px;
-		  padding-top: 4px;
+		  padding: 20px 24px 0;
+		  flex-shrink: 0;
+		}
+		.af-dialog-footer .af-btn {
+		  min-width: 72px;
+		}
+		.af-dialog-confirm {
+		  min-width: 136px;
+		}
+		@keyframes af-fade-in {
+		  from { opacity: 0; }
+		  to { opacity: 1; }
+		}
+		@keyframes af-dialog-in {
+		  from { opacity: 0; transform: translateY(6px); }
+		  to { opacity: 1; transform: translateY(0); }
 		}
 
-		/* 轻提示（5.8） */
+		/* 弹窗内清爽列表行（无套娃边框盒） */
+		.af-dialog-list {
+		  display: flex;
+		  flex-direction: column;
+		  border-top: .5px solid var(--dsw-alias-border-l2);
+		}
+		.af-dialog-row {
+		  display: flex;
+		  align-items: center;
+		  justify-content: space-between;
+		  gap: 12px;
+		  padding: 10px 0;
+		  border-bottom: .5px solid var(--dsw-alias-border-l2);
+		}
+		.af-dialog-row-main {
+		  flex: 1;
+		  min-width: 0;
+		  display: flex;
+		  flex-direction: column;
+		  gap: 2px;
+		}
+
+		/* 轻提示（5.8，z-index 1100） */
 		.af-toast {
 		  position: fixed;
 		  top: 40px;
@@ -1595,7 +1824,7 @@ window.__ModuleLoader__.load({
 		  padding: 12px 16px;
 		  border-radius: var(--dsw-radius-lg, 16px);
 		  font-size: 14px;
-		  line-height: 22px;
+		  line-height: 20px;
 		  background: var(--dsw-alias-toast-bg);
 		  color: var(--dsw-alias-toast-label);
 		  box-shadow: var(--dsw-shadow-lv3);
@@ -1610,18 +1839,32 @@ window.__ModuleLoader__.load({
 		  to { opacity: 0; }
 		}
 
+		.af-editor-footer {
+		  display: flex;
+		  align-items: center;
+		  justify-content: flex-end;
+		  gap: 8px;
+		  padding-top: 4px;
+		}
+
 		@media (width <= 767px) {
 		  .af-shell {
 		    padding-left: 20px;
 		    padding-right: 20px;
 		  }
+		  .af-team-builder {
+		    grid-template-columns: 1fr;
+		  }
 		}
 		@media (width <= 640px) {
-		  .af-grid-2, .af-starter-grid {
+		  .af-grid-2, .af-roster-inputs {
 		    grid-template-columns: 1fr;
 		  }
 		  .af-setting-main {
 		    padding-right: 12px;
+		  }
+		  .af-search {
+		    width: 100%;
 		  }
 		}
 		@media (pointer: coarse) {
@@ -1631,7 +1874,13 @@ window.__ModuleLoader__.load({
 		}
 		@media (prefers-reduced-motion: reduce) {
 		  .af-switch-thumb,
-		  .af-skeleton-box {
+		  .af-seg-thumb,
+		  .af-seg-btn,
+		  .af-tab,
+		  .af-row-hover-actions,
+		  .af-skeleton-box,
+		  .af-dialog-scrim,
+		  .af-dialog-panel {
 		    animation: none;
 		    transition: none;
 		  }
@@ -1710,7 +1959,7 @@ window.__ModuleLoader__.load({
 			]
 		}
 
-		/** 空白草稿（新建用）：ID 自动生成，不用用户想；可改。 */
+		/** 空白子智能体草稿（新建用）。 */
 		function blankDraft(existingIds) {
 			const taken = new Set(existingIds || [])
 			let id
@@ -1719,47 +1968,102 @@ window.__ModuleLoader__.load({
 			} while (taken.has(id))
 			return {
 				id, name: '', description: '', systemPrompt: '',
-				model: '', reasoningEffort: '', runtimeContext: '', personaMode: '',
-				tagsText: '', mcpText: '', outputContract: '', scope: 'user',
+				model: '', reasoningEffort: '',
+				mcpText: '', skills: [], scope: 'user',
 				tools: ['read', 'glob', 'grep'], enabled: true, isNew: true,
+				_legacy: {},
 			}
 		}
 
-		/** 从已有预设克隆一份新草稿（自动生成不冲突的新 ID）。 */
-		function clonePresetToDraft(preset, existingIds, meta) {
-			const taken = new Set(existingIds || [])
-			let nextId = preset.id + '-copy'
-			let seq = 2
-			while (taken.has(nextId)) {
-				nextId = preset.id + '-copy-' + seq++
-			}
+		/** 已有预设转编辑草稿（无损暂存界面已隐藏的旧字段，保存时不丢数据）。 */
+		function presetToDraft(preset, meta) {
+			const legacy = {}
+			if (preset.runtimeContext) legacy.runtimeContext = preset.runtimeContext
+			if (preset.personaMode) legacy.personaMode = preset.personaMode
+			if (Array.isArray(preset.tags) && preset.tags.length > 0) legacy.tags = preset.tags.slice()
+			if (preset.outputContract) legacy.outputContract = preset.outputContract
+			if (Array.isArray(preset.extraPlugins) && preset.extraPlugins.length > 0) legacy.extraPlugins = preset.extraPlugins
+			if (preset.pinned === true) legacy.pinned = true
 			return {
-				id: nextId,
-				name: preset.name + (getLang() === 'en' ? ' (Copy)' : ' 副本'),
+				id: preset.id,
+				name: preset.name || '',
 				description: preset.description || '',
 				systemPrompt: preset.systemPrompt || '',
 				model: preset.model || '',
 				reasoningEffort: preset.reasoningEffort || '',
-				runtimeContext: preset.runtimeContext || '',
-				personaMode: preset.personaMode || '',
-				tagsText: Array.isArray(preset.tags) ? preset.tags.join(', ') : '',
 				mcpText: Array.isArray(preset.mcp) ? preset.mcp.join(', ') : '',
-				outputContract: preset.outputContract || '',
+				skills: Array.isArray(preset.skills) ? preset.skills.slice() : [],
 				scope: (meta && meta.scope) || 'user',
 				tools: Array.isArray(preset.tools) ? preset.tools.slice() : [],
 				enabled: preset.enabled !== false,
+				isNew: false,
+				_legacy: legacy,
+			}
+		}
+
+		/** 克隆已有预设为新草稿。 */
+		function clonePresetToDraft(preset, existingIds, meta) {
+			const taken = new Set(existingIds || [])
+			let nextId = preset.id + '-copy'
+			let seq = 2
+			while (taken.has(nextId)) nextId = preset.id + '-copy-' + seq++
+			const base = presetToDraft(preset, meta)
+			return {
+				...base,
+				id: nextId,
+				name: preset.name + (getLang() === 'en' ? ' (Copy)' : ' 副本'),
 				isNew: true,
 			}
 		}
 
-		/** 从英文名称或混合名称推导合规预设 ID。 */
-		function slugifyName(name, existingIds) {
+		/** 空白预设团队草稿。 */
+		function blankTeamDraft(existingTeamIds) {
+			const taken = new Set(existingTeamIds || [])
+			let id
+			do {
+				id = 'team-' + Math.random().toString(36).slice(2, 6)
+			} while (taken.has(id))
+			return {
+				id,
+				name: '',
+				description: '',
+				mode: 'parallel',
+				notes: '',
+				enabled: true,
+				scope: 'user',
+				members: [],
+				isNew: true,
+			}
+		}
+
+		function teamToDraft(team, meta) {
+			return {
+				id: team.id,
+				name: team.name || '',
+				description: team.description || '',
+				mode: team.mode === 'staged' ? 'staged' : 'parallel',
+				notes: team.notes || '',
+				enabled: team.enabled !== false,
+				scope: (meta && meta.scope) || 'user',
+				members: Array.isArray(team.members) ? team.members.map((m) => ({
+					memberId: m.memberId || '',
+					presetId: m.presetId,
+					alias: m.alias || '',
+					roleInTeam: m.roleInTeam || '',
+					stage: m.stage || 1,
+				})) : [],
+				isNew: false,
+			}
+		}
+
+		/** 从名称推导合法 slug ID。 */
+		function slugifyName(name, existingIds, prefix) {
 			const taken = new Set(existingIds || [])
 			let base = String(name || '')
 				.toLowerCase()
 				.replace(/[^a-z0-9]+/g, '-')
 				.replace(/^-+|-+$/g, '')
-			if (!base || !/^[a-z]/.test(base)) base = 'agent-' + (base || Math.random().toString(36).slice(2, 6))
+			if (!base || !/^[a-z]/.test(base)) base = (prefix || 'agent') + '-' + (base || Math.random().toString(36).slice(2, 6))
 			let candidate = base.slice(0, 32).replace(/-+$/, '')
 			let seq = 2
 			while (taken.has(candidate)) {
@@ -1768,21 +2072,6 @@ window.__ModuleLoader__.load({
 			return candidate
 		}
 
-		/** 把逗号/空格/顿号分隔的标签文本规整为小写去重数组。 */
-		function parseTagsText(text) {
-			if (typeof text !== 'string') return []
-			const seen = new Set()
-			const result = []
-			for (const part of text.split(/[,，、\s]+/)) {
-				const tag = part.trim().toLowerCase()
-				if (!tag || seen.has(tag)) continue
-				seen.add(tag)
-				result.push(tag)
-			}
-			return result
-		}
-
-		/** 把逗号/空格分隔的 MCP 白名单文本规整为去重数组。 */
 		function parseMcpText(text) {
 			if (typeof text !== 'string') return []
 			const seen = new Set()
@@ -1796,7 +2085,6 @@ window.__ModuleLoader__.load({
 			return result
 		}
 
-		/** 比较草稿与初始值是否存在未保存改动。 */
 		function isDraftDirty(draft, initial) {
 			if (!draft || !initial) return false
 			if (draft.id !== initial.id) return true
@@ -1805,19 +2093,25 @@ window.__ModuleLoader__.load({
 			if (draft.systemPrompt !== initial.systemPrompt) return true
 			if ((draft.model || '') !== (initial.model || '')) return true
 			if ((draft.reasoningEffort || '') !== (initial.reasoningEffort || '')) return true
-			if ((draft.runtimeContext || '') !== (initial.runtimeContext || '')) return true
-			if ((draft.personaMode || '') !== (initial.personaMode || '')) return true
-			if ((draft.outputContract || '') !== (initial.outputContract || '')) return true
 			if ((draft.scope || 'user') !== (initial.scope || 'user')) return true
 			if (Boolean(draft.enabled) !== Boolean(initial.enabled)) return true
-			if (JSON.stringify(parseTagsText(draft.tagsText || '')) !== JSON.stringify(parseTagsText(initial.tagsText || ''))) return true
 			if (JSON.stringify(parseMcpText(draft.mcpText || '')) !== JSON.stringify(parseMcpText(initial.mcpText || ''))) return true
-			const aTools = [...(draft.tools || [])].sort()
-			const bTools = [...(initial.tools || [])].sort()
-			return JSON.stringify(aTools) !== JSON.stringify(bTools)
+			if (JSON.stringify([...(draft.skills || [])].sort()) !== JSON.stringify([...(initial.skills || [])].sort())) return true
+			return JSON.stringify([...(draft.tools || [])].sort()) !== JSON.stringify([...(initial.tools || [])].sort())
 		}
 
-		/** 把已知工具按职责分组，未归类的放进"其他"。 */
+		function isTeamDraftDirty(draft, initial) {
+			if (!draft || !initial) return false
+			if (draft.id !== initial.id) return true
+			if (draft.name !== initial.name) return true
+			if (draft.description !== initial.description) return true
+			if (draft.mode !== initial.mode) return true
+			if ((draft.notes || '') !== (initial.notes || '')) return true
+			if ((draft.scope || 'user') !== (initial.scope || 'user')) return true
+			if (Boolean(draft.enabled) !== Boolean(initial.enabled)) return true
+			return JSON.stringify(draft.members || []) !== JSON.stringify(initial.members || [])
+		}
+
 		function groupTools(knownTools) {
 			const knownSet = new Set(knownTools)
 			const grouped = []
@@ -1834,7 +2128,6 @@ window.__ModuleLoader__.load({
 			return grouped
 		}
 
-		/** 按提供商分组可用模型。 */
 		function groupModelsByProvider(models) {
 			const groups = []
 			const byProvider = new Map()
@@ -1851,7 +2144,6 @@ window.__ModuleLoader__.load({
 			return groups
 		}
 
-		/** 合并全部模型的思考强度列表（未指定模型时供参考）。 */
 		function collectUnionEfforts(availableModels) {
 			const seen = new Set()
 			const list = []
@@ -1871,142 +2163,75 @@ window.__ModuleLoader__.load({
 			]
 		}
 
-		/** 客户端轻量 Token 估算（与服务端 src/linter.js 保持一致算法）。 */
-		function estimateClientTokens(text) {
-			if (typeof text !== 'string' || text === '') return 0
-			let cjk = 0
-			let other = 0
-			for (const ch of text) {
-				const code = ch.codePointAt(0)
-				if ((code >= 0x4e00 && code <= 0x9fff) || (code >= 0x3400 && code <= 0x4dbf)) cjk++
-				else other++
-			}
-			return Math.max(1, Math.ceil(cjk / 1.5 + other / 4))
+		/** 识别子智能体能力原型，供前导视觉标使用（pure / readonly / coding / mcp）。 */
+		function detectPresetArchetype(preset) {
+			const tools = Array.isArray(preset.tools) ? preset.tools : []
+			const mcp = Array.isArray(preset.mcp) ? preset.mcp : []
+			if (tools.some((x) => x === 'write' || x === 'edit' || x === 'pwsh' || x === 'bash')) return 'coding'
+			if (mcp.length > 0) return 'mcp'
+			if (tools.length > 0) return 'readonly'
+			return 'pure'
 		}
 
-		/** 提取 `{{var}}` / `{{var|default}}` 变量清单供编辑器即时展示。 */
-		function extractClientVars(text) {
-			if (typeof text !== 'string' || !text.includes('{{')) return []
-			const re = /\{\{\s*([A-Za-z_][A-Za-z0-9_.-]*)(?:\|([^}]*))?\s*\}\}/g
-			const map = new Map()
-			let m
-			while ((m = re.exec(text)) !== null) {
-				const name = m[1]
-				const def = m[2]
-				if (!map.has(name)) map.set(name, { name, defaultValue: def !== undefined ? def.trim() : undefined, required: def === undefined })
-			}
-			return [...map.values()]
-		}
-
-		/** 编辑器本地即时静态体检（零网络往返，实时随输入刷新）。 */
-		function lintDraftClient(draft, platform) {
-			const findings = []
-			const tools = Array.isArray(draft.tools) ? draft.tools : []
-			const prompt = draft.systemPrompt || ''
-			const has = (name) => tools.includes(name)
-			const isEn = getLang() === 'en'
-
-			if (/修改代码|修改文件|编辑代码|编辑文件|写入文件|写代码|实现功能|修复\s*bug|edit\s+files?|write\s+code|modify\s+files?/i.test(prompt) && !has('write') && !has('edit')) {
-				findings.push({
-					code: 'missing_write_tools',
-					severity: 'warn',
-					message: isEn ? 'Prompt mentions editing/writing files, but neither write nor edit is selected.' : '提示词提到了修改/编写文件，但工具白名单未勾选 write 或 edit。',
-					quickFixTools: ['write', 'edit'],
-				})
-			}
-			if (/运行测试|跑单测|执行命令|跑测试|终端命令|npm\s+test|pytest|run\s+tests?|execute\s+commands?/i.test(prompt) && !has('pwsh') && !has('bash')) {
-				const rec = platform === 'win32' ? 'pwsh' : 'bash'
-				findings.push({
-					code: 'missing_shell_tool',
-					severity: 'warn',
-					message: isEn ? `Prompt mentions running tests/commands, but no shell tool is enabled (recommended: ${rec}).` : `提示词提到了运行测试或执行命令，但未勾选终端工具（推荐 ${rec}）。`,
-					quickFixTools: [rec],
-				})
-			}
-			if (/联网搜索|搜索资料|查网页|抓取网页|访问链接|竞品调研|web\s+search|fetch\s+url/i.test(prompt) && !has('web_search') && !has('web_fetch')) {
-				findings.push({
-					code: 'missing_web_tools',
-					severity: 'warn',
-					message: isEn ? 'Prompt mentions web research, but neither web_search nor web_fetch is enabled.' : '提示词提到了联网搜集或访问网页，但未勾选 web_search 或 web_fetch。',
-					quickFixTools: ['web_search', 'web_fetch'],
-				})
-			}
-			if (platform === 'win32' && has('bash') && !has('pwsh')) {
-				findings.push({
-					code: 'platform_shell_mismatch',
-					severity: 'warn',
-					message: isEn ? 'Running on Windows: bash is enabled without pwsh.' : '当前为 Windows 平台，勾选了 bash 但未勾选 pwsh，建议补充 pwsh。',
-					quickFixTools: ['pwsh'],
-				})
-			} else if (platform && platform !== 'win32' && has('pwsh') && !has('bash')) {
-				findings.push({
-					code: 'platform_shell_mismatch',
-					severity: 'warn',
-					message: isEn ? `Running on ${platform}: pwsh is enabled without bash.` : `当前为 ${platform} 平台，勾选了 pwsh 但未勾选 bash，建议补充 bash。`,
-					quickFixTools: ['bash'],
-				})
-			}
-
-			const promptTokens = estimateClientTokens(prompt + (draft.outputContract ? '\n' + draft.outputContract : ''))
-			if (promptTokens > 4000) {
-				findings.push({
-					code: 'large_prompt',
-					severity: 'warn',
-					message: isEn ? `System prompt is ~${promptTokens} tokens — consider trimming for faster startup.` : `系统提示词约 ${promptTokens} tokens，篇幅偏长可能增加子智能体启动成本。`,
-				})
-			}
-			const variables = extractClientVars(prompt + '\n' + (draft.outputContract || ''))
-			return { findings, promptTokens, variables }
-		}
-
-		/** 结构化分段 <-> Markdown 提示词双向转换。 */
-		function parseStructuredPrompt(text) {
-			const src = String(text || '').replace(/\r\n/g, '\n').trim()
-			const sections = { role: '', duties: '', workflow: '', output: '', forbidden: '' }
-			if (!src) return sections
-			const headingMap = [
-				{ key: 'duties', re: /^##\s*(职责|核心职责|Responsibilities)\s*$/i },
-				{ key: 'workflow', re: /^##\s*(工作流程|工作步骤|步骤|Workflow(?:\s+Steps)?)\s*$/i },
-				{ key: 'output', re: /^##\s*(输出格式|交付格式|Output\s+Format)\s*$/i },
-				{ key: 'forbidden', re: /^##\s*(禁止|边界|禁止边界|Boundaries(?:\s*\/\s*Prohibitions)?)\s*$/i },
-			]
-			let current = 'role'
-			const buffers = { role: [], duties: [], workflow: [], output: [], forbidden: [] }
-			for (const line of src.split('\n')) {
-				const hit = headingMap.find((item) => item.re.test(line.trim()))
-				if (hit) {
-					current = hit.key
-					continue
-				}
-				buffers[current].push(line)
-			}
-			for (const key of Object.keys(sections)) {
-				sections[key] = buffers[key].join('\n').trim()
-			}
-			return sections
-		}
-
-		function composeStructuredPrompt(sections) {
-			const isEn = getLang() === 'en'
+		/** 生成子智能体纯排版单行元数据（用 · 分隔，彻底告别胶囊风暴）。 */
+		function formatPresetMetaLine(preset, availableModels, meta) {
 			const parts = []
-			if (sections.role && sections.role.trim()) parts.push(sections.role.trim())
-			if (sections.duties && sections.duties.trim()) {
-				parts.push((isEn ? '## Responsibilities\n' : '## 职责\n') + sections.duties.trim())
+			const matchedModel = preset.model ? (availableModels || []).find((m) => m.value === preset.model) : null
+			const modelLabel = matchedModel ? matchedModel.label : (preset.model || t('inheritMainModel'))
+			if (preset.reasoningEffort) {
+				const eff = matchedModel && matchedModel.reasoningEfforts
+					? matchedModel.reasoningEfforts.find((e) => e.id === preset.reasoningEffort)
+					: null
+				parts.push(modelLabel + ' (' + t('effortPrefix') + (eff ? eff.name : preset.reasoningEffort) + ')')
+			} else {
+				parts.push(modelLabel)
 			}
-			if (sections.workflow && sections.workflow.trim()) {
-				parts.push((isEn ? '## Workflow\n' : '## 工作流程\n') + sections.workflow.trim())
+			const tools = Array.isArray(preset.tools) ? preset.tools : []
+			parts.push(tools.length > 0 ? t('toolsCountMeta', { n: tools.length }) : t('pureReasoningMeta'))
+			if (Array.isArray(preset.skills) && preset.skills.length > 0) {
+				parts.push(t('skillsCountMeta', { n: preset.skills.length }))
 			}
-			if (sections.output && sections.output.trim()) {
-				parts.push((isEn ? '## Output Format\n' : '## 输出格式\n') + sections.output.trim())
+			if (Array.isArray(preset.mcp) && preset.mcp.length > 0) {
+				parts.push(t('mcpCountMeta', { n: preset.mcp.length }))
 			}
-			if (sections.forbidden && sections.forbidden.trim()) {
-				parts.push((isEn ? '## Boundaries\n' : '## 边界\n') + sections.forbidden.trim())
+			if (meta && meta.scope === 'workspace') {
+				parts.push(meta.overridesUser ? t('workspaceOverrideMeta') : t('workspaceMeta'))
 			}
-			return parts.join('\n\n')
+			return parts.join(' · ')
+		}
+
+		/** 生成预设团队纯排版流程摘要（并行：A + B + C；分阶段：阶段1: A → 阶段2: B + C）。 */
+		function formatTeamFlowLine(team, presets, health, meta) {
+			const presetMap = new Map((presets || []).map((p) => [p.id, p]))
+			const members = (health && Array.isArray(health.members))
+				? health.members
+				: (team.members || []).map((m) => ({
+					...m,
+					displayName: m.alias || (presetMap.get(m.presetId) && presetMap.get(m.presetId).name) || m.presetId,
+				}))
+			const parts = []
+			if (team.mode === 'staged') {
+				const byStage = new Map()
+				for (const m of members) {
+					const st = m.stage || 1
+					if (!byStage.has(st)) byStage.set(st, [])
+					byStage.get(st).push(m.displayName)
+				}
+				const stages = [...byStage.entries()].sort((a, b) => a[0] - b[0])
+				parts.push(t('teamModeTagStaged', { s: stages.length, n: members.length }))
+				parts.push(stages.map(([st, names]) => t('teamStageTitle', { n: st }) + ': ' + names.join(' + ')).join(' → '))
+			} else {
+				parts.push(t('teamModeTagParallel', { n: members.length }))
+				parts.push(members.map((m) => m.displayName).join(' + '))
+			}
+			if (meta && meta.scope === 'workspace') {
+				parts.push(meta.overridesUser ? t('workspaceOverrideMeta') : t('workspaceMeta'))
+			}
+			return parts.join(' · ')
 		}
 
 		// ── components.js ─────────────────────────────────────────────
-		/** 统一线条图标集（1.75 线宽，chevron / check 对齐宿主 5.5 规格）。 */
+		/** 统一线条图标集（1.75 线宽，chevron / menuCheck 对齐宿主 5.5 规格）。 */
 		function Icon(props) {
 			const size = props.size || 14
 			if (props.name === 'chevron') {
@@ -2027,15 +2252,13 @@ window.__ModuleLoader__.load({
 			}
 			const common = {
 				width: size, height: size, viewBox: '0 0 24 24', 'aria-hidden': true,
-				fill: 'none', stroke: 'currentColor', strokeWidth: 1.75,
+				fill: 'none', stroke: 'currentColor', strokeWidth: props.strokeWidth || 1.75,
 				strokeLinecap: 'round', strokeLinejoin: 'round',
 				style: { flexShrink: 0 },
 			}
 			switch (props.name) {
 				case 'plus':
 					return h('svg', common, h('path', { d: 'M12 5v14M5 12h14' }))
-				case 'edit':
-					return h('svg', common, h('path', { d: 'M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z' }))
 				case 'copy':
 					return h('svg', common,
 						h('rect', { x: 9, y: 9, width: 13, height: 13, rx: 2 }),
@@ -2045,11 +2268,10 @@ window.__ModuleLoader__.load({
 					return h('svg', common, h('path', { d: 'M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6' }))
 				case 'arrowLeft':
 					return h('svg', common, h('path', { d: 'M19 12H5M12 19l-7-7 7-7' }))
-				case 'cpu':
-					return h('svg', common,
-						h('rect', { x: 6, y: 6, width: 12, height: 12, rx: 2 }),
-						h('path', { d: 'M9 2v4M15 2v4M9 18v4M15 18v4M2 9h4M2 15h4M18 9h4M18 15h4' }),
-					)
+				case 'arrowUp':
+					return h('svg', common, h('path', { d: 'M12 19V5M5 12l7-7 7 7' }))
+				case 'arrowDown':
+					return h('svg', common, h('path', { d: 'M12 5v14M19 12l-7 7-7-7' }))
 				case 'check':
 					return h('svg', common, h('path', { d: 'M20 6 9 17l-5-5' }))
 				case 'minus':
@@ -2069,32 +2291,23 @@ window.__ModuleLoader__.load({
 					)
 				case 'refresh':
 					return h('svg', common, h('path', { d: 'M21 12a9 9 0 1 1-2.64-6.36M21 3v6h-6' }))
-				case 'history':
-					return h('svg', common,
-						h('path', { d: 'M3 12a9 9 0 1 0 3-6.7L3 8' }),
-						h('path', { d: 'M3 3v5h5M12 7v5l3 2' }),
-					)
-				case 'sparkles':
-					return h('svg', common,
-						h('path', { d: 'M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9L12 3z' }),
-					)
-				case 'play':
-					return h('svg', common, h('path', { d: 'M7 4l13 8-13 8V4z' }))
-				case 'star':
-					return h('svg', {
-						...common,
-						fill: props.filled ? 'currentColor' : 'none',
-					}, h('path', { d: 'M12 2l3.09 6.26L22 9.27l-5 4.87L18.18 22 12 18.56 5.82 22 7 14.14l-5-4.87 6.91-1.01L12 2z' }))
 				case 'pack':
+					return h('svg', common, h('path', { d: 'M12 3v12M7 10l5 5 5-5M4 19h16' }))
+				case 'terminal':
+					return h('svg', common, h('path', { d: 'M4 17l6-5-6-5M12 19h8' }))
+				case 'compass':
 					return h('svg', common,
-						h('path', { d: 'M12 3v12M7 10l5 5 5-5M4 19h16' }),
+						h('circle', { cx: 12, cy: 12, r: 9 }),
+						h('polygon', { points: '16.24 7.76 14.12 14.12 7.76 16.24 9.88 9.88 16.24 7.76' }),
 					)
-				case 'workflow':
+				case 'plug':
+					return h('svg', common, h('path', { d: 'M12 22v-5M9 8V2M15 8V2M18 8v5a6 6 0 0 1-12 0V8Z' }))
+				case 'sparkles':
+					return h('svg', common, h('path', { d: 'M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9L12 3z' }))
+				case 'info':
 					return h('svg', common,
-						h('rect', { x: 3, y: 4, width: 6, height: 6, rx: 1.5 }),
-						h('rect', { x: 15, y: 4, width: 6, height: 6, rx: 1.5 }),
-						h('rect', { x: 9, y: 14, width: 6, height: 6, rx: 1.5 }),
-						h('path', { d: 'M9 7h6M12 10v4' }),
+						h('circle', { cx: 12, cy: 12, r: 9 }),
+						h('path', { d: 'M12 16v-4M12 8h.01' }),
 					)
 				case 'alert':
 					return h('svg', common,
@@ -2103,10 +2316,7 @@ window.__ModuleLoader__.load({
 					)
 				case 'bot':
 				default:
-					return h('svg', {
-						...common,
-						strokeWidth: props.strokeWidth || 1.75,
-					},
+					return h('svg', common,
 						h('path', { d: 'M12 8V4M10 4h4' }),
 						h('rect', { x: 4, y: 8, width: 16, height: 12, rx: 3 }),
 						h('path', { d: 'M2 14h2M20 14h2M9 13v2M15 13v2' }),
@@ -2114,9 +2324,35 @@ window.__ModuleLoader__.load({
 			}
 		}
 
-		/** 侧边栏图标：简洁的智能体机器人轮廓。 */
+		/** 侧边栏图标。 */
 		function PresetsIcon(props) {
 			return h(Icon, { name: 'bot', size: (props && props.size) || 20, strokeWidth: 1.6 })
+		}
+
+		/** 单子智能体前导视觉标（40×40，按能力原型区分）。 */
+		function LeadGlyph(props) {
+			const iconName = props.archetype === 'coding'
+				? 'terminal'
+				: props.archetype === 'readonly'
+					? 'compass'
+					: props.archetype === 'mcp'
+						? 'plug'
+						: 'sparkles'
+			return h('span', { className: 'af-glyph', 'aria-hidden': true },
+				h(Icon, { name: iconName, size: 17, strokeWidth: 1.6 }),
+			)
+		}
+
+		/** 预设团队前导叠层徽标（40×40 2×2 成员格，一眼区分多人小队与异常态）。 */
+		function TeamLeadGlyph(props) {
+			const count = Math.min(4, Math.max(1, props.memberCount || 1))
+			const degraded = props.degraded === true
+			return h('span', { className: 'af-glyph af-glyph-team', 'aria-hidden': true },
+				[0, 1, 2, 3].map((idx) => h('span', {
+					key: idx,
+					className: 'af-glyph-dot' + (idx < count ? (degraded && idx === count - 1 ? ' af-glyph-dot-warn' : ' af-glyph-dot-on') : ''),
+				})),
+			)
 		}
 
 		/** 轻提示（5.8）。 */
@@ -2150,9 +2386,10 @@ window.__ModuleLoader__.load({
 							? ' af-btn-outline'
 							: ' af-btn-ghost'
 			const sizeClass = props.small ? ' af-btn-sm' : ''
+			const extra = props.className ? ' ' + props.className : ''
 			return h('button', {
 				type: 'button',
-				className: 'af-btn' + variant + sizeClass,
+				className: 'af-btn' + variant + sizeClass + extra,
 				disabled: props.disabled,
 				'aria-busy': props.ariaBusy || undefined,
 				onClick: props.onClick,
@@ -2220,12 +2457,113 @@ window.__ModuleLoader__.load({
 			)
 		}
 
-		/**
-		 * 自绘下拉菜单（5.5 升级版）：
-		 * - 使用 position: fixed 视口夹取 + 捕获滚动重定位，绝不被溢出容器裁切；
-		 * - 选项数超过 6 项时自动启用内置搜索框，数十个模型秒级过滤；
-		 * - 键盘上下键循环、Esc 关闭并还回焦点、点击外部关闭。
-		 */
+		/** 宿主原生 5.3 滑动指示块分段控件（支持方向键循环）。 */
+		function SegmentedControl(props) {
+			const options = props.options || []
+			const activeIdx = Math.max(0, options.findIndex((o) => o.value === props.value))
+			const btnRefs = useRef([])
+			const onKeyDown = (e) => {
+				if (!options.length || props.disabled) return
+				let next = -1
+				if (e.key === 'ArrowRight') next = (activeIdx + 1) % options.length
+				else if (e.key === 'ArrowLeft') next = (activeIdx - 1 + options.length) % options.length
+				if (next >= 0) {
+					e.preventDefault()
+					props.onChange(options[next].value)
+					btnRefs.current[next]?.focus()
+				}
+			}
+			return h('div', {
+				className: 'af-seg',
+				role: 'tablist',
+				'aria-label': props.ariaLabel || 'Options',
+				style: { '--af-seg-count': String(Math.max(1, options.length)), '--af-seg-index': String(activeIdx) },
+				onKeyDown,
+			},
+				h('span', { className: 'af-seg-thumb', 'aria-hidden': true }),
+				options.map((opt, idx) => h('button', {
+					key: opt.value,
+					ref: (el) => { btnRefs.current[idx] = el },
+					type: 'button',
+					role: 'tab',
+					className: 'af-seg-btn',
+					'aria-selected': idx === activeIdx,
+					tabIndex: idx === activeIdx ? 0 : -1,
+					disabled: props.disabled,
+					onClick: () => { if (!props.disabled) props.onChange(opt.value) },
+				}, opt.label)),
+			)
+		}
+
+		/** 宿主原生 5.7 模态对话框（打开入焦点、Tab 焦点陷阱、Esc 关闭并归还焦点）。 */
+		function ModalDialog(props) {
+			const panelRef = useRef(null)
+			const openerRef = useRef(null)
+			const onCloseRef = useRef(props.onClose)
+			onCloseRef.current = props.onClose
+
+			useEffect(() => {
+				openerRef.current = typeof document !== 'undefined' ? document.activeElement : null
+				const panel = panelRef.current
+				if (panel) {
+					const first = panel.querySelector('button:not([disabled]), input:not([disabled]), textarea:not([disabled]), [tabindex="0"]')
+					if (first && typeof first.focus === 'function') first.focus()
+					else panel.focus()
+				}
+				const onKeyDown = (e) => {
+					if (e.key === 'Escape') {
+						e.preventDefault()
+						e.stopPropagation()
+						onCloseRef.current?.()
+						return
+					}
+					if (e.key === 'Tab' && panelRef.current) {
+						const focusables = [...panelRef.current.querySelectorAll('button:not([disabled]), input:not([disabled]), textarea:not([disabled]), [tabindex="0"]')]
+						if (focusables.length === 0) return
+						const firstEl = focusables[0]
+						const lastEl = focusables[focusables.length - 1]
+						if (e.shiftKey && document.activeElement === firstEl) {
+							e.preventDefault()
+							lastEl.focus()
+						} else if (!e.shiftKey && document.activeElement === lastEl) {
+							e.preventDefault()
+							firstEl.focus()
+						}
+					}
+				}
+				window.addEventListener('keydown', onKeyDown, true)
+				return () => {
+					window.removeEventListener('keydown', onKeyDown, true)
+					if (openerRef.current && typeof openerRef.current.focus === 'function') {
+						openerRef.current.focus()
+					}
+				}
+			}, [])
+
+			return h('div', { className: 'af-dialog-root' },
+				h('div', {
+					className: 'af-dialog-scrim',
+					onClick: () => { if (!props.busy) props.onClose?.() },
+				}),
+				h('div', {
+					ref: panelRef,
+					role: 'dialog',
+					'aria-modal': true,
+					'aria-label': props.title,
+					tabIndex: -1,
+					className: 'af-dialog-panel' + (props.wide ? ' af-dialog-panel-wide' : ''),
+				},
+					h('div', { className: 'af-dialog-head' },
+						h('h2', { className: 'af-dialog-title' }, props.title),
+						h(IconButton, { icon: 'close', label: t('close'), disabled: props.busy, onClick: props.onClose }),
+					),
+					h('div', { className: 'af-dialog-body' }, props.children),
+					props.footer ? h('div', { className: 'af-dialog-footer' }, props.footer) : null,
+				),
+			)
+		}
+
+		/** 自绘下拉菜单（5.5，z-index 100，视口 12px 夹取 + 内置搜索框）。 */
 		function OptionSelect(props) {
 			const [open, setOpen] = useState(false)
 			const [menuPos, setMenuPos] = useState(null)
@@ -2360,12 +2698,6 @@ window.__ModuleLoader__.load({
 					e.preventDefault()
 					const prev = currentIdx <= 0 ? count - 1 : currentIdx - 1
 					itemRefs.current[prev]?.focus()
-				} else if (e.key === 'Home' && document.activeElement !== searchRef.current) {
-					e.preventDefault()
-					itemRefs.current[0]?.focus()
-				} else if (e.key === 'End' && document.activeElement !== searchRef.current) {
-					e.preventDefault()
-					itemRefs.current[count - 1]?.focus()
 				} else if (e.key === 'Tab') {
 					setOpen(false)
 				}
@@ -2417,7 +2749,7 @@ window.__ModuleLoader__.load({
 					},
 				},
 					h('span', { className: 'af-select-trigger-text' },
-						currentItem.sub ? currentItem.label + '（' + currentItem.sub + '）' : currentItem.label),
+						currentItem.sub ? currentItem.label + ' (' + currentItem.sub + ')' : currentItem.label),
 					h(Icon, { name: 'chevron', size: 14 }),
 				),
 				open
@@ -2460,7 +2792,7 @@ window.__ModuleLoader__.load({
 		}
 
 		// ── editor.js ─────────────────────────────────────────────
-		/** 编辑表单：新建、编辑、实时体检、结构化向导、Playground 试跑、历史回滚。 */
+		/** 极简子智能体编辑器：核心 7 项 + 使用 Skill（.dsh/skills）+ 启停。 */
 		function Editor(props) {
 			const [draft, setDraft] = useState(props.initial)
 			const [busy, setBusy] = useState(false)
@@ -2468,61 +2800,32 @@ window.__ModuleLoader__.load({
 			const [error, setError] = useState('')
 			const [fieldErrors, setFieldErrors] = useState({})
 			const [confirmDiscard, setConfirmDiscard] = useState(false)
-			const [promptMode, setPromptMode] = useState('raw')
-			const [structParts, setStructParts] = useState(() => parseStructuredPrompt(props.initial.systemPrompt || ''))
-			const [historyOpen, setHistoryOpen] = useState(false)
-			const [historyLoading, setHistoryLoading] = useState(false)
-			const [historyItems, setHistoryItems] = useState([])
-			const [historyError, setHistoryError] = useState('')
-			const [playOpen, setPlayOpen] = useState(false)
-			const [playTask, setPlayTask] = useState('')
-			const [playReadOnly, setPlayReadOnly] = useState(true)
-			const [playBusy, setPlayBusy] = useState(false)
-			const [playResult, setPlayResult] = useState(null)
-			const [playError, setPlayError] = useState('')
-			const [playVars, setPlayVars] = useState({})
 			const saveRef = useRef(null)
 			const cancelRef = useRef(null)
 
 			const dirty = isDraftDirty(draft, props.initial)
-			const lint = useMemo(() => lintDraftClient(draft, props.platform), [draft.systemPrompt, draft.outputContract, draft.tools, props.platform])
 
 			useEffect(() => {
 				const onKeyDown = (e) => {
 					if ((e.ctrlKey || e.metaKey) && (e.key === 's' || e.key === 'S')) {
 						e.preventDefault()
 						saveRef.current?.()
-					} else if (e.key === 'Escape' && !e.defaultPrevented) {
+					} else if (e.key === 'Escape' && !e.defaultPrevented && !confirmDiscard) {
 						cancelRef.current?.()
 					}
 				}
 				window.addEventListener('keydown', onKeyDown)
 				return () => window.removeEventListener('keydown', onKeyDown)
-			}, [])
+			}, [confirmDiscard])
 
 			const set = (key, value) => {
 				setDraft((old) => ({ ...old, [key]: value }))
 				setFieldErrors((old) => (old[key] ? { ...old, [key]: '' } : old))
-				if (confirmDiscard) setConfirmDiscard(false)
-			}
-
-			const switchPromptMode = (nextMode) => {
-				if (nextMode === promptMode) return
-				if (nextMode === 'structured') {
-					setStructParts(parseStructuredPrompt(draft.systemPrompt || ''))
-				}
-				setPromptMode(nextMode)
-			}
-
-			const updateStructPart = (key, value) => {
-				const nextParts = { ...structParts, [key]: value }
-				setStructParts(nextParts)
-				set('systemPrompt', composeStructuredPrompt(nextParts))
 			}
 
 			const requestCancel = () => {
 				if (busy) return
-				if (dirty && !confirmDiscard) {
+				if (dirty) {
 					setConfirmDiscard(true)
 					return
 				}
@@ -2534,9 +2837,8 @@ window.__ModuleLoader__.load({
 			const availableModels = props.availableModels || []
 			const modelGroups = groupModelsByProvider(availableModels)
 			const discoveredMcp = (props.capabilities && Array.isArray(props.capabilities.mcpServers)) ? props.capabilities.mcpServers : []
-			const selectedModel = draft.model
-				? availableModels.find((m) => m.value === draft.model)
-				: null
+			const availableSkills = Array.isArray(props.availableSkills) ? props.availableSkills : []
+			const selectedModel = draft.model ? availableModels.find((m) => m.value === draft.model) : null
 			const missingCurrentModel = Boolean(draft.model) && !selectedModel
 
 			const modelTopOptions = [{ value: '', label: t('inheritMainModelFull'), sub: '' }]
@@ -2553,27 +2855,15 @@ window.__ModuleLoader__.load({
 					items: availableModels.map((m) => ({ value: m.value, label: m.label, sub: m.value })),
 				}]
 
-			const baseEfforts = selectedModel
-				? (selectedModel.reasoningEfforts || [])
-				: collectUnionEfforts(availableModels)
+			const baseEfforts = selectedModel ? (selectedModel.reasoningEfforts || []) : collectUnionEfforts(availableModels)
 			const effortDisabled = busy || (Boolean(selectedModel) && baseEfforts.length === 0 && !draft.reasoningEffort)
 			const effortOptions = [{ value: '', label: t('fieldEffortDefault'), sub: '' }]
 			if (draft.reasoningEffort && !baseEfforts.some((e) => e.id === draft.reasoningEffort)) {
-				effortOptions.push({ value: draft.reasoningEffort, label: draft.reasoningEffort + ' (unlisted)', sub: '' })
+				effortOptions.push({ value: draft.reasoningEffort, label: draft.reasoningEffort, sub: '' })
 			}
 			for (const e of baseEfforts) {
 				effortOptions.push({ value: e.id, label: e.name || e.id, sub: '' })
 			}
-
-			const runtimeContextOptions = [
-				{ value: '', label: t('runtimeAuto'), sub: '' },
-				{ value: 'always', label: t('runtimeAlways'), sub: '' },
-				{ value: 'never', label: t('runtimeNever'), sub: '' },
-			]
-			const personaModeOptions = [
-				{ value: '', label: t('personaComplete'), sub: '' },
-				{ value: 'append', label: t('personaAppend'), sub: '' },
-			]
 
 			const handleModelChange = (nextModel) => {
 				const target = nextModel ? availableModels.find((m) => m.value === nextModel) : null
@@ -2586,7 +2876,6 @@ window.__ModuleLoader__.load({
 					}
 					return next
 				})
-				if (confirmDiscard) setConfirmDiscard(false)
 			}
 
 			const handleRefreshModels = async () => {
@@ -2599,95 +2888,10 @@ window.__ModuleLoader__.load({
 				}
 			}
 
-			const toggleHistory = async () => {
-				if (historyOpen) {
-					setHistoryOpen(false)
-					return
-				}
-				setHistoryOpen(true)
-				setHistoryLoading(true)
-				setHistoryError('')
-				try {
-					const res = await api({ action: 'getHistory', id: props.initial.id })
-					setHistoryItems(Array.isArray(res.versions) ? res.versions : [])
-				} catch (err) {
-					setHistoryError(String(err.message || err))
-				} finally {
-					setHistoryLoading(false)
-				}
-			}
-
-			const handleRollback = async (version) => {
-				if (busy) return
-				setBusy(true)
-				setHistoryError('')
-				try {
-					await api({ action: 'rollback', id: props.initial.id, versionId: version.versionId, scope: version.scope })
-					await props.onSaved((version.name || props.initial.name || props.initial.id))
-				} catch (err) {
-					setHistoryError(String(err.message || err))
-					setBusy(false)
-				}
-			}
-
-			const buildPresetPayload = () => {
-				const trimmedId = draft.id.trim()
-				const trimmedName = draft.name.trim()
-				const trimmedDesc = draft.description.trim()
-				const parsedTags = parseTagsText(draft.tagsText || '')
-				const parsedMcp = parseMcpText(draft.mcpText || '')
-				const preset = {
-					id: trimmedId,
-					name: trimmedName,
-					description: trimmedDesc,
-					systemPrompt: draft.systemPrompt,
-					enabled: draft.enabled,
-				}
-				if (draft.model && draft.model.trim()) preset.model = draft.model.trim()
-				if (draft.reasoningEffort && draft.reasoningEffort.trim()) preset.reasoningEffort = draft.reasoningEffort.trim()
-				if (draft.runtimeContext && draft.runtimeContext !== 'auto') preset.runtimeContext = draft.runtimeContext
-				if (draft.personaMode && draft.personaMode !== 'complete') preset.personaMode = draft.personaMode
-				if (parsedTags.length > 0) preset.tags = parsedTags
-				if (parsedMcp.length > 0) preset.mcp = parsedMcp
-				if (draft.outputContract && draft.outputContract.trim()) preset.outputContract = draft.outputContract.trim()
-				if (draft.tools.length > 0) preset.tools = draft.tools
-				return preset
-			}
-
-			const runPlayground = async (live) => {
-				if (playBusy) return
-				setPlayBusy(true)
-				setPlayError('')
-				setPlayResult(null)
-				try {
-					const preset = buildPresetPayload()
-					const res = await api({
-						action: 'testRun',
-						preset,
-						taskScope: playTask,
-						vars: playVars,
-						readOnly: playReadOnly,
-						live,
-					})
-					setPlayResult(res)
-				} catch (err) {
-					setPlayError(String(err.message || err))
-				} finally {
-					setPlayBusy(false)
-				}
-			}
-
 			const pickTools = (candidates) => {
 				if (busy) return
 				const allowed = new Set(knownTools)
 				set('tools', candidates.filter((tool) => allowed.has(tool)))
-			}
-
-			const addQuickFixTools = (extras) => {
-				if (busy) return
-				const allowed = new Set(knownTools)
-				const merged = [...new Set([...draft.tools, ...extras.filter((tool) => allowed.has(tool))])]
-				set('tools', merged)
 			}
 
 			const toggleTool = (tool) => {
@@ -2704,6 +2908,12 @@ window.__ModuleLoader__.load({
 				set('mcpText', next.join(', '))
 			}
 
+			const toggleSkill = (skillId) => {
+				if (busy) return
+				const cur = Array.isArray(draft.skills) ? draft.skills : []
+				set('skills', cur.includes(skillId) ? cur.filter((s) => s !== skillId) : [...cur, skillId])
+			}
+
 			const defaultShellTool = props.platform === 'win32' ? 'pwsh' : 'bash'
 
 			const save = async () => {
@@ -2717,8 +2927,6 @@ window.__ModuleLoader__.load({
 				else if (!/^[a-z][a-z0-9-]*$/.test(trimmedId)) errs.id = t('errIdFormat')
 				if (!trimmedDesc) errs.description = t('errDesc')
 				if (!draft.systemPrompt.trim()) errs.systemPrompt = t('errPrompt')
-				const parsedTags = parseTagsText(draft.tagsText || '')
-				if (parsedTags.some((tag) => tag.length > 32)) errs.tagsText = t('errTagLen')
 				if (Object.keys(errs).length > 0) {
 					setFieldErrors(errs)
 					return
@@ -2727,9 +2935,28 @@ window.__ModuleLoader__.load({
 				setBusy(true)
 				setError('')
 				setFieldErrors({})
-				setConfirmDiscard(false)
 				try {
-					const preset = buildPresetPayload()
+					const legacy = draft._legacy || {}
+					const preset = {
+						id: trimmedId,
+						name: trimmedName,
+						description: trimmedDesc,
+						systemPrompt: draft.systemPrompt,
+						enabled: draft.enabled,
+					}
+					if (draft.model && draft.model.trim()) preset.model = draft.model.trim()
+					if (draft.reasoningEffort && draft.reasoningEffort.trim()) preset.reasoningEffort = draft.reasoningEffort.trim()
+					if (draft.tools.length > 0) preset.tools = draft.tools
+					const parsedMcp = parseMcpText(draft.mcpText || '')
+					if (parsedMcp.length > 0) preset.mcp = parsedMcp
+					if (Array.isArray(draft.skills) && draft.skills.length > 0) preset.skills = draft.skills
+					if (legacy.runtimeContext) preset.runtimeContext = legacy.runtimeContext
+					if (legacy.personaMode) preset.personaMode = legacy.personaMode
+					if (Array.isArray(legacy.tags) && legacy.tags.length > 0) preset.tags = legacy.tags
+					if (legacy.outputContract) preset.outputContract = legacy.outputContract
+					if (Array.isArray(legacy.extraPlugins) && legacy.extraPlugins.length > 0) preset.extraPlugins = legacy.extraPlugins
+					if (legacy.pinned === true) preset.pinned = true
+
 					const payload = { action: 'upsert', preset, originalId: draft.isNew ? null : props.initial.id }
 					if (props.workspaceAvailable && (draft.scope === 'user' || draft.scope === 'workspace')) {
 						payload.scope = draft.scope
@@ -2746,8 +2973,18 @@ window.__ModuleLoader__.load({
 			cancelRef.current = requestCancel
 
 			const selectedMcpList = parseMcpText(draft.mcpText || '')
+			const selectedSkills = Array.isArray(draft.skills) ? draft.skills : []
+			const missingSkills = selectedSkills.filter((id) => !availableSkills.some((s) => s.id === id))
 
 			return h('div', { className: 'af-shell' },
+				confirmDiscard ? h(ModalDialog, {
+					title: t('dirtyTitle'),
+					onClose: () => setConfirmDiscard(false),
+					footer: h(React.Fragment, null,
+						h(Button, { outline: true, onClick: () => setConfirmDiscard(false) }, t('keepEditing')),
+						h(Button, { danger: true, className: 'af-dialog-confirm', onClick: props.onCancel }, t('discardChanges')),
+					),
+				}, h('p', { style: { margin: 0 } }, t('dirtyDesc'))) : null,
 				h('div', { className: 'af-container' },
 					h('div', { className: 'af-editor-bar' },
 						h('div', { className: 'af-editor-left' },
@@ -2755,20 +2992,10 @@ window.__ModuleLoader__.load({
 								h(Icon, { name: 'arrowLeft', size: 14 }),
 								t('backToList'),
 							),
-							h('h2', { className: 'af-title' },
-								draft.isNew ? t('createTitle') : t('editTitle', { name: draft.name || draft.id })),
+							h('h1', { className: 'af-title' },
+								draft.isNew ? t('createPresetTitle') : t('editPresetTitle', { name: draft.name || draft.id })),
 						),
-						h('div', { style: { display: 'flex', gap: 8, flexWrap: 'wrap' } },
-							h(Button, { outline: true, small: true, disabled: busy, onClick: () => setPlayOpen((v) => !v) },
-								h(Icon, { name: 'play', size: 13 }),
-								t('playgroundBtn'),
-							),
-							!draft.isNew && props.storageMode === 'files'
-								? h(Button, { outline: true, small: true, disabled: busy, onClick: toggleHistory },
-									h(Icon, { name: 'history', size: 13 }),
-									t('historyBtn') + (props.historyCount > 0 ? '（' + props.historyCount + '）' : ''),
-								)
-								: null,
+						h('div', { className: 'af-editor-actions' },
 							h(Button, { outline: true, disabled: busy, onClick: requestCancel }, t('cancel')),
 							h(Button, { primary: true, disabled: busy, ariaBusy: busy, onClick: save, title: 'Ctrl/Cmd+S' },
 								h(Icon, { name: 'check', size: 14 }),
@@ -2776,85 +3003,6 @@ window.__ModuleLoader__.load({
 							),
 						),
 					),
-					confirmDiscard ? h('div', { className: 'af-dirty-bar', role: 'alert' },
-						h('span', null, t('dirtyPrompt')),
-						h('div', { className: 'af-dirty-actions' },
-							h(Button, { small: true, outline: true, onClick: () => setConfirmDiscard(false) }, t('keepEditing')),
-							h(Button, { small: true, danger: true, onClick: props.onCancel }, t('discardChanges')),
-						),
-					) : null,
-					playOpen ? h('div', { className: 'af-drawer' },
-						h('div', { className: 'af-drawer-head' },
-							h('span', { className: 'af-drawer-title' }, t('playgroundTitle')),
-							h(Button, { small: true, onClick: () => setPlayOpen(false) }, t('collapse')),
-						),
-						h('input', {
-							className: 'af-input',
-							value: playTask,
-							disabled: playBusy,
-							placeholder: t('playgroundTaskPh'),
-							onChange: (e) => setPlayTask(e.target.value),
-						}),
-						lint.variables.length > 0 ? h('div', { className: 'af-grid-2' },
-							lint.variables.map((v) => h('input', {
-								key: v.name,
-								className: 'af-input',
-								value: playVars[v.name] || '',
-								placeholder: '{{' + v.name + '}}' + (v.defaultValue !== undefined ? ' (' + v.defaultValue + ')' : ' *'),
-								onChange: (e) => setPlayVars((old) => ({ ...old, [v.name]: e.target.value })),
-							})),
-						) : null,
-						h('div', { className: 'af-drawer-head' },
-							h('label', { style: { display: 'inline-flex', alignItems: 'center', gap: 8, fontSize: 12 } },
-								h(Checkbox, { checked: playReadOnly, label: t('playgroundReadOnly'), onChange: () => setPlayReadOnly((v) => !v) }),
-								h('span', null, t('playgroundReadOnly')),
-							),
-							h('div', { className: 'af-dirty-actions' },
-								h(Button, { small: true, outline: true, disabled: playBusy, onClick: () => runPlayground(false) },
-									playBusy ? t('playgroundRunning') : t('playgroundPreviewBtn')),
-								h(Button, { small: true, primary: true, disabled: playBusy, onClick: () => runPlayground(true) },
-									h(Icon, { name: 'play', size: 12 }),
-									playBusy ? t('playgroundRunning') : t('playgroundLiveBtn')),
-							),
-						),
-						playError ? h('div', { className: 'af-inline-error', role: 'alert' }, playError) : null,
-						playResult ? h('div', { className: 'af-drawer-list' },
-							playResult.message ? h('div', { className: 'af-tag af-tag-success' }, playResult.message) : null,
-							playResult.notice ? h('div', { className: 'af-tag af-tag-warn' }, playResult.notice) : null,
-							playResult.preview ? h('pre', { className: 'af-code-pre' },
-								'Tools: ' + ((playResult.preview.effectiveTools || []).join(', ') || '(pure reasoning)') + '\n'
-								+ 'Options: ' + JSON.stringify(playResult.preview.agentOptions) + '\n'
-								+ 'Prompt tokens: ~' + (playResult.preview.lint ? playResult.preview.lint.promptTokens : 0) + '\n\n'
-								+ playResult.preview.promptText,
-							) : null,
-						) : null,
-					) : null,
-					historyOpen ? h('div', { className: 'af-drawer' },
-						h('div', { className: 'af-drawer-head' },
-							h('span', { className: 'af-drawer-title' }, t('historyTitle')),
-							h(Button, { small: true, onClick: () => setHistoryOpen(false) }, t('collapse')),
-						),
-						historyError ? h('div', { className: 'af-inline-error', role: 'alert' }, historyError) : null,
-						historyLoading
-							? h('div', { className: 'af-drawer-item-meta' }, '…')
-							: historyItems.length === 0
-								? h('div', { className: 'af-drawer-item-meta' }, t('historyEmpty'))
-								: h('div', { className: 'af-drawer-list' },
-									historyItems.map((ver) => h('div', { key: ver.scope + ':' + ver.versionId, className: 'af-drawer-item' },
-										h('div', { className: 'af-drawer-item-main' },
-											h('div', { className: 'af-row-title-line' },
-												h('span', { className: 'af-row-name' }, ver.name),
-												h('span', { className: 'af-code-badge' }, ver.versionId),
-												h('span', { className: 'af-tag' }, ver.promptLength + ' chars'),
-											),
-											h('div', { className: 'af-drawer-item-meta' },
-												ver.savedAt.replace('T', ' ').slice(0, 19) + (ver.model ? ' · ' + ver.model : '')),
-											ver.promptPreview ? h('div', { className: 'af-drawer-item-preview' }, ver.promptPreview) : null,
-										),
-										h(Button, { small: true, outline: true, disabled: busy, onClick: () => handleRollback(ver) }, t('rollbackBtn')),
-									)),
-								),
-					) : null,
 					error ? h('div', { className: 'af-alert', role: 'alert' },
 						h('div', { className: 'af-alert-body' },
 							h(Icon, { name: 'alert', size: 15 }),
@@ -2870,7 +3018,8 @@ window.__ModuleLoader__.load({
 									'aria-invalid': Boolean(fieldErrors.name) || undefined,
 									onChange: (e) => set('name', e.target.value),
 								}),
-								fieldErrors.name ? h('div', { className: 'af-inline-error', role: 'alert' }, fieldErrors.name) : null),
+								fieldErrors.name ? h('div', { className: 'af-inline-error', role: 'alert' }, fieldErrors.name) : null,
+							),
 							h(Field, {
 								label: t('fieldId'),
 								meta: draft.isNew && draft.name.trim()
@@ -2879,85 +3028,38 @@ window.__ModuleLoader__.load({
 								hint: draft.isNew ? t('fieldIdHintNew') : t('fieldIdHintEdit'),
 							},
 								h('input', {
-									className: 'af-input', value: draft.id,
-									placeholder: 'researcher',
+									className: 'af-input', value: draft.id, placeholder: 'reviewer',
 									disabled: busy,
 									'aria-invalid': Boolean(fieldErrors.id) || undefined,
 									onChange: (e) => set('id', e.target.value),
 								}),
-								fieldErrors.id ? h('div', { className: 'af-inline-error', role: 'alert' }, fieldErrors.id) : null),
+								fieldErrors.id ? h('div', { className: 'af-inline-error', role: 'alert' }, fieldErrors.id) : null,
+							),
 						),
-						h(Field, {
-							label: t('fieldDesc'),
-							hint: t('fieldDescHint'),
-						},
+						h(Field, { label: t('fieldDesc'), hint: t('fieldDescHint') },
 							h('input', {
-								className: 'af-input', value: draft.description,
-								placeholder: t('fieldDescPh'),
+								className: 'af-input', value: draft.description, placeholder: t('fieldDescPh'),
 								disabled: busy,
 								'aria-invalid': Boolean(fieldErrors.description) || undefined,
 								onChange: (e) => set('description', e.target.value),
 							}),
-							fieldErrors.description ? h('div', { className: 'af-inline-error', role: 'alert' }, fieldErrors.description) : null),
+							fieldErrors.description ? h('div', { className: 'af-inline-error', role: 'alert' }, fieldErrors.description) : null,
+						),
 						h(Field, {
 							label: t('fieldPrompt'),
-							meta: h(React.Fragment, null,
-								h('span', null, draft.systemPrompt.length + ' chars · ~' + lint.promptTokens + ' tok'),
-								h('div', { className: 'af-mode-tabs', role: 'tablist' },
-									h('button', {
-										type: 'button', role: 'tab', className: 'af-mode-tab',
-										'aria-selected': promptMode === 'raw',
-										onClick: () => switchPromptMode('raw'),
-									}, t('modeRaw')),
-									h('button', {
-										type: 'button', role: 'tab', className: 'af-mode-tab',
-										'aria-selected': promptMode === 'structured',
-										onClick: () => switchPromptMode('structured'),
-									}, t('modeStructured')),
-								),
-							),
+							meta: h('span', null, draft.systemPrompt.length + ' chars'),
 						},
-							promptMode === 'raw'
-								? h('textarea', {
-									className: 'af-textarea',
-									value: draft.systemPrompt,
-									placeholder: t('fieldPromptPh'),
-									disabled: busy,
-									'aria-invalid': Boolean(fieldErrors.systemPrompt) || undefined,
-									onChange: (e) => set('systemPrompt', e.target.value),
-								})
-								: h('div', { className: 'af-drawer' },
-									h(Field, { label: t('structRole') },
-										h('textarea', { className: 'af-textarea af-textarea-sm', value: structParts.role, disabled: busy, onChange: (e) => updateStructPart('role', e.target.value) })),
-									h(Field, { label: t('structDuties') },
-										h('textarea', { className: 'af-textarea af-textarea-sm', value: structParts.duties, disabled: busy, onChange: (e) => updateStructPart('duties', e.target.value) })),
-									h(Field, { label: t('structWorkflow') },
-										h('textarea', { className: 'af-textarea af-textarea-sm', value: structParts.workflow, disabled: busy, onChange: (e) => updateStructPart('workflow', e.target.value) })),
-									h(Field, { label: t('structOutput') },
-										h('textarea', { className: 'af-textarea af-textarea-sm', value: structParts.output, disabled: busy, onChange: (e) => updateStructPart('output', e.target.value) })),
-									h(Field, { label: t('structForbidden') },
-										h('textarea', { className: 'af-textarea af-textarea-sm', value: structParts.forbidden, disabled: busy, onChange: (e) => updateStructPart('forbidden', e.target.value) })),
-								),
-							fieldErrors.systemPrompt ? h('div', { className: 'af-inline-error', role: 'alert' }, fieldErrors.systemPrompt) : null),
-						h('div', { className: 'af-lint-box' },
-							h('div', { className: 'af-lint-head' },
-								h('span', null, t('linterTitle') + ' · ~' + lint.promptTokens + ' tokens'),
-								lint.findings.length === 0
-									? h('span', { className: 'af-tag af-tag-success' }, t('linterHealthy'))
-									: h('span', { className: 'af-tag af-tag-warn' }, lint.findings.length + ' warning(s)'),
-							),
-							lint.variables.length > 0 ? h('div', { className: 'af-tools-row' },
-								lint.variables.map((v) => h('span', { key: v.name, className: 'af-code-badge' },
-									'{{' + v.name + (v.defaultValue !== undefined ? '|' + v.defaultValue : '') + '}}')),
-							) : null,
-							lint.findings.map((item) => h('div', { key: item.code, className: 'af-lint-item ' + (item.severity === 'warn' ? 'af-lint-warn' : 'af-lint-info') },
-								h('span', null, item.message),
-								item.quickFixTools
-									? h(Button, { small: true, outline: true, disabled: busy, onClick: () => addQuickFixTools(item.quickFixTools) },
-										t('quickFix') + ' (' + item.quickFixTools.join(', ') + ')')
-									: null,
-							)),
+							h('textarea', {
+								className: 'af-textarea',
+								value: draft.systemPrompt,
+								placeholder: t('fieldPromptPh'),
+								disabled: busy,
+								'aria-invalid': Boolean(fieldErrors.systemPrompt) || undefined,
+								onChange: (e) => set('systemPrompt', e.target.value),
+							}),
+							fieldErrors.systemPrompt ? h('div', { className: 'af-inline-error', role: 'alert' }, fieldErrors.systemPrompt) : null,
 						),
+						h('hr', { className: 'af-divider' }),
 						h('div', { className: 'af-grid-2' },
 							h(Field, {
 								label: t('fieldModel'),
@@ -2976,7 +3078,8 @@ window.__ModuleLoader__.load({
 									ariaLabel: t('fieldModel'),
 									disabled: busy,
 									onChange: handleModelChange,
-								})),
+								}),
+							),
 							h(Field, {
 								label: t('fieldEffort'),
 								hint: effortDisabled && !busy ? t('fieldEffortNone') : t('fieldEffortHint'),
@@ -2987,82 +3090,13 @@ window.__ModuleLoader__.load({
 									ariaLabel: t('fieldEffort'),
 									disabled: effortDisabled,
 									onChange: (val) => set('reasoningEffort', val),
-								})),
-						),
-						h('div', { className: 'af-grid-2' },
-							h(Field, { label: t('fieldRuntime'), hint: t('fieldRuntimeHint') },
-								h(OptionSelect, {
-									value: draft.runtimeContext === 'auto' ? '' : (draft.runtimeContext || ''),
-									options: runtimeContextOptions,
-									ariaLabel: t('fieldRuntime'),
-									disabled: busy,
-									onChange: (val) => set('runtimeContext', val),
-								})),
-							h(Field, { label: t('fieldPersona'), hint: t('fieldPersonaHint') },
-								h(OptionSelect, {
-									value: draft.personaMode === 'complete' ? '' : (draft.personaMode || ''),
-									options: personaModeOptions,
-									ariaLabel: t('fieldPersona'),
-									disabled: busy,
-									onChange: (val) => set('personaMode', val),
-								})),
-						),
-						props.workspaceAvailable ? h(Field, { label: t('fieldScope'), hint: t('fieldScopeHint') },
-							h(OptionSelect, {
-								value: draft.scope || 'user',
-								options: [
-									{ value: 'user', label: t('scopeUser'), sub: '' },
-									{ value: 'workspace', label: t('scopeWorkspace'), sub: '' },
-								],
-								ariaLabel: t('fieldScope'),
-								disabled: busy,
-								onChange: (val) => set('scope', val || 'user'),
-							})) : null,
-						h('div', { className: 'af-grid-2' },
-							h(Field, { label: t('fieldTags'), hint: t('fieldTagsHint') },
-								h('input', {
-									className: 'af-input',
-									value: draft.tagsText || '',
-									placeholder: t('fieldTagsPh'),
-									disabled: busy,
-									'aria-invalid': Boolean(fieldErrors.tagsText) || undefined,
-									onChange: (e) => set('tagsText', e.target.value),
 								}),
-								fieldErrors.tagsText ? h('div', { className: 'af-inline-error', role: 'alert' }, fieldErrors.tagsText) : null),
-							h(Field, { label: t('fieldMcp'), hint: t('fieldMcpHint') },
-								h('input', {
-									className: 'af-input',
-									value: draft.mcpText || '',
-									placeholder: t('fieldMcpPh'),
-									disabled: busy,
-									onChange: (e) => set('mcpText', e.target.value),
-								}),
-								discoveredMcp.length > 0 ? h('div', { className: 'af-tools-row' },
-									discoveredMcp.map((srv) => {
-										const pressed = selectedMcpList.includes(srv.id)
-										return h('button', {
-											key: srv.id,
-											type: 'button',
-											className: 'af-chip-toggle',
-											disabled: busy,
-											'aria-pressed': pressed,
-											onClick: () => toggleMcpServer(srv.id),
-										}, pressed ? h(Icon, { name: 'check', size: 12 }) : null, srv.id)
-									}),
-								) : null),
+							),
 						),
-						h(Field, { label: t('fieldContract'), hint: t('fieldContractHint') },
-							h('input', {
-								className: 'af-input',
-								value: draft.outputContract || '',
-								placeholder: t('fieldContractPh'),
-								disabled: busy,
-								onChange: (e) => set('outputContract', e.target.value),
-							})),
 						h('div', { className: 'af-field' },
-							h('div', { className: 'af-field-head', style: { flexWrap: 'wrap' } },
+							h('div', { className: 'af-field-head' },
 								h('span', { className: 'af-field-label' }, t('fieldTools', { n: draft.tools.length })),
-								h('div', { className: 'af-tool-presets', role: 'group', 'aria-label': 'Tool templates' },
+								h('div', { className: 'af-tool-presets', role: 'group', 'aria-label': 'Tool presets' },
 									h(Button, {
 										outline: true, small: true, disabled: busy,
 										onClick: () => pickTools(['read', 'glob', 'grep', 'web_search', 'web_fetch']),
@@ -3090,25 +3124,98 @@ window.__ModuleLoader__.load({
 												disabled: busy,
 												'aria-pressed': pressed,
 												onClick: () => toggleTool(tool),
-											},
-												pressed ? h(Icon, { name: 'check', size: 12 }) : null,
-												tool,
-											)
+											}, pressed ? h(Icon, { name: 'check', size: 12 }) : null, tool)
 										}),
 									),
 								)),
 							),
 							h('div', { className: 'af-field-hint' }, t('globGrepHint')),
 						),
+						h(Field, { label: t('fieldMcp'), hint: t('fieldMcpHint') },
+							h('input', {
+								className: 'af-input',
+								value: draft.mcpText || '',
+								placeholder: t('fieldMcpPh'),
+								disabled: busy,
+								onChange: (e) => set('mcpText', e.target.value),
+							}),
+							discoveredMcp.length > 0 ? h('div', { className: 'af-tool-group-items', style: { marginTop: 8 } },
+								discoveredMcp.map((srv) => {
+									const pressed = selectedMcpList.includes(srv.id)
+									return h('button', {
+										key: srv.id,
+										type: 'button',
+										className: 'af-chip-toggle',
+										disabled: busy,
+										'aria-pressed': pressed,
+										onClick: () => toggleMcpServer(srv.id),
+									}, pressed ? h(Icon, { name: 'check', size: 12 }) : null, srv.id)
+								}),
+							) : null,
+						),
+						h(Field, { label: t('fieldSkills'), hint: t('fieldSkillsHint') },
+							availableSkills.length === 0 && missingSkills.length === 0
+								? h('div', { className: 'af-field-hint', style: { marginTop: 0 } }, t('fieldSkillsEmpty'))
+								: h('div', { className: 'af-skill-list' },
+									availableSkills.map((sk) => {
+										const checked = selectedSkills.includes(sk.id)
+										return h('div', { key: sk.id, className: 'af-skill-item' },
+											h(Checkbox, {
+												checked,
+												disabled: busy,
+												label: sk.name || sk.id,
+												onChange: () => toggleSkill(sk.id),
+											}),
+											h('div', { className: 'af-skill-main' },
+												h('div', { className: 'af-skill-head' },
+													h('span', { className: 'af-skill-name' }, sk.name || sk.id),
+													h('span', { className: 'af-row-slug' }, sk.id),
+													sk.scope === 'workspace'
+														? h('span', { className: 'af-status-muted' }, sk.overridesUser ? t('workspaceOverrideMeta') : t('workspaceMeta'))
+														: null,
+												),
+												sk.description ? h('span', { className: 'af-skill-desc' }, sk.description) : null,
+											),
+										)
+									}),
+									missingSkills.map((id) => h('div', { key: 'missing-' + id, className: 'af-skill-item' },
+										h(Checkbox, {
+											checked: true,
+											disabled: busy,
+											label: id,
+											onChange: () => toggleSkill(id),
+										}),
+										h('div', { className: 'af-skill-main' },
+											h('div', { className: 'af-skill-head' },
+												h('span', { className: 'af-row-slug' }, id),
+												h('span', { className: 'af-status-warn' }, 'SKILL.md not found'),
+											),
+										),
+									)),
+								),
+						),
+						props.workspaceAvailable ? h(Field, { label: t('fieldScope'), hint: t('fieldScopeHint') },
+							h(OptionSelect, {
+								value: draft.scope || 'user',
+								searchable: false,
+								options: [
+									{ value: 'user', label: t('scopeUser'), sub: '' },
+									{ value: 'workspace', label: t('scopeWorkspace'), sub: '' },
+								],
+								ariaLabel: t('fieldScope'),
+								disabled: busy,
+								onChange: (val) => set('scope', val || 'user'),
+							}),
+						) : null,
 						h('div', { className: 'af-setting-row' },
 							h('div', { className: 'af-setting-main' },
-								h('span', { className: 'af-setting-title' }, t('enableRowTitle')),
-								h('p', { className: 'af-setting-desc' }, t('enableRowDesc')),
+								h('span', { className: 'af-setting-title' }, t('enablePresetTitle')),
+								h('p', { className: 'af-setting-desc' }, t('enablePresetDesc')),
 							),
 							h(Switch, {
 								checked: draft.enabled,
 								disabled: busy,
-								label: t('enableRowTitle'),
+								label: t('enablePresetTitle'),
 								onChange: () => set('enabled', !draft.enabled),
 							}),
 						),
@@ -3124,247 +3231,574 @@ window.__ModuleLoader__.load({
 			)
 		}
 
-		// ── panel.js ─────────────────────────────────────────────
-		/** 管理列表行（4.1）。 */
-		function PresetRow(props) {
-			const p = props.preset
+		// ── teams.js ─────────────────────────────────────────────
+		/** 预设团队列表行（4.1 纯排版，前导 2×2 团队格 + 内联流程线 + 缺人标黄）。 */
+		function TeamRow(props) {
+			const team = props.team
 			const busy = props.busy === true
-			const [confirming, setConfirming] = useState(false)
-			const [error, setError] = useState('')
+			const health = props.health || { healthy: true, missingPresets: [], disabledPresets: [], memberCount: (team.members || []).length }
+			const issueCount = (health.missingPresets ? health.missingPresets.length : 0) + (health.disabledPresets ? health.disabledPresets.length : 0)
+			const degraded = health.healthy === false && issueCount > 0
+			const flowLine = formatTeamFlowLine(team, props.presets, health, props.meta)
 
-			const run = async (body, toastText) => {
-				props.onBusy?.(true)
+			return h('div', {
+				className: 'af-row' + (team.enabled === false ? ' af-row-disabled' : ''),
+			},
+				h('div', { className: 'af-row-lead' },
+					h(TeamLeadGlyph, { memberCount: (team.members || []).length, degraded }),
+				),
+				h('div', { className: 'af-row-main' },
+					h('div', { className: 'af-row-head' },
+						h('button', {
+							type: 'button',
+							className: 'af-row-hit',
+							disabled: busy,
+							onClick: () => props.onEdit(team),
+						}, team.name),
+						h('span', { className: 'af-row-slug' }, team.id),
+						degraded ? h('span', { className: 'af-status-warn' }, t('teamDegradedBadge', { n: issueCount })) : null,
+						team.enabled === false ? h('span', { className: 'af-status-muted' }, t('disabledTag')) : null,
+					),
+					h('p', { className: 'af-row-desc' }, team.description),
+					h('div', { className: 'af-row-meta' }, flowLine),
+				),
+				h('div', {
+					className: 'af-row-end',
+					onClick: (e) => e.stopPropagation(),
+				},
+					h('div', { className: 'af-row-hover-actions' },
+						h(IconButton, {
+							icon: 'pack',
+							disabled: busy,
+							label: t('teamExportBtn'),
+							onClick: () => props.onExportTeam?.(team),
+						}),
+						h(IconButton, {
+							icon: 'trash',
+							danger: true,
+							disabled: busy,
+							label: t('deleteBtn') + ' ' + team.name,
+							onClick: () => props.onRequestDelete?.(team),
+						}),
+					),
+					h(Switch, {
+						checked: team.enabled !== false,
+						disabled: busy,
+						label: (team.enabled !== false ? t('disable') : t('enable')) + ' ' + team.name,
+						onChange: () => props.onToggleEnabled?.(team),
+					}),
+				),
+			)
+		}
+
+		/** 双栏可视化拉人组队器（TeamEditor）：左栏点选已有预设，右栏编排成员与并行/分阶段 1-2-3。 */
+		function TeamEditor(props) {
+			const [draft, setDraft] = useState(props.initial)
+			const [poolQuery, setPoolQuery] = useState('')
+			const [extraStageCount, setExtraStageCount] = useState(1)
+			const [dragIndex, setDragIndex] = useState(-1)
+			const [dropStage, setDropStage] = useState(0)
+			const [busy, setBusy] = useState(false)
+			const [error, setError] = useState('')
+			const [fieldErrors, setFieldErrors] = useState({})
+			const [confirmDiscard, setConfirmDiscard] = useState(false)
+			const saveRef = useRef(null)
+			const cancelRef = useRef(null)
+
+			const dirty = isTeamDraftDirty(draft, props.initial)
+
+			useEffect(() => {
+				const onKeyDown = (e) => {
+					if ((e.ctrlKey || e.metaKey) && (e.key === 's' || e.key === 'S')) {
+						e.preventDefault()
+						saveRef.current?.()
+					} else if (e.key === 'Escape' && !e.defaultPrevented && !confirmDiscard) {
+						cancelRef.current?.()
+					}
+				}
+				window.addEventListener('keydown', onKeyDown)
+				return () => window.removeEventListener('keydown', onKeyDown)
+			}, [confirmDiscard])
+
+			const presets = Array.isArray(props.presets) ? props.presets : []
+			const presetMap = useMemo(() => new Map(presets.map((p) => [p.id, p])), [presets])
+
+			const memberCountByPreset = useMemo(() => {
+				const map = {}
+				for (const m of draft.members || []) {
+					map[m.presetId] = (map[m.presetId] || 0) + 1
+				}
+				return map
+			}, [draft.members])
+
+			const filteredPool = useMemo(() => {
+				const kw = poolQuery.trim().toLowerCase()
+				if (!kw) return presets
+				return presets.filter((p) =>
+					p.id.toLowerCase().includes(kw)
+					|| p.name.toLowerCase().includes(kw)
+					|| (p.description || '').toLowerCase().includes(kw))
+			}, [presets, poolQuery])
+
+			const set = (key, value) => {
+				setDraft((old) => ({ ...old, [key]: value }))
+				setFieldErrors((old) => (old[key] ? { ...old, [key]: '' } : old))
+			}
+
+			const requestCancel = () => {
+				if (busy) return
+				if (dirty) {
+					setConfirmDiscard(true)
+					return
+				}
+				props.onCancel()
+			}
+
+			const maxMemberStage = (draft.members || []).reduce((acc, m) => Math.max(acc, m.stage || 1), 1)
+			const stageCount = Math.max(maxMemberStage, extraStageCount, draft.mode === 'staged' ? 2 : 1)
+			const stageList = []
+			for (let s = 1; s <= stageCount; s++) stageList.push(s)
+
+			const addMemberFromPreset = (preset, targetStage) => {
+				if (busy) return
+				setDraft((old) => {
+					const used = new Set((old.members || []).map((m) => m.memberId).filter(Boolean))
+					let seq = (old.members || []).length + 1
+					let memberId = 'm' + seq
+					while (used.has(memberId)) {
+						seq++
+						memberId = 'm' + seq
+					}
+					const nextMember = {
+						memberId,
+						presetId: preset.id,
+						alias: '',
+						roleInTeam: '',
+						stage: old.mode === 'staged' ? (targetStage || 1) : 1,
+					}
+					return { ...old, members: [...(old.members || []), nextMember] }
+				})
+				setFieldErrors((old) => (old.members ? { ...old, members: '' } : old))
+			}
+
+			const updateMember = (idx, patch) => {
+				setDraft((old) => {
+					const next = (old.members || []).slice()
+					if (!next[idx]) return old
+					next[idx] = { ...next[idx], ...patch }
+					return { ...old, members: next }
+				})
+			}
+
+			const removeMember = (idx) => {
+				setDraft((old) => ({ ...old, members: (old.members || []).filter((_, i) => i !== idx) }))
+			}
+
+			const moveMember = (idx, delta) => {
+				setDraft((old) => {
+					const next = (old.members || []).slice()
+					const target = idx + delta
+					if (target < 0 || target >= next.length) return old
+					const tmp = next[idx]
+					next[idx] = next[target]
+					next[target] = tmp
+					return { ...old, members: next }
+				})
+			}
+
+			const save = async () => {
+				if (busy) return
+				const errs = {}
+				const trimmedId = draft.id.trim()
+				const trimmedName = draft.name.trim()
+				const trimmedDesc = draft.description.trim()
+				if (!trimmedName) errs.name = t('errName')
+				if (!trimmedId) errs.id = t('errId')
+				else if (!/^[a-z][a-z0-9-]*$/.test(trimmedId)) errs.id = t('errIdFormat')
+				if (!trimmedDesc) errs.description = t('errDesc')
+				if (!Array.isArray(draft.members) || draft.members.length === 0) errs.members = t('errTeamMembers')
+				if (Object.keys(errs).length > 0) {
+					setFieldErrors(errs)
+					return
+				}
+
+				setBusy(true)
 				setError('')
+				setFieldErrors({})
 				try {
-					await api(body)
-					setConfirming(false)
-					await props.onChanged()
-					if (toastText) props.onToast?.(toastText)
+					const team = {
+						id: trimmedId,
+						name: trimmedName,
+						description: trimmedDesc,
+						enabled: draft.enabled,
+						mode: draft.mode === 'staged' ? 'staged' : 'parallel',
+						members: draft.members.map((m) => {
+							const item = {
+								memberId: m.memberId,
+								presetId: m.presetId,
+								stage: draft.mode === 'staged' ? (m.stage || 1) : 1,
+							}
+							if (m.alias && m.alias.trim()) item.alias = m.alias.trim()
+							if (m.roleInTeam && m.roleInTeam.trim()) item.roleInTeam = m.roleInTeam.trim()
+							return item
+						}),
+					}
+					if (draft.notes && draft.notes.trim()) team.notes = draft.notes.trim()
+					const payload = { action: 'upsertTeam', team, originalId: draft.isNew ? null : props.initial.id }
+					if (props.workspaceAvailable && (draft.scope === 'user' || draft.scope === 'workspace')) {
+						payload.scope = draft.scope
+					}
+					await api(payload)
+					await props.onSaved(trimmedName)
 				} catch (err) {
 					setError(String(err.message || err))
-				} finally {
-					props.onBusy?.(false)
+					setBusy(false)
 				}
 			}
 
-			const matchedModel = p.model
-				? (props.availableModels || []).find((m) => m.value === p.model)
-				: null
-			const matchedEffort = p.reasoningEffort && matchedModel && matchedModel.reasoningEfforts
-				? matchedModel.reasoningEfforts.find((e) => e.id === p.reasoningEffort)
-				: null
+			saveRef.current = save
+			cancelRef.current = requestCancel
 
+			const renderMemberCard = (m, idx) => {
+				const refPreset = presetMap.get(m.presetId)
+				const isMissing = !refPreset
+				const isDisabled = refPreset && refPreset.enabled === false
+				const samePresetCount = memberCountByPreset[m.presetId] || 1
+				return h('div', {
+					key: m.memberId || ('idx-' + idx),
+					className: 'af-roster-item',
+					draggable: draft.mode === 'staged' && !busy,
+					onDragStart: () => setDragIndex(idx),
+					onDragEnd: () => { setDragIndex(-1); setDropStage(0) },
+				},
+					h('div', { className: 'af-roster-item-top' },
+						h('div', { className: 'af-roster-item-title' },
+							h('span', { className: 'af-skill-name' }, refPreset ? refPreset.name : m.presetId),
+							h('span', { className: 'af-row-slug' }, m.presetId),
+							isMissing ? h('span', { className: 'af-status-warn' }, t('teamMemberMissing')) : null,
+							isDisabled ? h('span', { className: 'af-status-warn' }, t('teamMemberDisabled')) : null,
+						),
+						h('div', { className: 'af-roster-item-controls' },
+							draft.mode === 'staged' ? h('div', { className: 'af-stage-pills', role: 'group', 'aria-label': 'Stage' },
+								stageList.map((st) => h('button', {
+									key: st,
+									type: 'button',
+									className: 'af-stage-btn',
+									'aria-pressed': (m.stage || 1) === st,
+									disabled: busy,
+									onClick: () => updateMember(idx, { stage: st }),
+								}, String(st))),
+							) : h(React.Fragment, null,
+								h(IconButton, { icon: 'arrowUp', size: 13, disabled: busy || idx === 0, label: t('teamMoveUp'), onClick: () => moveMember(idx, -1) }),
+								h(IconButton, { icon: 'arrowDown', size: 13, disabled: busy || idx === draft.members.length - 1, label: t('teamMoveDown'), onClick: () => moveMember(idx, 1) }),
+							),
+							h(IconButton, { icon: 'close', size: 13, danger: true, disabled: busy, label: t('teamRemoveMember'), onClick: () => removeMember(idx) }),
+						),
+					),
+					h('div', { className: samePresetCount > 1 ? 'af-roster-inputs' : undefined },
+						samePresetCount > 1 ? h('input', {
+							className: 'af-input af-input-sm',
+							value: m.alias || '',
+							disabled: busy,
+							placeholder: t('teamAliasPh'),
+							onChange: (e) => updateMember(idx, { alias: e.target.value }),
+						}) : null,
+						h('input', {
+							className: 'af-input af-input-sm',
+							value: m.roleInTeam || '',
+							disabled: busy,
+							placeholder: t('teamRolePh'),
+							onChange: (e) => updateMember(idx, { roleInTeam: e.target.value }),
+						}),
+					),
+				)
+			}
+
+			return h('div', { className: 'af-shell' },
+				confirmDiscard ? h(ModalDialog, {
+					title: t('dirtyTitle'),
+					onClose: () => setConfirmDiscard(false),
+					footer: h(React.Fragment, null,
+						h(Button, { outline: true, onClick: () => setConfirmDiscard(false) }, t('keepEditing')),
+						h(Button, { danger: true, className: 'af-dialog-confirm', onClick: props.onCancel }, t('discardChanges')),
+					),
+				}, h('p', { style: { margin: 0 } }, t('dirtyDesc'))) : null,
+				h('div', { className: 'af-container' },
+					h('div', { className: 'af-editor-bar' },
+						h('div', { className: 'af-editor-left' },
+							h(Button, { small: true, disabled: busy, onClick: requestCancel },
+								h(Icon, { name: 'arrowLeft', size: 14 }),
+								t('backToList'),
+							),
+							h('h1', { className: 'af-title' },
+								draft.isNew ? t('createTeamTitle') : t('editTeamTitle', { name: draft.name || draft.id })),
+						),
+						h('div', { className: 'af-editor-actions' },
+							h(Button, { outline: true, disabled: busy, onClick: requestCancel }, t('cancel')),
+							h(Button, { primary: true, disabled: busy, ariaBusy: busy, onClick: save, title: 'Ctrl/Cmd+S' },
+								h(Icon, { name: 'check', size: 14 }),
+								busy ? t('saving') : t('saveTeam'),
+							),
+						),
+					),
+					error ? h('div', { className: 'af-alert', role: 'alert' },
+						h('div', { className: 'af-alert-body' },
+							h(Icon, { name: 'alert', size: 15 }),
+							h('span', null, error),
+						),
+					) : null,
+					h('div', { className: 'af-editor-body' },
+						h('div', { className: 'af-grid-2' },
+							h(Field, { label: t('teamNameLabel') },
+								h('input', {
+									className: 'af-input', value: draft.name, placeholder: t('teamNamePh'),
+									disabled: busy,
+									'aria-invalid': Boolean(fieldErrors.name) || undefined,
+									onChange: (e) => set('name', e.target.value),
+								}),
+								fieldErrors.name ? h('div', { className: 'af-inline-error', role: 'alert' }, fieldErrors.name) : null,
+							),
+							h(Field, {
+								label: t('teamIdLabel'),
+								meta: draft.isNew && draft.name.trim()
+									? h(Button, { small: true, disabled: busy, onClick: () => set('id', slugifyName(draft.name, props.existingTeamIds, 'team')) }, t('slugFromName'))
+									: null,
+								hint: t('teamIdHint'),
+							},
+								h('input', {
+									className: 'af-input', value: draft.id, placeholder: 'release-review',
+									disabled: busy,
+									'aria-invalid': Boolean(fieldErrors.id) || undefined,
+									onChange: (e) => set('id', e.target.value),
+								}),
+								fieldErrors.id ? h('div', { className: 'af-inline-error', role: 'alert' }, fieldErrors.id) : null,
+							),
+						),
+						h(Field, { label: t('teamDescLabel') },
+							h('input', {
+								className: 'af-input', value: draft.description, placeholder: t('teamDescPh'),
+								disabled: busy,
+								'aria-invalid': Boolean(fieldErrors.description) || undefined,
+								onChange: (e) => set('description', e.target.value),
+							}),
+							fieldErrors.description ? h('div', { className: 'af-inline-error', role: 'alert' }, fieldErrors.description) : null,
+						),
+						h(Field, {
+							label: t('teamModeLabel'),
+							hint: draft.mode === 'staged' ? t('teamModeHintStaged') : t('teamModeHintParallel'),
+						},
+							h(SegmentedControl, {
+								value: draft.mode,
+								ariaLabel: t('teamModeLabel'),
+								disabled: busy,
+								options: [
+									{ value: 'parallel', label: t('teamModeParallel') },
+									{ value: 'staged', label: t('teamModeStaged') },
+								],
+								onChange: (val) => set('mode', val),
+							}),
+						),
+						h('hr', { className: 'af-divider' }),
+						h('div', { className: 'af-team-builder' },
+							h('div', { className: 'af-team-col' },
+								h('div', { className: 'af-team-col-head' },
+									h('span', { className: 'af-team-col-title' }, t('teamPoolTitle')),
+								),
+								h('div', { className: 'af-search', style: { width: '100%' } },
+									h(Icon, { name: 'search', size: 13 }),
+									h('input', {
+										type: 'search',
+										className: 'af-search-input',
+										value: poolQuery,
+										placeholder: t('teamPoolSearchPh'),
+										onChange: (e) => setPoolQuery(e.target.value),
+									}),
+								),
+								presets.length === 0
+									? h('div', { className: 'af-field-hint' }, t('teamPoolEmpty'))
+									: h('div', { className: 'af-pool-list' },
+										filteredPool.map((p) => {
+											const addedN = memberCountByPreset[p.id] || 0
+											return h('div', { key: p.id, className: 'af-pool-item' },
+												h('div', { className: 'af-pool-main' },
+													h('div', { className: 'af-skill-head' },
+														h('span', { className: 'af-skill-name' }, p.name),
+														h('span', { className: 'af-row-slug' }, p.id),
+														addedN > 0 ? h('span', { className: 'af-status-muted af-num' }, t('teamPoolAddedCount', { n: addedN })) : null,
+														p.enabled === false ? h('span', { className: 'af-status-warn' }, t('disabledTag')) : null,
+													),
+													h('span', { className: 'af-skill-desc' }, formatPresetMetaLine(p, props.availableModels, null)),
+												),
+												h(Button, {
+													small: true,
+													outline: true,
+													disabled: busy,
+													onClick: () => addMemberFromPreset(p, 1),
+												}, h(Icon, { name: 'plus', size: 12 }), t('teamAddBtn')),
+											)
+										}),
+									),
+							),
+							h('div', { className: 'af-team-col' },
+								h('div', { className: 'af-team-col-head' },
+									h('span', { className: 'af-team-col-title af-num' }, t('teamRosterTitle', { n: (draft.members || []).length })),
+									draft.mode === 'staged'
+										? h(Button, {
+											small: true,
+											outline: true,
+											disabled: busy || stageCount >= 10,
+											onClick: () => setExtraStageCount(stageCount + 1),
+										}, h(Icon, { name: 'plus', size: 12 }), t('teamAddStage'))
+										: null,
+								),
+								fieldErrors.members ? h('div', { className: 'af-inline-error', role: 'alert' }, fieldErrors.members) : null,
+								(draft.members || []).length === 0
+									? h('div', { className: 'af-field-hint' }, t('teamRosterEmpty'))
+									: draft.mode === 'staged'
+										? stageList.map((st) => {
+											const indexed = (draft.members || [])
+												.map((m, idx) => ({ m, idx }))
+												.filter(({ m }) => (m.stage || 1) === st)
+											return h('div', {
+												key: 'stage-' + st,
+												className: 'af-roster-stage' + (dropStage === st ? ' af-roster-stage-drop' : ''),
+												onDragOver: (e) => { e.preventDefault(); if (dropStage !== st) setDropStage(st) },
+												onDragLeave: () => { if (dropStage === st) setDropStage(0) },
+												onDrop: (e) => {
+													e.preventDefault()
+													if (dragIndex >= 0) updateMember(dragIndex, { stage: st })
+													setDragIndex(-1)
+													setDropStage(0)
+												},
+											},
+												h('div', { className: 'af-roster-stage-head' },
+													h('span', null, t('teamStageTitle', { n: st })),
+													indexed.length > 1 ? h('span', { className: 'af-num' }, t('teamStageParallelHint', { n: indexed.length })) : null,
+												),
+												indexed.map(({ m, idx }) => renderMemberCard(m, idx)),
+											)
+										})
+										: h('div', { className: 'af-skill-list' },
+											(draft.members || []).map((m, idx) => renderMemberCard(m, idx)),
+										),
+							),
+						),
+						h('hr', { className: 'af-divider' }),
+						h(Field, { label: t('teamNotesLabel') },
+							h('textarea', {
+								className: 'af-textarea af-textarea-sm',
+								value: draft.notes || '',
+								placeholder: t('teamNotesPh'),
+								disabled: busy,
+								onChange: (e) => set('notes', e.target.value),
+							}),
+						),
+						props.workspaceAvailable ? h(Field, { label: t('fieldScope'), hint: t('fieldScopeHint') },
+							h(OptionSelect, {
+								value: draft.scope || 'user',
+								searchable: false,
+								options: [
+									{ value: 'user', label: t('scopeUser'), sub: '' },
+									{ value: 'workspace', label: t('scopeWorkspace'), sub: '' },
+								],
+								ariaLabel: t('fieldScope'),
+								disabled: busy,
+								onChange: (val) => set('scope', val || 'user'),
+							}),
+						) : null,
+						h('div', { className: 'af-setting-row' },
+							h('div', { className: 'af-setting-main' },
+								h('span', { className: 'af-setting-title' }, t('enableTeamTitle')),
+								h('p', { className: 'af-setting-desc' }, t('enableTeamDesc')),
+							),
+							h(Switch, {
+								checked: draft.enabled,
+								disabled: busy,
+								label: t('enableTeamTitle'),
+								onChange: () => set('enabled', !draft.enabled),
+							}),
+						),
+						h('div', { className: 'af-editor-footer' },
+							h(Button, { outline: true, disabled: busy, onClick: requestCancel }, t('cancel')),
+							h(Button, { primary: true, disabled: busy, ariaBusy: busy, onClick: save },
+								h(Icon, { name: 'check', size: 14 }),
+								busy ? t('saving') : t('saveTeam'),
+							),
+						),
+					),
+				),
+			)
+		}
+
+		// ── panel.js ─────────────────────────────────────────────
+		/** 精简子智能体列表行（4.1 纯排版，零胶囊风暴，桌面悬停显操作 / 触屏常显）。 */
+		function PresetRow(props) {
+			const p = props.preset
+			const busy = props.busy === true
 			const selectMode = props.selectMode === true
-			const stats = props.stats
+			const archetype = detectPresetArchetype(p)
+			const metaLine = formatPresetMetaLine(p, props.availableModels, props.meta)
+			const toolsTip = Array.isArray(p.tools) && p.tools.length > 0 ? p.tools.join(', ') : t('pureReasoningMeta')
+
 			return h('div', {
 				className: 'af-row'
-					+ (p.enabled ? '' : ' af-row-disabled')
+					+ (p.enabled === false ? ' af-row-disabled' : '')
 					+ (selectMode && props.selected ? ' af-row-selected' : ''),
 			},
-				selectMode
-					? h('div', { className: 'af-row-lead' },
-						h(Checkbox, {
-							checked: props.selected === true,
-							disabled: busy,
-							label: p.name,
-							onChange: () => props.onToggleSelect?.(p.id),
-						}),
-					)
-					: null,
+				h('div', { className: 'af-row-lead' },
+					selectMode ? h(Checkbox, {
+						checked: props.selected === true,
+						disabled: busy,
+						label: p.name,
+						onChange: () => props.onToggleSelect?.(p.id),
+					}) : null,
+					h(LeadGlyph, { archetype }),
+				),
 				h('div', { className: 'af-row-main' },
-					h('div', { className: 'af-row-title-line' },
+					h('div', { className: 'af-row-head' },
 						h('button', {
 							type: 'button',
 							className: 'af-row-hit',
 							disabled: busy,
 							onClick: () => props.onEdit(p),
 						}, p.name),
-						h('span', { className: 'af-code-badge' }, p.id),
-						p.pinned ? h('span', { className: 'af-tag af-tag-warn' }, t('pinnedTag')) : null,
-						h('span', { className: 'af-capsule', title: p.model || t('inheritMainModelFull') },
-							h(Icon, { name: 'cpu', size: 12 }),
-							matchedModel ? matchedModel.label : (p.model ? p.model : t('inheritMainModel')),
-						),
-						p.reasoningEffort
-							? h('span', { className: 'af-capsule', title: t('effortPrefix') + p.reasoningEffort },
-								t('effortPrefix') + (matchedEffort ? matchedEffort.name : p.reasoningEffort))
-							: null,
-						props.meta && props.meta.scope === 'workspace'
-							? h('span', { className: 'af-tag af-tag-accent' },
-								props.meta.overridesUser ? t('workspaceOverrideTag') : t('workspaceTag'))
-							: null,
-						stats && stats.dispatches > 0
-							? h('span', { className: 'af-tag' }, t('runsBadge', { n: stats.dispatches, rate: stats.successRate ?? 100 }))
-							: null,
-						stats && stats.stale
-							? h('span', { className: 'af-tag af-tag-warn' }, t('staleTag'))
-							: null,
-						...(Array.isArray(p.tags) ? p.tags.map((tag) => h('span', { key: 'tag-' + tag, className: 'af-tag' }, '#' + tag)) : []),
-						!p.enabled ? h('span', { className: 'af-tag' }, t('disabledTag')) : null,
+						h('span', { className: 'af-row-slug' }, p.id),
+						p.enabled === false ? h('span', { className: 'af-status-muted' }, t('disabledTag')) : null,
 					),
 					h('p', { className: 'af-row-desc' }, p.description),
-					h('div', { className: 'af-tools-row' },
-						p.tools && p.tools.length > 0
-							? p.tools.map((tool) => h('span', { key: tool, className: 'af-tool-tag' }, tool))
-							: h('span', { className: 'af-tool-tag af-tool-tag-muted' }, t('pureReasoningTag')),
-						...(Array.isArray(p.mcp) ? p.mcp.map((m) => h('span', { key: 'mcp-' + m, className: 'af-tag af-tag-accent' }, 'mcp:' + m)) : []),
-					),
-					error ? h('div', { className: 'af-inline-error', role: 'alert' }, error) : null,
+					h('div', { className: 'af-row-meta', title: toolsTip }, metaLine),
 				),
 				h('div', {
 					className: 'af-row-end',
 					onClick: (e) => e.stopPropagation(),
-					onKeyDown: (e) => {
-						if (e.key === 'Escape' && confirming && !busy) {
-							e.stopPropagation()
-							setConfirming(false)
-						}
-					},
 				},
-					h(IconButton, {
-						icon: 'star',
-						pressed: p.pinned === true,
-						disabled: busy,
-						label: p.pinned ? t('unpinBtn') : t('pinBtn'),
-						onClick: () => run(
-							{ action: 'setPinned', id: p.id, pinned: !p.pinned },
-							(p.pinned ? t('unpinBtn') : t('pinBtn')) + ': ' + p.name,
-						),
-					}),
-					h(IconButton, {
-						icon: 'copy',
-						disabled: busy,
-						label: t('cloneBtn'),
-						onClick: () => props.onClone?.(p),
-					}),
-					h(Switch, {
-						checked: p.enabled,
-						disabled: busy,
-						label: (p.enabled ? t('disable') : t('enable')) + ' ' + p.name,
-						onChange: () => run(
-							{ action: 'setEnabled', ids: [p.id], enabled: !p.enabled },
-							(p.enabled ? t('disable') : t('enable')) + ': ' + p.name,
-						),
-					}),
-					confirming
-						? h(React.Fragment, null,
-							h(IconButton, {
-								icon: 'check', danger: true, disabled: busy, ariaBusy: busy,
-								label: 'Confirm delete ' + p.name,
-								onClick: () => run({ action: 'delete', id: p.id }, 'Deleted: ' + p.name),
-							}),
-							h(IconButton, {
-								icon: 'close', disabled: busy,
-								label: t('cancel'),
-								onClick: () => setConfirming(false),
-							}),
-						)
-						: h(IconButton, {
-							icon: 'trash', danger: true, disabled: busy,
-							label: 'Delete ' + p.name,
-							onClick: () => setConfirming(true),
-						}),
-				),
-			)
-		}
-
-		/** 编排模式与策略设置行（4.2）。 */
-		function OrchestrationRow(props) {
-			const [busy, setBusy] = useState(false)
-			const [error, setError] = useState('')
-			const [customDraft, setCustomDraft] = useState(props.customPrompt || '')
-			const enabled = props.enabled === true
-			const policy = props.policy || 'balanced'
-			const unavailable = props.unavailable === true
-
-			useEffect(() => {
-				setCustomDraft(props.customPrompt || '')
-			}, [props.customPrompt])
-
-			const saveOrch = async (nextEnabled, nextPolicy, nextCustom, toastText) => {
-				setBusy(true)
-				setError('')
-				try {
-					await api({
-						action: 'setOrchestration',
-						enabled: nextEnabled,
-						policy: nextPolicy,
-						customPrompt: nextCustom,
-					})
-					await props.onChanged()
-					if (toastText) props.onToast?.(toastText)
-				} catch (err) {
-					setError(String(err.message || err))
-				} finally {
-					setBusy(false)
-				}
-			}
-
-			const statusClass = busy
-				? 'af-tag af-tag-warn'
-				: unavailable
-					? 'af-tag'
-					: enabled
-						? 'af-tag af-tag-success'
-						: 'af-tag'
-			const statusText = busy ? t('orchSaving') : unavailable ? t('orchUnknown') : enabled ? t('orchOn') : t('orchOff')
-
-			const policyOptions = [
-				{ value: 'balanced', label: t('policyBalanced'), sub: '' },
-				{ value: 'strict-review', label: t('policyStrict'), sub: '' },
-				{ value: 'parallel-explore', label: t('policyParallel'), sub: '' },
-				{ value: 'custom', label: t('policyCustom'), sub: '' },
-			]
-
-			return h('div', { style: { display: 'flex', flexDirection: 'column', gap: 10 } },
-				h('div', { className: 'af-setting-row' },
-					h('div', { className: 'af-setting-main' },
-						h('div', { className: 'af-setting-title-row' },
-							h('span', { className: 'af-setting-title' }, t('orchTitle')),
-							h('span', { className: statusClass }, statusText),
-						),
-						h('p', { className: 'af-setting-desc' }, t('orchDesc')),
-						error ? h('div', { className: 'af-inline-error', role: 'alert' }, error) : null,
-					),
-					h(Switch, {
-						checked: enabled,
-						disabled: busy || props.loading || unavailable,
-						label: t('orchTitle'),
-						onChange: () => saveOrch(!enabled, policy, customDraft, !enabled ? t('orchToastOn') : t('orchToastOff')),
-					}),
-				),
-				enabled ? h('div', { className: 'af-drawer' },
-					h(Field, { label: t('policyLabel') },
-						h(OptionSelect, {
-							value: policy,
-							options: policyOptions,
-							ariaLabel: t('policyLabel'),
-							disabled: busy || unavailable,
-							searchable: false,
-							onChange: (nextPolicy) => saveOrch(true, nextPolicy, customDraft, t('savePolicy')),
-						}),
-					),
-					policy === 'custom' ? h('div', { style: { display: 'flex', flexDirection: 'column', gap: 8 } },
-						h('textarea', {
-							className: 'af-textarea af-textarea-sm',
-							value: customDraft,
+					h('div', { className: 'af-row-hover-actions' },
+						h(IconButton, {
+							icon: 'copy',
 							disabled: busy,
-							placeholder: t('policyCustomPh'),
-							onChange: (e) => setCustomDraft(e.target.value),
+							label: t('cloneBtn'),
+							onClick: () => props.onClone?.(p),
 						}),
-						h('div', { style: { display: 'flex', justifyContent: 'flex-end' } },
-							h(Button, {
-								small: true, primary: true, disabled: busy,
-								onClick: () => saveOrch(true, 'custom', customDraft, t('savePolicy')),
-							}, t('savePolicy')),
-						),
-					) : null,
-				) : null,
+						h(IconButton, {
+							icon: 'trash',
+							danger: true,
+							disabled: busy,
+							label: t('deleteBtn') + ' ' + p.name,
+							onClick: () => props.onRequestDelete?.(p),
+						}),
+					),
+					h(Switch, {
+						checked: p.enabled !== false,
+						disabled: busy,
+						label: (p.enabled !== false ? t('disable') : t('enable')) + ' ' + p.name,
+						onChange: () => props.onToggleEnabled?.(p),
+					}),
+				),
 			)
 		}
 
-		/** Preset Pack 导入导出抽屉（安全审计 + 模型重映射）。 */
-		function PackDrawer(props) {
+		/** 宿主 5.7 导入 / 导出预设包对话框（支持预设 + 自包含团队包 + 权限审计 + 模型重映射）。 */
+		function PackDialog(props) {
 			const [rawText, setRawText] = useState('')
 			const [busy, setBusy] = useState(false)
 			const [error, setError] = useState('')
@@ -3380,23 +3814,13 @@ window.__ModuleLoader__.load({
 				...availableModels.map((m) => ({ value: m.value, label: m.label, sub: m.value })),
 			]
 
-			const handleExport = async () => {
+			const handleExportAll = async () => {
 				setBusy(true)
 				setError('')
 				try {
-					const res = await api({ action: 'exportPack', format: 'json', includeWorkflows: true })
-					if (typeof Blob !== 'undefined' && typeof URL !== 'undefined') {
-						const blob = new Blob([res.content], { type: 'application/json;charset=utf-8' })
-						const href = URL.createObjectURL(blob)
-						const a = document.createElement('a')
-						a.href = href
-						a.download = res.filename || 'agent-presets-pack.json'
-						document.body.appendChild(a)
-						a.click()
-						a.remove()
-						URL.revokeObjectURL(href)
-					}
-					props.onToast?.(t('exportedToast', { file: res.filename || 'pack.json' }))
+					const res = await api({ action: 'exportPack', format: 'json', includeTeams: true })
+					triggerDownload(res.content, res.filename || 'agent-presets-pack.json')
+					props.onToast?.(t('exportedToast', { file: res.filename || 'agent-presets-pack.json' }))
 				} catch (err) {
 					setError(String(err.message || err))
 				} finally {
@@ -3431,28 +3855,34 @@ window.__ModuleLoader__.load({
 						conflictMode,
 						modelMap,
 						stripHighRisk,
-						importWorkflows: true,
+						importTeams: true,
 					})
-					setInspection(null)
-					setRawText('')
 					await props.onImported?.()
-					props.onToast?.(t('importedToast', { n: (res.imported || []).length, s: (res.skipped || []).length }))
+					props.onToast?.(t('importedToast', {
+						p: (res.imported || []).length,
+						t: (res.importedTeams || []).length,
+					}))
+					props.onClose?.()
 				} catch (err) {
 					setError(String(err.message || err))
-				} finally {
 					setBusy(false)
 				}
 			}
 
-			return h('div', { className: 'af-drawer' },
-				h('div', { className: 'af-drawer-head' },
-					h('span', { className: 'af-drawer-title' }, t('packTitle')),
-					h('div', { className: 'af-dirty-actions' },
-						h(Button, { small: true, outline: true, disabled: busy || props.presetCount === 0, onClick: handleExport },
-							h(Icon, { name: 'pack', size: 12 }), t('exportJsonBtn')),
-						h(Button, { small: true, onClick: props.onClose }, t('collapse')),
-					),
+			return h(ModalDialog, {
+				title: t('packTitle'),
+				wide: true,
+				busy,
+				onClose: props.onClose,
+				footer: h(React.Fragment, null,
+					h(Button, { outline: true, disabled: busy || (props.presetCount === 0 && props.teamCount === 0), onClick: handleExportAll },
+						h(Icon, { name: 'pack', size: 13 }), t('exportAllBtn')),
+					h(Button, { outline: true, disabled: busy, onClick: props.onClose }, t('close')),
+					inspection
+						? h(Button, { primary: true, className: 'af-dialog-confirm', disabled: busy, ariaBusy: busy, onClick: handleApplyImport }, t('confirmImportBtn'))
+						: h(Button, { primary: true, disabled: busy || !rawText.trim(), ariaBusy: busy, onClick: handleInspect }, t('inspectBtn')),
 				),
+			},
 				h('input', {
 					ref: fileInputRef,
 					type: 'file',
@@ -3466,6 +3896,9 @@ window.__ModuleLoader__.load({
 						reader.readAsText(file)
 					},
 				}),
+				h('div', { style: { display: 'flex', justifyContent: 'flex-start' } },
+					h(Button, { small: true, outline: true, disabled: busy, onClick: () => fileInputRef.current && fileInputRef.current.click() }, t('uploadFileBtn')),
+				),
 				h('textarea', {
 					className: 'af-textarea af-textarea-sm',
 					value: rawText,
@@ -3473,27 +3906,23 @@ window.__ModuleLoader__.load({
 					placeholder: t('importPh'),
 					onChange: (e) => { setRawText(e.target.value); setInspection(null) },
 				}),
-				h('div', { className: 'af-drawer-head' },
-					h(Button, { small: true, outline: true, disabled: busy, onClick: () => fileInputRef.current && fileInputRef.current.click() }, t('uploadFileBtn')),
-					h(Button, { small: true, primary: true, disabled: busy || !rawText.trim(), onClick: handleInspect }, t('inspectBtn')),
-				),
 				error ? h('div', { className: 'af-inline-error', role: 'alert' }, error) : null,
-				inspection ? h('div', { className: 'af-drawer-list' },
-					inspection.securityReport && inspection.securityReport.length > 0 ? h('div', { className: 'af-lint-box' },
-						h('div', { className: 'af-lint-head' },
-							h('span', { className: 'af-tag af-tag-warn' }, t('securityAuditTitle')),
-						),
-						inspection.securityReport.map((item) => h('div', { key: item.id, className: 'af-lint-item af-lint-warn' },
-							h('span', null, item.name + ' (' + item.id + '): ' + item.flags.join(' / ')),
-							h('span', { className: 'af-tag' }, item.risk.toUpperCase()),
-						)),
-						h('label', { style: { display: 'inline-flex', alignItems: 'center', gap: 8, fontSize: 12 } },
+				inspection ? h(React.Fragment, null,
+					h('div', { className: 'af-num' }, t('packSummary', {
+						p: (inspection.presets || []).length,
+						t: (inspection.teams || []).length,
+					})),
+					inspection.securityReport && inspection.securityReport.length > 0 ? h('div', { className: 'af-warn-banner' },
+						h('div', { style: { fontWeight: 500, marginBottom: 4 } }, t('securityAuditTitle')),
+						inspection.securityReport.map((item) => h('div', { key: item.id, style: { fontSize: 12 } },
+							item.name + ' (' + item.id + '): ' + item.flags.join(' / '))),
+						h('label', { style: { display: 'inline-flex', alignItems: 'center', gap: 8, marginTop: 8, fontSize: 12 } },
 							h(Checkbox, { checked: stripHighRisk, label: t('stripHighRiskLabel'), onChange: () => setStripHighRisk((v) => !v) }),
 							h('span', null, t('stripHighRiskLabel')),
 						),
 					) : null,
-					inspection.unavailableModels && inspection.unavailableModels.length > 0 ? h('div', { className: 'af-lint-box' },
-						h('div', { className: 'af-lint-head' }, h('span', null, t('modelRemapTitle'))),
+					inspection.unavailableModels && inspection.unavailableModels.length > 0 ? h('div', { style: { display: 'flex', flexDirection: 'column', gap: 8 } },
+						h('div', { className: 'af-field-label' }, t('modelRemapTitle')),
 						inspection.unavailableModels.map((missingModel) => h(Field, { key: missingModel, label: missingModel },
 							h(OptionSelect, {
 								value: modelMap[missingModel] || '',
@@ -3503,69 +3932,53 @@ window.__ModuleLoader__.load({
 							}),
 						)),
 					) : null,
-					h('div', { className: 'af-grid-2' },
-						h(Field, { label: t('conflictLabel') },
-							h(OptionSelect, {
-								value: conflictMode,
-								searchable: false,
-								options: [
-									{ value: 'rename', label: t('conflictRename'), sub: '' },
-									{ value: 'skip', label: t('conflictSkip'), sub: '' },
-									{ value: 'overwrite', label: t('conflictOverwrite'), sub: '' },
-								],
-								ariaLabel: t('conflictLabel'),
-								onChange: setConflictMode,
-							}),
-						),
-						h('div', { style: { display: 'flex', alignItems: 'flex-end', justifyContent: 'flex-end' } },
-							h(Button, { primary: true, disabled: busy, onClick: handleApplyImport },
-								t('confirmImportBtn', { n: inspection.presets.length })),
-						),
+					h(Field, { label: t('conflictLabel') },
+						h(OptionSelect, {
+							value: conflictMode,
+							searchable: false,
+							options: [
+								{ value: 'rename', label: t('conflictRename'), sub: '' },
+								{ value: 'skip', label: t('conflictSkip'), sub: '' },
+								{ value: 'overwrite', label: t('conflictOverwrite'), sub: '' },
+							],
+							ariaLabel: t('conflictLabel'),
+							onChange: setConflictMode,
+						}),
 					),
 				) : null,
 			)
 		}
 
-		/** 多智能体编排剧本抽屉（Workflow Playbooks）。 */
-		function WorkflowDrawer(props) {
-			const [creating, setCreating] = useState(false)
-			const [wfId, setWfId] = useState('')
-			const [wfName, setWfName] = useState('')
-			const [wfDesc, setWfDesc] = useState('')
-			const [stagesText, setStagesText] = useState('plan | architect | | 拆解需求与文件边界\nimplement | coder | plan | 按方案完成代码实现\nverify | reviewer,unit-tester | implement | 独立审查并补齐单测')
+		/** 宿主 5.7 回收站对话框（同时支持恢复已删预设与已删团队）。 */
+		function TrashDialog(props) {
+			const [items, setItems] = useState([])
+			const [loading, setLoading] = useState(true)
 			const [busy, setBusy] = useState(false)
 			const [error, setError] = useState('')
 
-			const saveWorkflow = async () => {
+			const load = useCallback(async () => {
+				setLoading(true)
+				setError('')
+				try {
+					const res = await api({ action: 'listTrash' })
+					setItems(Array.isArray(res.items) ? res.items : [])
+				} catch (err) {
+					setError(String(err.message || err))
+				} finally {
+					setLoading(false)
+				}
+			}, [])
+
+			useEffect(() => { void load() }, [load])
+
+			const handleRestore = async (item) => {
 				setBusy(true)
 				setError('')
 				try {
-					const stages = stagesText
-						.split(/\r?\n/)
-						.map((line) => line.trim())
-						.filter(Boolean)
-						.map((line) => {
-							const parts = line.split('|').map((s) => s.trim())
-							const presets = (parts[1] || '').split(',').map((s) => s.trim()).filter(Boolean)
-							const dependsOn = (parts[2] || '').split(',').map((s) => s.trim()).filter(Boolean)
-							return {
-								id: parts[0] || '',
-								presets,
-								...(dependsOn.length > 0 ? { dependsOn } : {}),
-								goal: parts[3] || '',
-							}
-						})
-					await api({
-						action: 'saveWorkflow',
-						workflow: { id: wfId.trim(), name: wfName.trim(), description: wfDesc.trim(), stages },
-						overwrite: true,
-					})
-					setCreating(false)
-					setWfId('')
-					setWfName('')
-					setWfDesc('')
+					await api({ action: 'restoreTrash', trashId: item.trashId })
 					await props.onChanged?.()
-					props.onToast?.(t('workflowSavedToast', { name: wfName.trim() || wfId.trim() }))
+					await load()
+					props.onToast?.(t('restoredToast', { name: item.name || item.id }))
 				} catch (err) {
 					setError(String(err.message || err))
 				} finally {
@@ -3573,12 +3986,14 @@ window.__ModuleLoader__.load({
 				}
 			}
 
-			const deleteWorkflow = async (id) => {
+			const handlePurge = async (trashId) => {
 				setBusy(true)
 				setError('')
 				try {
-					await api({ action: 'deleteWorkflow', id })
+					await api(trashId ? { action: 'purgeTrash', trashId } : { action: 'purgeTrash' })
 					await props.onChanged?.()
+					await load()
+					if (!trashId) props.onToast?.(t('purgedToast'))
 				} catch (err) {
 					setError(String(err.message || err))
 				} finally {
@@ -3586,181 +4001,129 @@ window.__ModuleLoader__.load({
 				}
 			}
 
-			const workflows = props.workflows || []
-			return h('div', { className: 'af-drawer' },
-				h('div', { className: 'af-drawer-head' },
-					h('span', { className: 'af-drawer-title' }, t('workflowTitle')),
-					h('div', { className: 'af-dirty-actions' },
-						h(Button, { small: true, outline: true, disabled: busy, onClick: () => setCreating((v) => !v) },
-							h(Icon, { name: 'plus', size: 12 }), t('workflowNew')),
-						h(Button, { small: true, onClick: props.onClose }, t('collapse')),
-					),
+			return h(ModalDialog, {
+				title: t('trashTitle'),
+				wide: true,
+				busy,
+				onClose: props.onClose,
+				footer: h(React.Fragment, null,
+					items.length > 0 ? h(Button, { dangerGhost: true, disabled: busy, onClick: () => handlePurge() }, t('purgeAll')) : null,
+					h(Button, { outline: true, disabled: busy, onClick: props.onClose }, t('close')),
 				),
+			},
 				error ? h('div', { className: 'af-inline-error', role: 'alert' }, error) : null,
-				creating ? h('div', { className: 'af-drawer-list' },
-					h('div', { className: 'af-grid-2' },
-						h('input', { className: 'af-input', value: wfId, placeholder: t('workflowIdPh'), onChange: (e) => setWfId(e.target.value) }),
-						h('input', { className: 'af-input', value: wfName, placeholder: t('workflowNamePh'), onChange: (e) => setWfName(e.target.value) }),
-					),
-					h('input', { className: 'af-input', value: wfDesc, placeholder: t('workflowDescPh'), onChange: (e) => setWfDesc(e.target.value) }),
-					h('textarea', { className: 'af-textarea af-textarea-sm', value: stagesText, placeholder: t('workflowStagesPh'), onChange: (e) => setStagesText(e.target.value) }),
-					h('div', { style: { display: 'flex', justifyContent: 'flex-end', gap: 8 } },
-						h(Button, { small: true, outline: true, disabled: busy, onClick: () => setCreating(false) }, t('cancel')),
-						h(Button, { small: true, primary: true, disabled: busy, onClick: saveWorkflow }, t('workflowSaveBtn')),
-					),
-				) : null,
-				workflows.length === 0
-					? h('div', { className: 'af-drawer-item-meta' }, t('workflowEmpty'))
-					: h('div', { className: 'af-drawer-list' },
-						workflows.map((wf) => h('div', { key: wf.id, className: 'af-drawer-item' },
-							h('div', { className: 'af-drawer-item-main' },
-								h('div', { className: 'af-row-title-line' },
-									h('span', { className: 'af-row-name' }, wf.name),
-									h('span', { className: 'af-code-badge' }, wf.id),
+				loading
+					? h('div', null, '…')
+					: items.length === 0
+						? h('div', null, t('trashEmpty'))
+						: h('div', { className: 'af-dialog-list' },
+							items.map((item) => h('div', { key: item.trashId, className: 'af-dialog-row' },
+								h('div', { className: 'af-dialog-row-main' },
+									h('div', { className: 'af-row-head' },
+										h('span', { className: 'af-skill-name' }, item.name || item.id),
+										h('span', { className: 'af-row-slug' }, item.id),
+										h('span', { className: 'af-status-muted' },
+											item.kind === 'team' ? t('trashKindTeam') : t('trashKindPreset')),
+									),
+									h('span', { className: 'af-row-meta' },
+										(item.deletedAt || '').replace('T', ' ').slice(0, 19) + (item.description ? ' · ' + item.description : '')),
 								),
-								h('div', { className: 'af-drawer-item-meta' }, wf.description),
-								h('div', { className: 'af-tools-row' },
-									(wf.stages || []).map((st) => h('span', { key: st.id, className: 'af-tool-tag' },
-										st.id + ': ' + (st.presets || []).join('+'))),
+								h('div', { style: { display: 'inline-flex', gap: 6, flexShrink: 0 } },
+									h(Button, { small: true, outline: true, disabled: busy, onClick: () => handleRestore(item) }, t('restoreBtn')),
+									h(IconButton, { icon: 'trash', danger: true, disabled: busy, label: t('deleteBtn'), onClick: () => handlePurge(item.trashId) }),
 								),
-							),
-							h(IconButton, { icon: 'trash', danger: true, disabled: busy, label: 'Delete ' + wf.id, onClick: () => deleteWorkflow(wf.id) }),
-						)),
-					),
+							)),
+						),
 			)
 		}
 
-		/** 加载骨架屏（6.3）。 */
+		function triggerDownload(content, filename) {
+			if (typeof Blob === 'undefined' || typeof URL === 'undefined') return
+			const blob = new Blob([content], { type: 'application/json;charset=utf-8' })
+			const href = URL.createObjectURL(blob)
+			const a = document.createElement('a')
+			a.href = href
+			a.download = filename
+			document.body.appendChild(a)
+			a.click()
+			a.remove()
+			URL.revokeObjectURL(href)
+		}
+
+		/** 骨架屏（6.3）。 */
 		function SkeletonList() {
-			return h('div', { className: 'af-list', 'aria-busy': true, 'aria-label': 'Loading' },
+			return h('div', { className: 'af-list', 'aria-busy': true },
 				[0, 1, 2].map((i) => h('div', { key: i, className: 'af-skeleton-row' },
+					h('div', { className: 'af-skeleton-box af-skeleton-glyph' }),
 					h('div', { className: 'af-skeleton-lines' },
-						h('div', { className: 'af-skeleton-box af-skeleton-bar', style: { width: '36%' } }),
-						h('div', { className: 'af-skeleton-box af-skeleton-bar', style: { width: '72%' } }),
+						h('div', { className: 'af-skeleton-box af-skeleton-bar', style: { width: '32%' } }),
+						h('div', { className: 'af-skeleton-box af-skeleton-bar', style: { width: '64%' } }),
 					),
 					h('div', { className: 'af-skeleton-box af-skeleton-switch' }),
 				)),
 			)
 		}
 
-		/** 精选模板库抽屉（按需导入，不破坏干净安装原则）。 */
-		function StarterGallery(props) {
-			const starters = props.starters || []
-			return h('div', { className: 'af-drawer' },
-				h('div', { className: 'af-drawer-head' },
-					h('span', { className: 'af-drawer-title' }, t('starterTitle')),
-					h('div', { className: 'af-dirty-actions' },
-						starters.length > 0 ? h(Button, {
-							small: true, primary: true, disabled: props.busy,
-							onClick: () => props.onImport(starters.map((s) => s.id)),
-						}, t('starterImportAll', { n: starters.length })) : null,
-						h(Button, { small: true, onClick: props.onClose }, t('collapse')),
-					),
-				),
-				h('div', { className: 'af-starter-grid' },
-					starters.map((tpl) => h('div', { key: tpl.id, className: 'af-starter-card' },
-						h('div', { className: 'af-drawer-item-main' },
-							h('div', { className: 'af-row-title-line' },
-								h('span', { className: 'af-row-name' }, tpl.name),
-								h('span', { className: 'af-code-badge' }, tpl.id),
-								tpl.category ? h('span', { className: 'af-tag' }, tpl.category) : null,
-							),
-							h('p', { className: 'af-row-desc' }, tpl.description),
-							h('div', { className: 'af-tools-row' },
-								tpl.tools && tpl.tools.length > 0
-									? tpl.tools.map((tool) => h('span', { key: tool, className: 'af-tool-tag' }, tool))
-									: h('span', { className: 'af-tool-tag af-tool-tag-muted' }, t('pureReasoningTag')),
-							),
-						),
-						h('div', { style: { display: 'flex', justifyContent: 'flex-end' } },
-							h(Button, {
-								small: true, outline: true, disabled: props.busy,
-								onClick: () => props.onImport([tpl.id]),
-							}, h(Icon, { name: 'plus', size: 12 }), t('starterImportOne')),
-						),
-					)),
-				),
-			)
-		}
-
-		/** 主面板（6.2）。 */
+		/** 中央精密双 Tab 工作台（子智能体｜预设团队 + 右侧极简编排开关）。 */
 		function Panel() {
 			useStyle()
 			const [state, setState] = useState({
-				loading: true, loaded: false, presets: [], knownTools: [], availableModels: [],
-				capabilities: null, starters: [], orchestration: false, orchestrationPolicy: 'balanced',
-				customOrchestrationPrompt: '', platform: '', storageMode: 'config', presetMeta: {},
-				telemetry: {}, workflows: [], trashCount: 0, workspaceAvailable: false, error: '',
+				loading: true, loaded: false, error: '',
+				presets: [], knownTools: [], orchestration: false,
+				availableModels: [], platform: '', capabilities: { mcpServers: [] },
+				storageMode: 'config', presetMeta: {}, trashCount: 0, workspaceAvailable: false,
+				teams: [], teamMeta: {}, teamHealth: {}, presetTeamRefs: {}, availableSkills: [],
 			})
-			const [editing, setEditing] = useState(null)
-			const [toast, setToast] = useState(null)
-			const toastSeqRef = useRef(0)
-			const searchInputRef = useRef(null)
-			const [selected, setSelected] = useState(() => new Set())
-			const [busy, setBusy] = useState(false)
-			const [bulkError, setBulkError] = useState('')
-			const [bulkConfirming, setBulkConfirming] = useState(false)
-			const [selectMode, setSelectMode] = useState(false)
+			const [activeTab, setActiveTab] = useState('presets')
+			const [editingPreset, setEditingPreset] = useState(null)
+			const [editingTeam, setEditingTeam] = useState(null)
 			const [query, setQuery] = useState('')
 			const [statusFilter, setStatusFilter] = useState('all')
-			const [tagFilter, setTagFilter] = useState('')
-			const [galleryOpen, setGalleryOpen] = useState(false)
+			const [selectMode, setSelectMode] = useState(false)
+			const [selected, setSelected] = useState(() => new Set())
+			const [busy, setBusy] = useState(false)
+			const [orchBusy, setOrchBusy] = useState(false)
 			const [packOpen, setPackOpen] = useState(false)
-			const [workflowOpen, setWorkflowOpen] = useState(false)
 			const [trashOpen, setTrashOpen] = useState(false)
-			const [trashLoading, setTrashLoading] = useState(false)
-			const [trashItems, setTrashItems] = useState([])
-			const [trashError, setTrashError] = useState('')
+			const [deleteDialog, setDeleteDialog] = useState(null)
+			const [toast, setToast] = useState(null)
+			const toastSeq = useRef(0)
+			const searchInputRef = useRef(null)
 
 			const showToast = useCallback((text) => {
-				toastSeqRef.current += 1
-				setToast({ id: toastSeqRef.current, text })
+				setToast({ id: ++toastSeq.current, text })
 			}, [])
-
 			const clearToast = useCallback((id) => {
-				setToast((old) => (old && old.id === id ? null : old))
+				setToast((cur) => (cur && cur.id === id ? null : cur))
 			}, [])
 
-			const reload = useCallback(async (options) => {
-				setState((old) => (old.loaded ? old : { ...old, loading: true }))
+			const reload = useCallback(async (opts) => {
+				setState((old) => ({ ...old, loading: true, error: '' }))
 				try {
-					// GET 严格保持裸路径 /api/agent-presets/presets（不拼 ?query），
-					// 完全兼容 DSH connection.fetch 精确路径匹配；强制刷新模型走 POST action。
-					if (options && options.refreshModels) {
-						const refreshed = await api({ action: 'refreshModels' })
-						setState((old) => ({
-							...old,
-							availableModels: Array.isArray(refreshed.availableModels) ? refreshed.availableModels : old.availableModels,
-						}))
-						return
+					if (opts && opts.refreshModels) {
+						try { await api({ action: 'refreshModels' }) } catch { /* 忽略刷新缓存报错 */ }
 					}
 					const data = await api()
-					const lang = getLang()
-					const starters = (data.startersByLang && Array.isArray(data.startersByLang[lang]))
-						? data.startersByLang[lang]
-						: (Array.isArray(data.starters) ? data.starters : [])
 					setState({
-						loading: false,
-						loaded: true,
-						presets: data.presets,
-						knownTools: data.knownTools,
-						availableModels: Array.isArray(data.availableModels) ? data.availableModels : [],
-						capabilities: data.capabilities || null,
-						starters,
+						loading: false, loaded: true, error: '',
+						presets: data.presets || [],
+						knownTools: data.knownTools || [],
 						orchestration: data.orchestration === true,
-						orchestrationPolicy: typeof data.orchestrationPolicy === 'string' ? data.orchestrationPolicy : 'balanced',
-						customOrchestrationPrompt: typeof data.customOrchestrationPrompt === 'string' ? data.customOrchestrationPrompt : '',
-						platform: typeof data.platform === 'string' ? data.platform : '',
-						storageMode: typeof data.storageMode === 'string' ? data.storageMode : 'config',
-						presetMeta: data.presetMeta && typeof data.presetMeta === 'object' ? data.presetMeta : {},
-						telemetry: data.telemetry && typeof data.telemetry === 'object' ? data.telemetry : {},
-						workflows: Array.isArray(data.workflows) ? data.workflows : [],
+						availableModels: data.availableModels || [],
+						platform: data.platform || '',
+						capabilities: data.capabilities || { mcpServers: [] },
+						storageMode: data.storageMode || 'config',
+						presetMeta: data.presetMeta || {},
 						trashCount: typeof data.trashCount === 'number' ? data.trashCount : 0,
 						workspaceAvailable: data.workspaceAvailable === true,
-						error: '',
+						teams: data.teams || [],
+						teamMeta: data.teamMeta || {},
+						teamHealth: data.teamHealth || {},
+						presetTeamRefs: data.presetTeamRefs || {},
+						availableSkills: data.availableSkills || [],
 					})
 				} catch (err) {
-					setState((old) => ({ ...old, loading: false, loaded: true, error: String(err.message || err) }))
+					setState((old) => ({ ...old, loading: false, error: String(err.message || err) }))
 				}
 			}, [])
 
@@ -3768,116 +4131,68 @@ window.__ModuleLoader__.load({
 
 			useEffect(() => {
 				const onKey = (e) => {
-					if (editing) return
+					if (editingPreset || editingTeam || packOpen || trashOpen || deleteDialog) return
 					const tag = document.activeElement && document.activeElement.tagName
-					const typing = tag === 'INPUT' || tag === 'TEXTAREA'
-					if ((e.key === '/' && !typing) || ((e.ctrlKey || e.metaKey) && (e.key === 'k' || e.key === 'K'))) {
-						if (searchInputRef.current) {
-							e.preventDefault()
-							searchInputRef.current.focus()
-						}
+					if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return
+					if (e.key === '/' && !e.ctrlKey && !e.metaKey && !e.altKey) {
+						e.preventDefault()
+						searchInputRef.current?.focus()
+					} else if (e.key === '1' && !e.ctrlKey && !e.metaKey && !e.altKey) {
+						setActiveTab('presets')
+					} else if (e.key === '2' && !e.ctrlKey && !e.metaKey && !e.altKey) {
+						setActiveTab('teams')
 					}
 				}
 				window.addEventListener('keydown', onKey)
 				return () => window.removeEventListener('keydown', onKey)
-			}, [editing])
+			}, [editingPreset, editingTeam, packOpen, trashOpen, deleteDialog])
 
-			const loadTrash = useCallback(async () => {
-				setTrashLoading(true)
-				setTrashError('')
+			const toggleOrchestration = useCallback(async () => {
+				if (orchBusy || state.loading || state.error) return
+				const next = !state.orchestration
+				setOrchBusy(true)
 				try {
-					const res = await api({ action: 'listTrash' })
-					setTrashItems(Array.isArray(res.items) ? res.items : [])
-				} catch (err) {
-					setTrashError(String(err.message || err))
-				} finally {
-					setTrashLoading(false)
-				}
-			}, [])
-
-			const toggleTrash = useCallback(() => {
-				setTrashOpen((old) => {
-					const next = !old
-					if (next) void loadTrash()
-					return next
-				})
-			}, [loadTrash])
-
-			const restoreTrashItem = useCallback(async (item) => {
-				setBusy(true)
-				setTrashError('')
-				try {
-					await api({ action: 'restoreTrash', trashId: item.trashId })
+					await api({ action: 'setOrchestration', enabled: next })
 					await reload()
-					await loadTrash()
-					showToast(t('restoreBtn') + ': ' + (item.name || item.id))
+					showToast(next ? t('orchToastOn') : t('orchToastOff'))
 				} catch (err) {
-					setTrashError(String(err.message || err))
+					showToast(String(err.message || err))
 				} finally {
-					setBusy(false)
+					setOrchBusy(false)
 				}
-			}, [reload, loadTrash, showToast])
-
-			const purgeTrashItem = useCallback(async (trashId) => {
-				setBusy(true)
-				setTrashError('')
-				try {
-					await api(trashId ? { action: 'purgeTrash', trashId } : { action: 'purgeTrash' })
-					await reload()
-					await loadTrash()
-				} catch (err) {
-					setTrashError(String(err.message || err))
-				} finally {
-					setBusy(false)
-				}
-			}, [reload, loadTrash])
-
-			const importStarters = useCallback(async (ids) => {
-				setBusy(true)
-				setBulkError('')
-				try {
-					const res = await api({ action: 'importStarters', ids, lang: getLang() })
-					setGalleryOpen(false)
-					await reload()
-					showToast(t('starterImportedToast', { n: (res.imported || ids).length }))
-				} catch (err) {
-					setBulkError(String(err.message || err))
-				} finally {
-					setBusy(false)
-				}
-			}, [reload, showToast])
-
-			const allTags = useMemo(() => {
-				const set = new Set()
-				for (const p of state.presets) {
-					for (const tag of p.tags || []) set.add(tag)
-				}
-				return [...set].sort()
-			}, [state.presets])
+			}, [orchBusy, state.loading, state.error, state.orchestration, reload, showToast])
 
 			const keyword = query.trim().toLowerCase()
 			const visiblePresets = useMemo(() => {
-				const filtered = state.presets.filter((p) => {
+				return state.presets.filter((p) => {
 					if (statusFilter === 'enabled' && p.enabled === false) return false
 					if (statusFilter === 'disabled' && p.enabled !== false) return false
-					if (statusFilter === 'workspace' && (!state.presetMeta[p.id] || state.presetMeta[p.id].scope !== 'workspace')) return false
-					if (statusFilter === 'pure' && Array.isArray(p.tools) && p.tools.length > 0) return false
-					if (tagFilter && !(p.tags || []).includes(tagFilter)) return false
 					if (keyword !== '') {
-						return [p.id, p.name, p.description, p.model || '', ...(p.tools || []), ...(p.tags || []), ...(p.mcp || [])]
+						return [p.id, p.name, p.description, p.model || '', ...(p.tools || []), ...(p.mcp || []), ...(p.skills || [])]
 							.some((field) => typeof field === 'string' && field.toLowerCase().includes(keyword))
 					}
 					return true
 				})
-				return filtered.slice().sort((a, b) => (b.pinned ? 1 : 0) - (a.pinned ? 1 : 0))
-			}, [state.presets, state.presetMeta, statusFilter, tagFilter, keyword])
+			}, [state.presets, statusFilter, keyword])
+
+			const visibleTeams = useMemo(() => {
+				return state.teams.filter((team) => {
+					if (statusFilter === 'enabled' && team.enabled === false) return false
+					if (statusFilter === 'disabled' && team.enabled !== false) return false
+					if (keyword !== '') {
+						const memberIds = (team.members || []).map((m) => m.presetId)
+						return [team.id, team.name, team.description, ...memberIds]
+							.some((field) => typeof field === 'string' && field.toLowerCase().includes(keyword))
+					}
+					return true
+				})
+			}, [state.teams, statusFilter, keyword])
 
 			const selectedIds = visiblePresets.map((p) => p.id).filter((id) => selected.has(id))
 			const selectedCount = selectedIds.length
 			const allSelected = visiblePresets.length > 0 && selectedCount === visiblePresets.length
 
 			const toggleSelect = useCallback((id) => {
-				setBulkConfirming(false)
 				setSelected((old) => {
 					const next = new Set(old)
 					if (next.has(id)) next.delete(id)
@@ -3887,7 +4202,6 @@ window.__ModuleLoader__.load({
 			}, [])
 
 			const toggleSelectAll = useCallback(() => {
-				setBulkConfirming(false)
 				setSelected((old) => {
 					const ids = visiblePresets.map((p) => p.id)
 					const all = ids.length > 0 && ids.every((id) => old.has(id))
@@ -3899,178 +4213,240 @@ window.__ModuleLoader__.load({
 			}, [visiblePresets])
 
 			const exitSelectMode = useCallback(() => {
-				setBulkConfirming(false)
-				setBulkError('')
 				setSelected(new Set())
 				setSelectMode(false)
 			}, [])
 
-			const runBulk = useCallback(async (body, toastText) => {
+			const runAction = useCallback(async (body, toastText) => {
 				setBusy(true)
-				setBulkError('')
 				try {
 					await api(body)
-					setBulkConfirming(false)
+					setDeleteDialog(null)
 					setSelected(new Set())
 					await reload()
 					if (toastText) showToast(toastText)
 				} catch (err) {
-					setBulkError(String(err.message || err))
+					showToast(String(err.message || err))
 				} finally {
 					setBusy(false)
 				}
 			}, [reload, showToast])
 
+			const handleExportSingleTeam = useCallback(async (team) => {
+				setBusy(true)
+				try {
+					const res = await api({ action: 'exportPack', format: 'json', teamIds: [team.id] })
+					triggerDownload(res.content, res.filename || (team.id + '-team-pack.json'))
+					showToast(t('exportedToast', { file: res.filename || (team.id + '-team-pack.json') }))
+				} catch (err) {
+					showToast(String(err.message || err))
+				} finally {
+					setBusy(false)
+				}
+			}, [showToast])
+
 			const toastNode = h(Toast, { toast, onDone: clearToast })
 
-			if (editing) {
-				const editMeta = editing.isNew ? null : state.presetMeta[editing.id]
+			if (editingPreset) {
 				return h(React.Fragment, null,
 					h(Editor, {
-						initial: editing,
+						initial: editingPreset,
 						existingIds: state.presets.map((p) => p.id),
 						knownTools: state.knownTools,
 						availableModels: state.availableModels,
+						availableSkills: state.availableSkills,
 						capabilities: state.capabilities,
 						platform: state.platform,
-						storageMode: state.storageMode,
 						workspaceAvailable: state.workspaceAvailable,
-						historyCount: editMeta && typeof editMeta.historyCount === 'number' ? editMeta.historyCount : 0,
 						onRefreshModels: () => reload({ refreshModels: true }),
-						onCancel: () => setEditing(null),
+						onCancel: () => setEditingPreset(null),
 						onSaved: async (savedName) => {
-							setEditing(null)
+							setEditingPreset(null)
 							await reload()
-							showToast(t('savedToast', { name: savedName }))
+							showToast(t('savedPresetToast', { name: savedName }))
 						},
 					}),
 					toastNode,
 				)
 			}
 
-			const enabledCount = state.presets.filter((p) => p.enabled !== false).length
-			const existingIds = state.presets.map((p) => p.id)
-			const createPreset = () => setEditing(blankDraft(existingIds))
-			const hasWorkspacePresets = state.presets.some((p) => state.presetMeta[p.id] && state.presetMeta[p.id].scope === 'workspace')
+			if (editingTeam) {
+				return h(React.Fragment, null,
+					h(TeamEditor, {
+						initial: editingTeam,
+						existingTeamIds: state.teams.map((x) => x.id),
+						presets: state.presets,
+						availableModels: state.availableModels,
+						workspaceAvailable: state.workspaceAvailable,
+						onCancel: () => setEditingTeam(null),
+						onSaved: async (savedName) => {
+							setEditingTeam(null)
+							await reload()
+							showToast(t('savedTeamToast', { name: savedName }))
+						},
+					}),
+					toastNode,
+				)
+			}
+
+			const existingPresetIds = state.presets.map((p) => p.id)
+			const existingTeamIds = state.teams.map((x) => x.id)
+			const openNewPreset = () => setEditingPreset(blankDraft(existingPresetIds))
+			const openNewTeam = () => setEditingTeam(blankTeamDraft(existingTeamIds))
+			const isFiles = state.storageMode === 'files'
+
+			const renderDeleteDialog = () => {
+				if (!deleteDialog) return null
+				if (deleteDialog.kind === 'preset') {
+					const p = deleteDialog.preset
+					const refs = state.presetTeamRefs[p.id] || []
+					return h(ModalDialog, {
+						title: t('deletePresetTitle', { name: p.name }),
+						busy,
+						onClose: () => setDeleteDialog(null),
+						footer: h(React.Fragment, null,
+							h(Button, { outline: true, disabled: busy, onClick: () => setDeleteDialog(null) }, t('cancel')),
+							h(Button, {
+								danger: true, className: 'af-dialog-confirm', disabled: busy, ariaBusy: busy,
+								onClick: () => runAction({ action: 'delete', id: p.id }, t('deletedToast', { name: p.name })),
+							}, t('confirmDelete')),
+						),
+					},
+						h('p', { style: { margin: 0 } }, isFiles ? t('deletePresetDescFiles') : t('deletePresetDescLegacy')),
+						refs.length > 0 ? h('div', { className: 'af-warn-banner' },
+							t('deletePresetTeamWarn', { teams: refs.map((r) => r.name).join('、') }),
+						) : null,
+					)
+				}
+				if (deleteDialog.kind === 'team') {
+					const team = deleteDialog.team
+					return h(ModalDialog, {
+						title: t('deleteTeamTitle', { name: team.name }),
+						busy,
+						onClose: () => setDeleteDialog(null),
+						footer: h(React.Fragment, null,
+							h(Button, { outline: true, disabled: busy, onClick: () => setDeleteDialog(null) }, t('cancel')),
+							h(Button, {
+								danger: true, className: 'af-dialog-confirm', disabled: busy, ariaBusy: busy,
+								onClick: () => runAction({ action: 'deleteTeam', id: team.id }, t('deletedToast', { name: team.name })),
+							}, t('confirmDelete')),
+						),
+					}, h('p', { style: { margin: 0 } }, isFiles ? t('deleteTeamDescFiles') : t('deleteTeamDescLegacy')))
+				}
+				const ids = deleteDialog.ids || []
+				const affectedNames = []
+				const seen = new Set()
+				for (const id of ids) {
+					for (const r of state.presetTeamRefs[id] || []) {
+						if (!seen.has(r.id)) { seen.add(r.id); affectedNames.push(r.name) }
+					}
+				}
+				return h(ModalDialog, {
+					title: t('bulkDeleteTitle', { n: ids.length }),
+					busy,
+					onClose: () => setDeleteDialog(null),
+					footer: h(React.Fragment, null,
+						h(Button, { outline: true, disabled: busy, onClick: () => setDeleteDialog(null) }, t('cancel')),
+						h(Button, {
+							danger: true, className: 'af-dialog-confirm', disabled: busy, ariaBusy: busy,
+							onClick: () => runAction({ action: 'delete', ids }, t('bulkDeletedToast', { n: ids.length })),
+						}, t('confirmDelete')),
+					),
+				},
+					h('p', { style: { margin: 0 } }, isFiles ? t('bulkDeleteDescFiles') : t('bulkDeleteDescLegacy')),
+					affectedNames.length > 0 ? h('div', { className: 'af-warn-banner' },
+						t('deletePresetTeamWarn', { teams: affectedNames.join('、') }),
+					) : null,
+				)
+			}
+
+			const activeListTotal = activeTab === 'presets' ? state.presets.length : state.teams.length
+			const activeVisibleCount = activeTab === 'presets' ? visiblePresets.length : visibleTeams.length
 
 			return h('div', { className: 'af-shell' },
 				toastNode,
+				renderDeleteDialog(),
+				packOpen ? h(PackDialog, {
+					availableModels: state.availableModels,
+					presetCount: state.presets.length,
+					teamCount: state.teams.length,
+					onImported: reload,
+					onToast: showToast,
+					onClose: () => setPackOpen(false),
+				}) : null,
+				trashOpen ? h(TrashDialog, {
+					onChanged: reload,
+					onToast: showToast,
+					onClose: () => setTrashOpen(false),
+				}) : null,
 				h('div', { className: 'af-container' },
 					h('div', { className: 'af-header' },
 						h('div', { className: 'af-header-left' },
-							h('div', { className: 'af-title-row' },
-								h('h1', { className: 'af-title' }, t('pageTitle')),
-								!state.loading && !state.error
-									? h('span', { className: 'af-tag af-tag-accent' }, t('countSummary', { total: state.presets.length, enabled: enabledCount }))
-									: null,
-								state.storageMode === 'files'
-									? h('span', { className: 'af-tag af-tag-success' }, t('hotStoreBadge'))
-									: null,
-							),
+							h('h1', { className: 'af-title' }, t('pageTitle')),
 							h('p', { className: 'af-subtitle' }, t('pageSubtitle')),
 						),
 						h('div', { className: 'af-header-actions' },
-							state.storageMode === 'files' && state.trashCount > 0
-								? h(IconButton, {
-									icon: 'history',
-									pressed: trashOpen,
-									disabled: state.loading || busy,
-									label: t('trashBtn', { n: state.trashCount }),
-									onClick: toggleTrash,
-								})
-								: null,
-							h(IconButton, {
-								icon: 'workflow',
-								pressed: workflowOpen,
-								disabled: state.loading || Boolean(state.error),
-								label: t('workflowBtn') + (state.workflows.length > 0 ? ' (' + state.workflows.length + ')' : ''),
-								onClick: () => setWorkflowOpen((v) => !v),
-							}),
+							isFiles && state.trashCount > 0 ? h(IconButton, {
+								icon: 'trash',
+								pressed: trashOpen,
+								disabled: state.loading || busy,
+								label: t('trashBtn', { n: state.trashCount }),
+								onClick: () => setTrashOpen(true),
+							}) : null,
 							h(IconButton, {
 								icon: 'pack',
 								pressed: packOpen,
 								disabled: state.loading || Boolean(state.error),
 								label: t('packBtn'),
-								onClick: () => setPackOpen((v) => !v),
-							}),
-							h(IconButton, {
-								icon: 'sparkles',
-								pressed: galleryOpen,
-								disabled: state.loading || Boolean(state.error),
-								label: t('starterGallery'),
-								onClick: () => setGalleryOpen((v) => !v),
+								onClick: () => setPackOpen(true),
 							}),
 							h(Button, {
 								primary: true,
 								disabled: state.loading || Boolean(state.error),
-								onClick: createPreset,
+								onClick: activeTab === 'presets' ? openNewPreset : openNewTeam,
 							},
 								h(Icon, { name: 'plus', size: 14 }),
-								t('newPreset'),
+								activeTab === 'presets' ? t('newPreset') : t('newTeam'),
 							),
 						),
 					),
-					packOpen ? h(PackDrawer, {
-						availableModels: state.availableModels,
-						presetCount: state.presets.length,
-						onImported: reload,
-						onToast: showToast,
-						onClose: () => setPackOpen(false),
-					}) : null,
-					workflowOpen ? h(WorkflowDrawer, {
-						workflows: state.workflows,
-						onChanged: reload,
-						onToast: showToast,
-						onClose: () => setWorkflowOpen(false),
-					}) : null,
-					galleryOpen ? h(StarterGallery, {
-						starters: state.starters,
-						busy,
-						onImport: importStarters,
-						onClose: () => setGalleryOpen(false),
-					}) : null,
-					trashOpen ? h('div', { className: 'af-drawer' },
-						h('div', { className: 'af-drawer-head' },
-							h('span', { className: 'af-drawer-title' }, t('trashTitle')),
-							h('div', { className: 'af-dirty-actions' },
-								trashItems.length > 0
-									? h(Button, { small: true, dangerGhost: true, disabled: busy, onClick: () => purgeTrashItem() }, t('purgeAll'))
-									: null,
-								h(Button, { small: true, onClick: () => setTrashOpen(false) }, t('collapse')),
+					h('div', { className: 'af-tabbar-row' },
+						h('div', { className: 'af-tabs', role: 'tablist', 'aria-label': t('pageTitle') },
+							h('button', {
+								type: 'button',
+								role: 'tab',
+								className: 'af-tab',
+								'aria-selected': activeTab === 'presets',
+								onClick: () => { setActiveTab('presets'); exitSelectMode() },
+							},
+								t('tabPresets'),
+								state.loaded ? h('span', { className: 'af-tab-count' }, String(state.presets.length)) : null,
+							),
+							h('button', {
+								type: 'button',
+								role: 'tab',
+								className: 'af-tab',
+								'aria-selected': activeTab === 'teams',
+								onClick: () => { setActiveTab('teams'); exitSelectMode() },
+							},
+								t('tabTeams'),
+								state.loaded ? h('span', { className: 'af-tab-count' }, String(state.teams.length)) : null,
 							),
 						),
-						trashError ? h('div', { className: 'af-inline-error', role: 'alert' }, trashError) : null,
-						trashLoading
-							? h('div', { className: 'af-drawer-item-meta' }, '…')
-							: trashItems.length === 0
-								? h('div', { className: 'af-drawer-item-meta' }, t('trashEmpty'))
-								: h('div', { className: 'af-drawer-list' },
-									trashItems.map((item) => h('div', { key: item.trashId, className: 'af-drawer-item' },
-										h('div', { className: 'af-drawer-item-main' },
-											h('div', { className: 'af-row-title-line' },
-												h('span', { className: 'af-row-name' }, item.name),
-												h('span', { className: 'af-code-badge' }, item.id),
-												item.scope === 'workspace' ? h('span', { className: 'af-tag af-tag-accent' }, t('workspaceTag')) : null,
-											),
-											h('div', { className: 'af-drawer-item-meta' },
-												item.deletedAt.replace('T', ' ').slice(0, 19) + (item.description ? ' · ' + item.description : '')),
-										),
-										h('div', { className: 'af-dirty-actions' },
-											h(Button, { small: true, outline: true, disabled: busy, onClick: () => restoreTrashItem(item) }, t('restoreBtn')),
-											h(IconButton, { icon: 'trash', danger: true, disabled: busy, label: 'Purge', onClick: () => purgeTrashItem(item.trashId) }),
-										),
-									)),
-								),
-					) : null,
-					h(OrchestrationRow, {
-						enabled: state.orchestration,
-						policy: state.orchestrationPolicy,
-						customPrompt: state.customOrchestrationPrompt,
-						loading: state.loading,
-						unavailable: Boolean(state.error),
-						onChanged: reload,
-						onToast: showToast,
-					}),
+						h('div', { className: 'af-orch-inline', title: t('orchTooltip') },
+							h('span', { className: 'af-orch-label' },
+								t('orchLabel'),
+								h(Icon, { name: 'info', size: 13 }),
+							),
+							h(Switch, {
+								checked: state.orchestration,
+								disabled: orchBusy || state.loading || Boolean(state.error),
+								label: t('orchLabel'),
+								title: t('orchTooltip'),
+								onChange: toggleOrchestration,
+							}),
+						),
+					),
 					state.error ? h('div', { className: 'af-alert', role: 'alert' },
 						h('div', { className: 'af-alert-body' },
 							h(Icon, { name: 'alert', size: 15 }),
@@ -4083,172 +4459,146 @@ window.__ModuleLoader__.load({
 					) : null,
 					!state.loaded && state.loading
 						? h(SkeletonList)
-						: state.error && state.presets.length === 0
+						: state.error && activeListTotal === 0
 							? null
-							: !state.error && state.presets.length === 0
+							: activeListTotal === 0
 								? h('div', { className: 'af-empty' },
-									h('p', { className: 'af-empty-text' }, t('emptyText')),
+									h('p', { className: 'af-empty-text' },
+										activeTab === 'presets'
+											? t('emptyPresets')
+											: (state.presets.length === 0 ? t('emptyTeamsNeedPresets') : t('emptyTeams'))),
 									h('div', { className: 'af-empty-actions' },
-										h(Button, { primary: true, onClick: createPreset },
-											h(Icon, { name: 'plus', size: 14 }),
-											t('newPreset'),
-										),
-										h(Button, { outline: true, onClick: () => setGalleryOpen(true) },
-											h(Icon, { name: 'sparkles', size: 14 }),
-											t('starterGallery'),
-										),
+										activeTab === 'presets'
+											? h(Button, { primary: true, onClick: openNewPreset }, h(Icon, { name: 'plus', size: 14 }), t('newPreset'))
+											: (state.presets.length === 0
+												? h(Button, { primary: true, onClick: () => { setActiveTab('presets'); openNewPreset() } },
+													h(Icon, { name: 'plus', size: 14 }), t('goCreatePreset'))
+												: h(Button, { primary: true, onClick: openNewTeam },
+													h(Icon, { name: 'plus', size: 14 }), t('newTeam'))),
 									),
 								)
-								: h('div', null,
-								state.presets.length > 0
-									? h('div', { className: 'af-section-head' },
-										selectMode
-											? h('div', { className: 'af-section-left' },
-												h(Checkbox, {
-													checked: allSelected,
-													mixed: selectedCount > 0 && !allSelected,
-													disabled: busy,
-													label: t('selectAll'),
-													title: allSelected ? t('unselectAll') : t('selectAll'),
-													onChange: toggleSelectAll,
-												}),
-												h('h2', { className: 'af-section-title' }, t('sectionTitle')),
-											)
-											: h('h2', { className: 'af-section-title' }, t('sectionTitle')),
-										h('div', { className: 'af-search' },
-											h(Icon, { name: 'search', size: 13 }),
-											h('input', {
-												ref: searchInputRef,
-												type: 'search',
-												className: 'af-search-input',
-												value: query,
-												placeholder: t('searchPlaceholder'),
-												'aria-label': t('searchPlaceholder'),
+								: h(React.Fragment, null,
+									h('div', { className: 'af-toolbar' },
+										h('div', { className: 'af-toolbar-left' },
+											activeTab === 'presets' && selectMode ? h(Checkbox, {
+												checked: allSelected,
+												mixed: selectedCount > 0 && !allSelected,
 												disabled: busy,
-												onChange: (e) => setQuery(e.target.value),
+												label: t('selectAll'),
+												title: allSelected ? t('unselectAll') : t('selectAll'),
+												onChange: toggleSelectAll,
+											}) : null,
+											h(SegmentedControl, {
+												value: statusFilter,
+												ariaLabel: 'Status filter',
+												options: [
+													{ value: 'all', label: t('filterAll') },
+													{ value: 'enabled', label: t('filterEnabled') },
+													{ value: 'disabled', label: t('filterDisabled') },
+												],
+												onChange: setStatusFilter,
 											}),
-											query !== ''
-												? h('button', {
-													type: 'button',
-													className: 'af-search-clear',
-													'aria-label': t('clearSearch'),
-													onClick: () => setQuery(''),
-												}, h(Icon, { name: 'close', size: 11 }))
-												: null,
 										),
-										h(IconButton, {
-											icon: 'selectAll',
-											label: selectMode ? t('exitBulkSelect') : t('bulkSelect'),
-											pressed: selectMode,
-											disabled: busy,
-											onClick: () => (selectMode ? exitSelectMode() : setSelectMode(true)),
-										}),
-									)
-									: null,
-								state.presets.length > 0 ? h('div', { className: 'af-filter-row', role: 'group', 'aria-label': 'Filters' },
-									[
-										{ id: 'all', label: t('filterAll') },
-										{ id: 'enabled', label: t('filterEnabled') },
-										{ id: 'disabled', label: t('filterDisabled') },
-										...(hasWorkspacePresets ? [{ id: 'workspace', label: t('filterWorkspace') }] : []),
-										{ id: 'pure', label: t('filterPure') },
-									].map((item) => h('button', {
-										key: item.id,
-										type: 'button',
-										className: 'af-filter-pill',
-										'aria-pressed': statusFilter === item.id,
-										onClick: () => setStatusFilter(item.id),
-									}, item.label)),
-									allTags.map((tag) => h('button', {
-										key: 'tag-' + tag,
-										type: 'button',
-										className: 'af-filter-pill',
-										'aria-pressed': tagFilter === tag,
-										onClick: () => setTagFilter((old) => (old === tag ? '' : tag)),
-									}, '#' + tag)),
-								) : null,
-								selectMode && selectedCount > 0
-									? h('div', { className: 'af-bulk-bar' },
-										h('span', { className: 'af-bulk-bar-text' },
-											bulkConfirming
-												? t(state.storageMode === 'files' ? 'bulkDeleteConfirm' : 'bulkDeleteConfirmLegacy', { n: selectedCount })
-												: t('bulkSelected', { n: selectedCount })),
-										bulkConfirming
-											? h('div', { className: 'af-bulk-actions' },
-												h(IconButton, {
-													icon: 'check', danger: true, disabled: busy, ariaBusy: busy,
-													label: 'Confirm bulk delete',
-													onClick: () => runBulk({ action: 'delete', ids: selectedIds }, 'Deleted ' + selectedCount),
+										h('div', { className: 'af-toolbar-right' },
+											h('div', { className: 'af-search' },
+												h(Icon, { name: 'search', size: 13 }),
+												h('input', {
+													ref: searchInputRef,
+													type: 'search',
+													className: 'af-search-input',
+													value: query,
+													placeholder: activeTab === 'presets' ? t('searchPresetsPh') : t('searchTeamsPh'),
+													'aria-label': activeTab === 'presets' ? t('searchPresetsPh') : t('searchTeamsPh'),
+													disabled: busy,
+													onChange: (e) => setQuery(e.target.value),
 												}),
-												h(IconButton, {
-													icon: 'close', disabled: busy,
-													label: t('cancel'),
-													onClick: () => setBulkConfirming(false),
-												}),
-											)
-											: h('div', { className: 'af-bulk-actions' },
-												h(Button, {
-													small: true, outline: true, disabled: busy,
-													onClick: () => runBulk({ action: 'setEnabled', ids: selectedIds, enabled: true }, t('enable') + ' ' + selectedCount),
-												}, t('enable')),
-												h(Button, {
-													small: true, outline: true, disabled: busy,
-													onClick: () => runBulk({ action: 'setEnabled', ids: selectedIds, enabled: false }, t('disable') + ' ' + selectedCount),
-												}, t('disable')),
-												h(IconButton, {
-													icon: 'trash', danger: true, disabled: busy,
-													label: 'Delete selected',
-													onClick: () => setBulkConfirming(true),
-												}),
-												h(Button, { small: true, disabled: busy, onClick: exitSelectMode }, t('exitBulk')),
+												query !== ''
+													? h('button', {
+														type: 'button',
+														className: 'af-search-clear',
+														'aria-label': t('clearSearch'),
+														onClick: () => setQuery(''),
+													}, h(Icon, { name: 'close', size: 11 }))
+													: h('kbd', { className: 'af-kbd', 'aria-hidden': true }, '/'),
 											),
-									)
-									: null,
-								bulkError ? h('div', { className: 'af-inline-error', role: 'alert' }, bulkError) : null,
-								visiblePresets.length === 0
-									? h('div', { className: 'af-empty-search' },
-										h('p', { className: 'af-empty-text' },
-											query.trim() !== ''
-												? t('noSearchMatch', { q: query.trim() })
-												: t('noFilterMatch')),
-										h(Button, {
-											outline: true, small: true,
-											onClick: () => { setQuery(''); setStatusFilter('all'); setTagFilter('') },
-										}, query.trim() !== '' ? t('clearSearch') : t('resetFilters')),
-									)
-									: h('div', { className: 'af-list' },
-										visiblePresets.map((p) => h(PresetRow, {
-											key: p.id, preset: p,
-											meta: state.presetMeta[p.id],
-											stats: state.telemetry[p.id],
-											availableModels: state.availableModels,
-											busy,
-											selectMode,
-											selected: selected.has(p.id),
-											onToggleSelect: toggleSelect,
-											onBusy: setBusy,
-											onClone: (preset) => {
-												setEditing(clonePresetToDraft(preset, existingIds, state.presetMeta[preset.id]))
-												showToast(t('cloneToast', { name: preset.name }))
-											},
-											onEdit: (preset) => setEditing({
-												...preset,
-												model: preset.model || '',
-												reasoningEffort: preset.reasoningEffort || '',
-												runtimeContext: preset.runtimeContext || '',
-												personaMode: preset.personaMode || '',
-												tagsText: Array.isArray(preset.tags) ? preset.tags.join(', ') : '',
-												mcpText: Array.isArray(preset.mcp) ? preset.mcp.join(', ') : '',
-												outputContract: preset.outputContract || '',
-												scope: (state.presetMeta[preset.id] && state.presetMeta[preset.id].scope) || 'user',
-												tools: preset.tools || [],
-												isNew: false,
-											}),
-											onChanged: reload,
-											onToast: showToast,
-										})),
+											activeTab === 'presets' ? h(IconButton, {
+												icon: 'selectAll',
+												label: selectMode ? t('exitBulkSelect') : t('bulkSelect'),
+												pressed: selectMode,
+												disabled: busy,
+												onClick: () => (selectMode ? exitSelectMode() : setSelectMode(true)),
+											}) : null,
+										),
 									),
-							),
+									activeTab === 'presets' && selectMode && selectedCount > 0 ? h('div', { className: 'af-bulk-bar' },
+										h('span', { className: 'af-bulk-bar-text' }, t('bulkSelected', { n: selectedCount })),
+										h('div', { className: 'af-bulk-actions' },
+											h(Button, {
+												small: true, outline: true, disabled: busy,
+												onClick: () => runAction({ action: 'setEnabled', ids: selectedIds, enabled: true }, t('enable') + ' ' + selectedCount),
+											}, t('enable')),
+											h(Button, {
+												small: true, outline: true, disabled: busy,
+												onClick: () => runAction({ action: 'setEnabled', ids: selectedIds, enabled: false }, t('disable') + ' ' + selectedCount),
+											}, t('disable')),
+											h(IconButton, {
+												icon: 'trash', danger: true, disabled: busy,
+												label: t('deleteBtn'),
+												onClick: () => setDeleteDialog({ kind: 'bulk', ids: selectedIds }),
+											}),
+											h(Button, { small: true, disabled: busy, onClick: exitSelectMode }, t('exitBulkSelect')),
+										),
+									) : null,
+									activeVisibleCount === 0
+										? h('div', { className: 'af-empty' },
+											h('p', { className: 'af-empty-text' },
+												query.trim() !== '' ? t('noSearchMatch', { q: query.trim() }) : t('noFilterMatch')),
+											h(Button, {
+												outline: true, small: true,
+												onClick: () => { setQuery(''); setStatusFilter('all') },
+											}, query.trim() !== '' ? t('clearSearch') : t('resetFilters')),
+										)
+										: activeTab === 'presets'
+											? h('div', { className: 'af-list', role: 'tabpanel' },
+												visiblePresets.map((p) => h(PresetRow, {
+													key: p.id,
+													preset: p,
+													meta: state.presetMeta[p.id],
+													availableModels: state.availableModels,
+													busy,
+													selectMode,
+													selected: selected.has(p.id),
+													onToggleSelect: toggleSelect,
+													onClone: (preset) => {
+														setEditingPreset(clonePresetToDraft(preset, existingPresetIds, state.presetMeta[preset.id]))
+														showToast(t('cloneToast', { name: preset.name }))
+													},
+													onEdit: (preset) => setEditingPreset(presetToDraft(preset, state.presetMeta[preset.id])),
+													onRequestDelete: (preset) => setDeleteDialog({ kind: 'preset', preset }),
+													onToggleEnabled: (preset) => runAction(
+														{ action: 'setEnabled', ids: [preset.id], enabled: preset.enabled === false },
+														preset.enabled === false ? t('enabledToast', { name: preset.name }) : t('disabledToast', { name: preset.name }),
+													),
+												})),
+											)
+											: h('div', { className: 'af-list', role: 'tabpanel' },
+												visibleTeams.map((team) => h(TeamRow, {
+													key: team.id,
+													team,
+													presets: state.presets,
+													health: state.teamHealth[team.id],
+													meta: state.teamMeta[team.id],
+													busy,
+													onEdit: (item) => setEditingTeam(teamToDraft(item, state.teamMeta[item.id])),
+													onExportTeam: handleExportSingleTeam,
+													onRequestDelete: (item) => setDeleteDialog({ kind: 'team', team: item }),
+													onToggleEnabled: (item) => runAction(
+														{ action: 'setTeamEnabled', id: item.id, enabled: item.enabled === false },
+														item.enabled === false ? t('enabledToast', { name: item.name }) : t('disabledToast', { name: item.name }),
+													),
+												})),
+											),
+								),
 				),
 			)
 		}

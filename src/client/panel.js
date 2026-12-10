@@ -1,243 +1,71 @@
-/** 管理列表行（4.1）。 */
+/** 精简子智能体列表行（4.1 纯排版，零胶囊风暴，桌面悬停显操作 / 触屏常显）。 */
 function PresetRow(props) {
 	const p = props.preset
 	const busy = props.busy === true
-	const [confirming, setConfirming] = useState(false)
-	const [error, setError] = useState('')
-
-	const run = async (body, toastText) => {
-		props.onBusy?.(true)
-		setError('')
-		try {
-			await api(body)
-			setConfirming(false)
-			await props.onChanged()
-			if (toastText) props.onToast?.(toastText)
-		} catch (err) {
-			setError(String(err.message || err))
-		} finally {
-			props.onBusy?.(false)
-		}
-	}
-
-	const matchedModel = p.model
-		? (props.availableModels || []).find((m) => m.value === p.model)
-		: null
-	const matchedEffort = p.reasoningEffort && matchedModel && matchedModel.reasoningEfforts
-		? matchedModel.reasoningEfforts.find((e) => e.id === p.reasoningEffort)
-		: null
-
 	const selectMode = props.selectMode === true
-	const stats = props.stats
+	const archetype = detectPresetArchetype(p)
+	const metaLine = formatPresetMetaLine(p, props.availableModels, props.meta)
+	const toolsTip = Array.isArray(p.tools) && p.tools.length > 0 ? p.tools.join(', ') : t('pureReasoningMeta')
+
 	return h('div', {
 		className: 'af-row'
-			+ (p.enabled ? '' : ' af-row-disabled')
+			+ (p.enabled === false ? ' af-row-disabled' : '')
 			+ (selectMode && props.selected ? ' af-row-selected' : ''),
 	},
-		selectMode
-			? h('div', { className: 'af-row-lead' },
-				h(Checkbox, {
-					checked: props.selected === true,
-					disabled: busy,
-					label: p.name,
-					onChange: () => props.onToggleSelect?.(p.id),
-				}),
-			)
-			: null,
+		h('div', { className: 'af-row-lead' },
+			selectMode ? h(Checkbox, {
+				checked: props.selected === true,
+				disabled: busy,
+				label: p.name,
+				onChange: () => props.onToggleSelect?.(p.id),
+			}) : null,
+			h(LeadGlyph, { archetype }),
+		),
 		h('div', { className: 'af-row-main' },
-			h('div', { className: 'af-row-title-line' },
+			h('div', { className: 'af-row-head' },
 				h('button', {
 					type: 'button',
 					className: 'af-row-hit',
 					disabled: busy,
 					onClick: () => props.onEdit(p),
 				}, p.name),
-				h('span', { className: 'af-code-badge' }, p.id),
-				p.pinned ? h('span', { className: 'af-tag af-tag-warn' }, t('pinnedTag')) : null,
-				h('span', { className: 'af-capsule', title: p.model || t('inheritMainModelFull') },
-					h(Icon, { name: 'cpu', size: 12 }),
-					matchedModel ? matchedModel.label : (p.model ? p.model : t('inheritMainModel')),
-				),
-				p.reasoningEffort
-					? h('span', { className: 'af-capsule', title: t('effortPrefix') + p.reasoningEffort },
-						t('effortPrefix') + (matchedEffort ? matchedEffort.name : p.reasoningEffort))
-					: null,
-				props.meta && props.meta.scope === 'workspace'
-					? h('span', { className: 'af-tag af-tag-accent' },
-						props.meta.overridesUser ? t('workspaceOverrideTag') : t('workspaceTag'))
-					: null,
-				stats && stats.dispatches > 0
-					? h('span', { className: 'af-tag' }, t('runsBadge', { n: stats.dispatches, rate: stats.successRate ?? 100 }))
-					: null,
-				stats && stats.stale
-					? h('span', { className: 'af-tag af-tag-warn' }, t('staleTag'))
-					: null,
-				...(Array.isArray(p.tags) ? p.tags.map((tag) => h('span', { key: 'tag-' + tag, className: 'af-tag' }, '#' + tag)) : []),
-				!p.enabled ? h('span', { className: 'af-tag' }, t('disabledTag')) : null,
+				h('span', { className: 'af-row-slug' }, p.id),
+				p.enabled === false ? h('span', { className: 'af-status-muted' }, t('disabledTag')) : null,
 			),
 			h('p', { className: 'af-row-desc' }, p.description),
-			h('div', { className: 'af-tools-row' },
-				p.tools && p.tools.length > 0
-					? p.tools.map((tool) => h('span', { key: tool, className: 'af-tool-tag' }, tool))
-					: h('span', { className: 'af-tool-tag af-tool-tag-muted' }, t('pureReasoningTag')),
-				...(Array.isArray(p.mcp) ? p.mcp.map((m) => h('span', { key: 'mcp-' + m, className: 'af-tag af-tag-accent' }, 'mcp:' + m)) : []),
-			),
-			error ? h('div', { className: 'af-inline-error', role: 'alert' }, error) : null,
+			h('div', { className: 'af-row-meta', title: toolsTip }, metaLine),
 		),
 		h('div', {
 			className: 'af-row-end',
 			onClick: (e) => e.stopPropagation(),
-			onKeyDown: (e) => {
-				if (e.key === 'Escape' && confirming && !busy) {
-					e.stopPropagation()
-					setConfirming(false)
-				}
-			},
 		},
-			h(IconButton, {
-				icon: 'star',
-				pressed: p.pinned === true,
-				disabled: busy,
-				label: p.pinned ? t('unpinBtn') : t('pinBtn'),
-				onClick: () => run(
-					{ action: 'setPinned', id: p.id, pinned: !p.pinned },
-					(p.pinned ? t('unpinBtn') : t('pinBtn')) + ': ' + p.name,
-				),
-			}),
-			h(IconButton, {
-				icon: 'copy',
-				disabled: busy,
-				label: t('cloneBtn'),
-				onClick: () => props.onClone?.(p),
-			}),
-			h(Switch, {
-				checked: p.enabled,
-				disabled: busy,
-				label: (p.enabled ? t('disable') : t('enable')) + ' ' + p.name,
-				onChange: () => run(
-					{ action: 'setEnabled', ids: [p.id], enabled: !p.enabled },
-					(p.enabled ? t('disable') : t('enable')) + ': ' + p.name,
-				),
-			}),
-			confirming
-				? h(React.Fragment, null,
-					h(IconButton, {
-						icon: 'check', danger: true, disabled: busy, ariaBusy: busy,
-						label: 'Confirm delete ' + p.name,
-						onClick: () => run({ action: 'delete', id: p.id }, 'Deleted: ' + p.name),
-					}),
-					h(IconButton, {
-						icon: 'close', disabled: busy,
-						label: t('cancel'),
-						onClick: () => setConfirming(false),
-					}),
-				)
-				: h(IconButton, {
-					icon: 'trash', danger: true, disabled: busy,
-					label: 'Delete ' + p.name,
-					onClick: () => setConfirming(true),
-				}),
-		),
-	)
-}
-
-/** 编排模式与策略设置行（4.2）。 */
-function OrchestrationRow(props) {
-	const [busy, setBusy] = useState(false)
-	const [error, setError] = useState('')
-	const [customDraft, setCustomDraft] = useState(props.customPrompt || '')
-	const enabled = props.enabled === true
-	const policy = props.policy || 'balanced'
-	const unavailable = props.unavailable === true
-
-	useEffect(() => {
-		setCustomDraft(props.customPrompt || '')
-	}, [props.customPrompt])
-
-	const saveOrch = async (nextEnabled, nextPolicy, nextCustom, toastText) => {
-		setBusy(true)
-		setError('')
-		try {
-			await api({
-				action: 'setOrchestration',
-				enabled: nextEnabled,
-				policy: nextPolicy,
-				customPrompt: nextCustom,
-			})
-			await props.onChanged()
-			if (toastText) props.onToast?.(toastText)
-		} catch (err) {
-			setError(String(err.message || err))
-		} finally {
-			setBusy(false)
-		}
-	}
-
-	const statusClass = busy
-		? 'af-tag af-tag-warn'
-		: unavailable
-			? 'af-tag'
-			: enabled
-				? 'af-tag af-tag-success'
-				: 'af-tag'
-	const statusText = busy ? t('orchSaving') : unavailable ? t('orchUnknown') : enabled ? t('orchOn') : t('orchOff')
-
-	const policyOptions = [
-		{ value: 'balanced', label: t('policyBalanced'), sub: '' },
-		{ value: 'strict-review', label: t('policyStrict'), sub: '' },
-		{ value: 'parallel-explore', label: t('policyParallel'), sub: '' },
-		{ value: 'custom', label: t('policyCustom'), sub: '' },
-	]
-
-	return h('div', { style: { display: 'flex', flexDirection: 'column', gap: 10 } },
-		h('div', { className: 'af-setting-row' },
-			h('div', { className: 'af-setting-main' },
-				h('div', { className: 'af-setting-title-row' },
-					h('span', { className: 'af-setting-title' }, t('orchTitle')),
-					h('span', { className: statusClass }, statusText),
-				),
-				h('p', { className: 'af-setting-desc' }, t('orchDesc')),
-				error ? h('div', { className: 'af-inline-error', role: 'alert' }, error) : null,
-			),
-			h(Switch, {
-				checked: enabled,
-				disabled: busy || props.loading || unavailable,
-				label: t('orchTitle'),
-				onChange: () => saveOrch(!enabled, policy, customDraft, !enabled ? t('orchToastOn') : t('orchToastOff')),
-			}),
-		),
-		enabled ? h('div', { className: 'af-drawer' },
-			h(Field, { label: t('policyLabel') },
-				h(OptionSelect, {
-					value: policy,
-					options: policyOptions,
-					ariaLabel: t('policyLabel'),
-					disabled: busy || unavailable,
-					searchable: false,
-					onChange: (nextPolicy) => saveOrch(true, nextPolicy, customDraft, t('savePolicy')),
-				}),
-			),
-			policy === 'custom' ? h('div', { style: { display: 'flex', flexDirection: 'column', gap: 8 } },
-				h('textarea', {
-					className: 'af-textarea af-textarea-sm',
-					value: customDraft,
+			h('div', { className: 'af-row-hover-actions' },
+				h(IconButton, {
+					icon: 'copy',
 					disabled: busy,
-					placeholder: t('policyCustomPh'),
-					onChange: (e) => setCustomDraft(e.target.value),
+					label: t('cloneBtn'),
+					onClick: () => props.onClone?.(p),
 				}),
-				h('div', { style: { display: 'flex', justifyContent: 'flex-end' } },
-					h(Button, {
-						small: true, primary: true, disabled: busy,
-						onClick: () => saveOrch(true, 'custom', customDraft, t('savePolicy')),
-					}, t('savePolicy')),
-				),
-			) : null,
-		) : null,
+				h(IconButton, {
+					icon: 'trash',
+					danger: true,
+					disabled: busy,
+					label: t('deleteBtn') + ' ' + p.name,
+					onClick: () => props.onRequestDelete?.(p),
+				}),
+			),
+			h(Switch, {
+				checked: p.enabled !== false,
+				disabled: busy,
+				label: (p.enabled !== false ? t('disable') : t('enable')) + ' ' + p.name,
+				onChange: () => props.onToggleEnabled?.(p),
+			}),
+		),
 	)
 }
 
-/** Preset Pack 导入导出抽屉（安全审计 + 模型重映射）。 */
-function PackDrawer(props) {
+/** 宿主 5.7 导入 / 导出预设包对话框（支持预设 + 自包含团队包 + 权限审计 + 模型重映射）。 */
+function PackDialog(props) {
 	const [rawText, setRawText] = useState('')
 	const [busy, setBusy] = useState(false)
 	const [error, setError] = useState('')
@@ -253,23 +81,13 @@ function PackDrawer(props) {
 		...availableModels.map((m) => ({ value: m.value, label: m.label, sub: m.value })),
 	]
 
-	const handleExport = async () => {
+	const handleExportAll = async () => {
 		setBusy(true)
 		setError('')
 		try {
-			const res = await api({ action: 'exportPack', format: 'json', includeWorkflows: true })
-			if (typeof Blob !== 'undefined' && typeof URL !== 'undefined') {
-				const blob = new Blob([res.content], { type: 'application/json;charset=utf-8' })
-				const href = URL.createObjectURL(blob)
-				const a = document.createElement('a')
-				a.href = href
-				a.download = res.filename || 'agent-presets-pack.json'
-				document.body.appendChild(a)
-				a.click()
-				a.remove()
-				URL.revokeObjectURL(href)
-			}
-			props.onToast?.(t('exportedToast', { file: res.filename || 'pack.json' }))
+			const res = await api({ action: 'exportPack', format: 'json', includeTeams: true })
+			triggerDownload(res.content, res.filename || 'agent-presets-pack.json')
+			props.onToast?.(t('exportedToast', { file: res.filename || 'agent-presets-pack.json' }))
 		} catch (err) {
 			setError(String(err.message || err))
 		} finally {
@@ -304,28 +122,34 @@ function PackDrawer(props) {
 				conflictMode,
 				modelMap,
 				stripHighRisk,
-				importWorkflows: true,
+				importTeams: true,
 			})
-			setInspection(null)
-			setRawText('')
 			await props.onImported?.()
-			props.onToast?.(t('importedToast', { n: (res.imported || []).length, s: (res.skipped || []).length }))
+			props.onToast?.(t('importedToast', {
+				p: (res.imported || []).length,
+				t: (res.importedTeams || []).length,
+			}))
+			props.onClose?.()
 		} catch (err) {
 			setError(String(err.message || err))
-		} finally {
 			setBusy(false)
 		}
 	}
 
-	return h('div', { className: 'af-drawer' },
-		h('div', { className: 'af-drawer-head' },
-			h('span', { className: 'af-drawer-title' }, t('packTitle')),
-			h('div', { className: 'af-dirty-actions' },
-				h(Button, { small: true, outline: true, disabled: busy || props.presetCount === 0, onClick: handleExport },
-					h(Icon, { name: 'pack', size: 12 }), t('exportJsonBtn')),
-				h(Button, { small: true, onClick: props.onClose }, t('collapse')),
-			),
+	return h(ModalDialog, {
+		title: t('packTitle'),
+		wide: true,
+		busy,
+		onClose: props.onClose,
+		footer: h(React.Fragment, null,
+			h(Button, { outline: true, disabled: busy || (props.presetCount === 0 && props.teamCount === 0), onClick: handleExportAll },
+				h(Icon, { name: 'pack', size: 13 }), t('exportAllBtn')),
+			h(Button, { outline: true, disabled: busy, onClick: props.onClose }, t('close')),
+			inspection
+				? h(Button, { primary: true, className: 'af-dialog-confirm', disabled: busy, ariaBusy: busy, onClick: handleApplyImport }, t('confirmImportBtn'))
+				: h(Button, { primary: true, disabled: busy || !rawText.trim(), ariaBusy: busy, onClick: handleInspect }, t('inspectBtn')),
 		),
+	},
 		h('input', {
 			ref: fileInputRef,
 			type: 'file',
@@ -339,6 +163,9 @@ function PackDrawer(props) {
 				reader.readAsText(file)
 			},
 		}),
+		h('div', { style: { display: 'flex', justifyContent: 'flex-start' } },
+			h(Button, { small: true, outline: true, disabled: busy, onClick: () => fileInputRef.current && fileInputRef.current.click() }, t('uploadFileBtn')),
+		),
 		h('textarea', {
 			className: 'af-textarea af-textarea-sm',
 			value: rawText,
@@ -346,27 +173,23 @@ function PackDrawer(props) {
 			placeholder: t('importPh'),
 			onChange: (e) => { setRawText(e.target.value); setInspection(null) },
 		}),
-		h('div', { className: 'af-drawer-head' },
-			h(Button, { small: true, outline: true, disabled: busy, onClick: () => fileInputRef.current && fileInputRef.current.click() }, t('uploadFileBtn')),
-			h(Button, { small: true, primary: true, disabled: busy || !rawText.trim(), onClick: handleInspect }, t('inspectBtn')),
-		),
 		error ? h('div', { className: 'af-inline-error', role: 'alert' }, error) : null,
-		inspection ? h('div', { className: 'af-drawer-list' },
-			inspection.securityReport && inspection.securityReport.length > 0 ? h('div', { className: 'af-lint-box' },
-				h('div', { className: 'af-lint-head' },
-					h('span', { className: 'af-tag af-tag-warn' }, t('securityAuditTitle')),
-				),
-				inspection.securityReport.map((item) => h('div', { key: item.id, className: 'af-lint-item af-lint-warn' },
-					h('span', null, item.name + ' (' + item.id + '): ' + item.flags.join(' / ')),
-					h('span', { className: 'af-tag' }, item.risk.toUpperCase()),
-				)),
-				h('label', { style: { display: 'inline-flex', alignItems: 'center', gap: 8, fontSize: 12 } },
+		inspection ? h(React.Fragment, null,
+			h('div', { className: 'af-num' }, t('packSummary', {
+				p: (inspection.presets || []).length,
+				t: (inspection.teams || []).length,
+			})),
+			inspection.securityReport && inspection.securityReport.length > 0 ? h('div', { className: 'af-warn-banner' },
+				h('div', { style: { fontWeight: 500, marginBottom: 4 } }, t('securityAuditTitle')),
+				inspection.securityReport.map((item) => h('div', { key: item.id, style: { fontSize: 12 } },
+					item.name + ' (' + item.id + '): ' + item.flags.join(' / '))),
+				h('label', { style: { display: 'inline-flex', alignItems: 'center', gap: 8, marginTop: 8, fontSize: 12 } },
 					h(Checkbox, { checked: stripHighRisk, label: t('stripHighRiskLabel'), onChange: () => setStripHighRisk((v) => !v) }),
 					h('span', null, t('stripHighRiskLabel')),
 				),
 			) : null,
-			inspection.unavailableModels && inspection.unavailableModels.length > 0 ? h('div', { className: 'af-lint-box' },
-				h('div', { className: 'af-lint-head' }, h('span', null, t('modelRemapTitle'))),
+			inspection.unavailableModels && inspection.unavailableModels.length > 0 ? h('div', { style: { display: 'flex', flexDirection: 'column', gap: 8 } },
+				h('div', { className: 'af-field-label' }, t('modelRemapTitle')),
 				inspection.unavailableModels.map((missingModel) => h(Field, { key: missingModel, label: missingModel },
 					h(OptionSelect, {
 						value: modelMap[missingModel] || '',
@@ -376,69 +199,53 @@ function PackDrawer(props) {
 					}),
 				)),
 			) : null,
-			h('div', { className: 'af-grid-2' },
-				h(Field, { label: t('conflictLabel') },
-					h(OptionSelect, {
-						value: conflictMode,
-						searchable: false,
-						options: [
-							{ value: 'rename', label: t('conflictRename'), sub: '' },
-							{ value: 'skip', label: t('conflictSkip'), sub: '' },
-							{ value: 'overwrite', label: t('conflictOverwrite'), sub: '' },
-						],
-						ariaLabel: t('conflictLabel'),
-						onChange: setConflictMode,
-					}),
-				),
-				h('div', { style: { display: 'flex', alignItems: 'flex-end', justifyContent: 'flex-end' } },
-					h(Button, { primary: true, disabled: busy, onClick: handleApplyImport },
-						t('confirmImportBtn', { n: inspection.presets.length })),
-				),
+			h(Field, { label: t('conflictLabel') },
+				h(OptionSelect, {
+					value: conflictMode,
+					searchable: false,
+					options: [
+						{ value: 'rename', label: t('conflictRename'), sub: '' },
+						{ value: 'skip', label: t('conflictSkip'), sub: '' },
+						{ value: 'overwrite', label: t('conflictOverwrite'), sub: '' },
+					],
+					ariaLabel: t('conflictLabel'),
+					onChange: setConflictMode,
+				}),
 			),
 		) : null,
 	)
 }
 
-/** 多智能体编排剧本抽屉（Workflow Playbooks）。 */
-function WorkflowDrawer(props) {
-	const [creating, setCreating] = useState(false)
-	const [wfId, setWfId] = useState('')
-	const [wfName, setWfName] = useState('')
-	const [wfDesc, setWfDesc] = useState('')
-	const [stagesText, setStagesText] = useState('plan | architect | | 拆解需求与文件边界\nimplement | coder | plan | 按方案完成代码实现\nverify | reviewer,unit-tester | implement | 独立审查并补齐单测')
+/** 宿主 5.7 回收站对话框（同时支持恢复已删预设与已删团队）。 */
+function TrashDialog(props) {
+	const [items, setItems] = useState([])
+	const [loading, setLoading] = useState(true)
 	const [busy, setBusy] = useState(false)
 	const [error, setError] = useState('')
 
-	const saveWorkflow = async () => {
+	const load = useCallback(async () => {
+		setLoading(true)
+		setError('')
+		try {
+			const res = await api({ action: 'listTrash' })
+			setItems(Array.isArray(res.items) ? res.items : [])
+		} catch (err) {
+			setError(String(err.message || err))
+		} finally {
+			setLoading(false)
+		}
+	}, [])
+
+	useEffect(() => { void load() }, [load])
+
+	const handleRestore = async (item) => {
 		setBusy(true)
 		setError('')
 		try {
-			const stages = stagesText
-				.split(/\r?\n/)
-				.map((line) => line.trim())
-				.filter(Boolean)
-				.map((line) => {
-					const parts = line.split('|').map((s) => s.trim())
-					const presets = (parts[1] || '').split(',').map((s) => s.trim()).filter(Boolean)
-					const dependsOn = (parts[2] || '').split(',').map((s) => s.trim()).filter(Boolean)
-					return {
-						id: parts[0] || '',
-						presets,
-						...(dependsOn.length > 0 ? { dependsOn } : {}),
-						goal: parts[3] || '',
-					}
-				})
-			await api({
-				action: 'saveWorkflow',
-				workflow: { id: wfId.trim(), name: wfName.trim(), description: wfDesc.trim(), stages },
-				overwrite: true,
-			})
-			setCreating(false)
-			setWfId('')
-			setWfName('')
-			setWfDesc('')
+			await api({ action: 'restoreTrash', trashId: item.trashId })
 			await props.onChanged?.()
-			props.onToast?.(t('workflowSavedToast', { name: wfName.trim() || wfId.trim() }))
+			await load()
+			props.onToast?.(t('restoredToast', { name: item.name || item.id }))
 		} catch (err) {
 			setError(String(err.message || err))
 		} finally {
@@ -446,12 +253,14 @@ function WorkflowDrawer(props) {
 		}
 	}
 
-	const deleteWorkflow = async (id) => {
+	const handlePurge = async (trashId) => {
 		setBusy(true)
 		setError('')
 		try {
-			await api({ action: 'deleteWorkflow', id })
+			await api(trashId ? { action: 'purgeTrash', trashId } : { action: 'purgeTrash' })
 			await props.onChanged?.()
+			await load()
+			if (!trashId) props.onToast?.(t('purgedToast'))
 		} catch (err) {
 			setError(String(err.message || err))
 		} finally {
@@ -459,181 +268,129 @@ function WorkflowDrawer(props) {
 		}
 	}
 
-	const workflows = props.workflows || []
-	return h('div', { className: 'af-drawer' },
-		h('div', { className: 'af-drawer-head' },
-			h('span', { className: 'af-drawer-title' }, t('workflowTitle')),
-			h('div', { className: 'af-dirty-actions' },
-				h(Button, { small: true, outline: true, disabled: busy, onClick: () => setCreating((v) => !v) },
-					h(Icon, { name: 'plus', size: 12 }), t('workflowNew')),
-				h(Button, { small: true, onClick: props.onClose }, t('collapse')),
-			),
+	return h(ModalDialog, {
+		title: t('trashTitle'),
+		wide: true,
+		busy,
+		onClose: props.onClose,
+		footer: h(React.Fragment, null,
+			items.length > 0 ? h(Button, { dangerGhost: true, disabled: busy, onClick: () => handlePurge() }, t('purgeAll')) : null,
+			h(Button, { outline: true, disabled: busy, onClick: props.onClose }, t('close')),
 		),
+	},
 		error ? h('div', { className: 'af-inline-error', role: 'alert' }, error) : null,
-		creating ? h('div', { className: 'af-drawer-list' },
-			h('div', { className: 'af-grid-2' },
-				h('input', { className: 'af-input', value: wfId, placeholder: t('workflowIdPh'), onChange: (e) => setWfId(e.target.value) }),
-				h('input', { className: 'af-input', value: wfName, placeholder: t('workflowNamePh'), onChange: (e) => setWfName(e.target.value) }),
-			),
-			h('input', { className: 'af-input', value: wfDesc, placeholder: t('workflowDescPh'), onChange: (e) => setWfDesc(e.target.value) }),
-			h('textarea', { className: 'af-textarea af-textarea-sm', value: stagesText, placeholder: t('workflowStagesPh'), onChange: (e) => setStagesText(e.target.value) }),
-			h('div', { style: { display: 'flex', justifyContent: 'flex-end', gap: 8 } },
-				h(Button, { small: true, outline: true, disabled: busy, onClick: () => setCreating(false) }, t('cancel')),
-				h(Button, { small: true, primary: true, disabled: busy, onClick: saveWorkflow }, t('workflowSaveBtn')),
-			),
-		) : null,
-		workflows.length === 0
-			? h('div', { className: 'af-drawer-item-meta' }, t('workflowEmpty'))
-			: h('div', { className: 'af-drawer-list' },
-				workflows.map((wf) => h('div', { key: wf.id, className: 'af-drawer-item' },
-					h('div', { className: 'af-drawer-item-main' },
-						h('div', { className: 'af-row-title-line' },
-							h('span', { className: 'af-row-name' }, wf.name),
-							h('span', { className: 'af-code-badge' }, wf.id),
+		loading
+			? h('div', null, '…')
+			: items.length === 0
+				? h('div', null, t('trashEmpty'))
+				: h('div', { className: 'af-dialog-list' },
+					items.map((item) => h('div', { key: item.trashId, className: 'af-dialog-row' },
+						h('div', { className: 'af-dialog-row-main' },
+							h('div', { className: 'af-row-head' },
+								h('span', { className: 'af-skill-name' }, item.name || item.id),
+								h('span', { className: 'af-row-slug' }, item.id),
+								h('span', { className: 'af-status-muted' },
+									item.kind === 'team' ? t('trashKindTeam') : t('trashKindPreset')),
+							),
+							h('span', { className: 'af-row-meta' },
+								(item.deletedAt || '').replace('T', ' ').slice(0, 19) + (item.description ? ' · ' + item.description : '')),
 						),
-						h('div', { className: 'af-drawer-item-meta' }, wf.description),
-						h('div', { className: 'af-tools-row' },
-							(wf.stages || []).map((st) => h('span', { key: st.id, className: 'af-tool-tag' },
-								st.id + ': ' + (st.presets || []).join('+'))),
+						h('div', { style: { display: 'inline-flex', gap: 6, flexShrink: 0 } },
+							h(Button, { small: true, outline: true, disabled: busy, onClick: () => handleRestore(item) }, t('restoreBtn')),
+							h(IconButton, { icon: 'trash', danger: true, disabled: busy, label: t('deleteBtn'), onClick: () => handlePurge(item.trashId) }),
 						),
-					),
-					h(IconButton, { icon: 'trash', danger: true, disabled: busy, label: 'Delete ' + wf.id, onClick: () => deleteWorkflow(wf.id) }),
-				)),
-			),
+					)),
+				),
 	)
 }
 
-/** 加载骨架屏（6.3）。 */
+function triggerDownload(content, filename) {
+	if (typeof Blob === 'undefined' || typeof URL === 'undefined') return
+	const blob = new Blob([content], { type: 'application/json;charset=utf-8' })
+	const href = URL.createObjectURL(blob)
+	const a = document.createElement('a')
+	a.href = href
+	a.download = filename
+	document.body.appendChild(a)
+	a.click()
+	a.remove()
+	URL.revokeObjectURL(href)
+}
+
+/** 骨架屏（6.3）。 */
 function SkeletonList() {
-	return h('div', { className: 'af-list', 'aria-busy': true, 'aria-label': 'Loading' },
+	return h('div', { className: 'af-list', 'aria-busy': true },
 		[0, 1, 2].map((i) => h('div', { key: i, className: 'af-skeleton-row' },
+			h('div', { className: 'af-skeleton-box af-skeleton-glyph' }),
 			h('div', { className: 'af-skeleton-lines' },
-				h('div', { className: 'af-skeleton-box af-skeleton-bar', style: { width: '36%' } }),
-				h('div', { className: 'af-skeleton-box af-skeleton-bar', style: { width: '72%' } }),
+				h('div', { className: 'af-skeleton-box af-skeleton-bar', style: { width: '32%' } }),
+				h('div', { className: 'af-skeleton-box af-skeleton-bar', style: { width: '64%' } }),
 			),
 			h('div', { className: 'af-skeleton-box af-skeleton-switch' }),
 		)),
 	)
 }
 
-/** 精选模板库抽屉（按需导入，不破坏干净安装原则）。 */
-function StarterGallery(props) {
-	const starters = props.starters || []
-	return h('div', { className: 'af-drawer' },
-		h('div', { className: 'af-drawer-head' },
-			h('span', { className: 'af-drawer-title' }, t('starterTitle')),
-			h('div', { className: 'af-dirty-actions' },
-				starters.length > 0 ? h(Button, {
-					small: true, primary: true, disabled: props.busy,
-					onClick: () => props.onImport(starters.map((s) => s.id)),
-				}, t('starterImportAll', { n: starters.length })) : null,
-				h(Button, { small: true, onClick: props.onClose }, t('collapse')),
-			),
-		),
-		h('div', { className: 'af-starter-grid' },
-			starters.map((tpl) => h('div', { key: tpl.id, className: 'af-starter-card' },
-				h('div', { className: 'af-drawer-item-main' },
-					h('div', { className: 'af-row-title-line' },
-						h('span', { className: 'af-row-name' }, tpl.name),
-						h('span', { className: 'af-code-badge' }, tpl.id),
-						tpl.category ? h('span', { className: 'af-tag' }, tpl.category) : null,
-					),
-					h('p', { className: 'af-row-desc' }, tpl.description),
-					h('div', { className: 'af-tools-row' },
-						tpl.tools && tpl.tools.length > 0
-							? tpl.tools.map((tool) => h('span', { key: tool, className: 'af-tool-tag' }, tool))
-							: h('span', { className: 'af-tool-tag af-tool-tag-muted' }, t('pureReasoningTag')),
-					),
-				),
-				h('div', { style: { display: 'flex', justifyContent: 'flex-end' } },
-					h(Button, {
-						small: true, outline: true, disabled: props.busy,
-						onClick: () => props.onImport([tpl.id]),
-					}, h(Icon, { name: 'plus', size: 12 }), t('starterImportOne')),
-				),
-			)),
-		),
-	)
-}
-
-/** 主面板（6.2）。 */
+/** 中央精密双 Tab 工作台（子智能体｜预设团队 + 右侧极简编排开关）。 */
 function Panel() {
 	useStyle()
 	const [state, setState] = useState({
-		loading: true, loaded: false, presets: [], knownTools: [], availableModels: [],
-		capabilities: null, starters: [], orchestration: false, orchestrationPolicy: 'balanced',
-		customOrchestrationPrompt: '', platform: '', storageMode: 'config', presetMeta: {},
-		telemetry: {}, workflows: [], trashCount: 0, workspaceAvailable: false, error: '',
+		loading: true, loaded: false, error: '',
+		presets: [], knownTools: [], orchestration: false,
+		availableModels: [], platform: '', capabilities: { mcpServers: [] },
+		storageMode: 'config', presetMeta: {}, trashCount: 0, workspaceAvailable: false,
+		teams: [], teamMeta: {}, teamHealth: {}, presetTeamRefs: {}, availableSkills: [],
 	})
-	const [editing, setEditing] = useState(null)
-	const [toast, setToast] = useState(null)
-	const toastSeqRef = useRef(0)
-	const searchInputRef = useRef(null)
-	const [selected, setSelected] = useState(() => new Set())
-	const [busy, setBusy] = useState(false)
-	const [bulkError, setBulkError] = useState('')
-	const [bulkConfirming, setBulkConfirming] = useState(false)
-	const [selectMode, setSelectMode] = useState(false)
+	const [activeTab, setActiveTab] = useState('presets')
+	const [editingPreset, setEditingPreset] = useState(null)
+	const [editingTeam, setEditingTeam] = useState(null)
 	const [query, setQuery] = useState('')
 	const [statusFilter, setStatusFilter] = useState('all')
-	const [tagFilter, setTagFilter] = useState('')
-	const [galleryOpen, setGalleryOpen] = useState(false)
+	const [selectMode, setSelectMode] = useState(false)
+	const [selected, setSelected] = useState(() => new Set())
+	const [busy, setBusy] = useState(false)
+	const [orchBusy, setOrchBusy] = useState(false)
 	const [packOpen, setPackOpen] = useState(false)
-	const [workflowOpen, setWorkflowOpen] = useState(false)
 	const [trashOpen, setTrashOpen] = useState(false)
-	const [trashLoading, setTrashLoading] = useState(false)
-	const [trashItems, setTrashItems] = useState([])
-	const [trashError, setTrashError] = useState('')
+	const [deleteDialog, setDeleteDialog] = useState(null)
+	const [toast, setToast] = useState(null)
+	const toastSeq = useRef(0)
+	const searchInputRef = useRef(null)
 
 	const showToast = useCallback((text) => {
-		toastSeqRef.current += 1
-		setToast({ id: toastSeqRef.current, text })
+		setToast({ id: ++toastSeq.current, text })
 	}, [])
-
 	const clearToast = useCallback((id) => {
-		setToast((old) => (old && old.id === id ? null : old))
+		setToast((cur) => (cur && cur.id === id ? null : cur))
 	}, [])
 
-	const reload = useCallback(async (options) => {
-		setState((old) => (old.loaded ? old : { ...old, loading: true }))
+	const reload = useCallback(async (opts) => {
+		setState((old) => ({ ...old, loading: true, error: '' }))
 		try {
-			// GET 严格保持裸路径 /api/agent-presets/presets（不拼 ?query），
-			// 完全兼容 DSH connection.fetch 精确路径匹配；强制刷新模型走 POST action。
-			if (options && options.refreshModels) {
-				const refreshed = await api({ action: 'refreshModels' })
-				setState((old) => ({
-					...old,
-					availableModels: Array.isArray(refreshed.availableModels) ? refreshed.availableModels : old.availableModels,
-				}))
-				return
+			if (opts && opts.refreshModels) {
+				try { await api({ action: 'refreshModels' }) } catch { /* 忽略刷新缓存报错 */ }
 			}
 			const data = await api()
-			const lang = getLang()
-			const starters = (data.startersByLang && Array.isArray(data.startersByLang[lang]))
-				? data.startersByLang[lang]
-				: (Array.isArray(data.starters) ? data.starters : [])
 			setState({
-				loading: false,
-				loaded: true,
-				presets: data.presets,
-				knownTools: data.knownTools,
-				availableModels: Array.isArray(data.availableModels) ? data.availableModels : [],
-				capabilities: data.capabilities || null,
-				starters,
+				loading: false, loaded: true, error: '',
+				presets: data.presets || [],
+				knownTools: data.knownTools || [],
 				orchestration: data.orchestration === true,
-				orchestrationPolicy: typeof data.orchestrationPolicy === 'string' ? data.orchestrationPolicy : 'balanced',
-				customOrchestrationPrompt: typeof data.customOrchestrationPrompt === 'string' ? data.customOrchestrationPrompt : '',
-				platform: typeof data.platform === 'string' ? data.platform : '',
-				storageMode: typeof data.storageMode === 'string' ? data.storageMode : 'config',
-				presetMeta: data.presetMeta && typeof data.presetMeta === 'object' ? data.presetMeta : {},
-				telemetry: data.telemetry && typeof data.telemetry === 'object' ? data.telemetry : {},
-				workflows: Array.isArray(data.workflows) ? data.workflows : [],
+				availableModels: data.availableModels || [],
+				platform: data.platform || '',
+				capabilities: data.capabilities || { mcpServers: [] },
+				storageMode: data.storageMode || 'config',
+				presetMeta: data.presetMeta || {},
 				trashCount: typeof data.trashCount === 'number' ? data.trashCount : 0,
 				workspaceAvailable: data.workspaceAvailable === true,
-				error: '',
+				teams: data.teams || [],
+				teamMeta: data.teamMeta || {},
+				teamHealth: data.teamHealth || {},
+				presetTeamRefs: data.presetTeamRefs || {},
+				availableSkills: data.availableSkills || [],
 			})
 		} catch (err) {
-			setState((old) => ({ ...old, loading: false, loaded: true, error: String(err.message || err) }))
+			setState((old) => ({ ...old, loading: false, error: String(err.message || err) }))
 		}
 	}, [])
 
@@ -641,116 +398,68 @@ function Panel() {
 
 	useEffect(() => {
 		const onKey = (e) => {
-			if (editing) return
+			if (editingPreset || editingTeam || packOpen || trashOpen || deleteDialog) return
 			const tag = document.activeElement && document.activeElement.tagName
-			const typing = tag === 'INPUT' || tag === 'TEXTAREA'
-			if ((e.key === '/' && !typing) || ((e.ctrlKey || e.metaKey) && (e.key === 'k' || e.key === 'K'))) {
-				if (searchInputRef.current) {
-					e.preventDefault()
-					searchInputRef.current.focus()
-				}
+			if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return
+			if (e.key === '/' && !e.ctrlKey && !e.metaKey && !e.altKey) {
+				e.preventDefault()
+				searchInputRef.current?.focus()
+			} else if (e.key === '1' && !e.ctrlKey && !e.metaKey && !e.altKey) {
+				setActiveTab('presets')
+			} else if (e.key === '2' && !e.ctrlKey && !e.metaKey && !e.altKey) {
+				setActiveTab('teams')
 			}
 		}
 		window.addEventListener('keydown', onKey)
 		return () => window.removeEventListener('keydown', onKey)
-	}, [editing])
+	}, [editingPreset, editingTeam, packOpen, trashOpen, deleteDialog])
 
-	const loadTrash = useCallback(async () => {
-		setTrashLoading(true)
-		setTrashError('')
+	const toggleOrchestration = useCallback(async () => {
+		if (orchBusy || state.loading || state.error) return
+		const next = !state.orchestration
+		setOrchBusy(true)
 		try {
-			const res = await api({ action: 'listTrash' })
-			setTrashItems(Array.isArray(res.items) ? res.items : [])
-		} catch (err) {
-			setTrashError(String(err.message || err))
-		} finally {
-			setTrashLoading(false)
-		}
-	}, [])
-
-	const toggleTrash = useCallback(() => {
-		setTrashOpen((old) => {
-			const next = !old
-			if (next) void loadTrash()
-			return next
-		})
-	}, [loadTrash])
-
-	const restoreTrashItem = useCallback(async (item) => {
-		setBusy(true)
-		setTrashError('')
-		try {
-			await api({ action: 'restoreTrash', trashId: item.trashId })
+			await api({ action: 'setOrchestration', enabled: next })
 			await reload()
-			await loadTrash()
-			showToast(t('restoreBtn') + ': ' + (item.name || item.id))
+			showToast(next ? t('orchToastOn') : t('orchToastOff'))
 		} catch (err) {
-			setTrashError(String(err.message || err))
+			showToast(String(err.message || err))
 		} finally {
-			setBusy(false)
+			setOrchBusy(false)
 		}
-	}, [reload, loadTrash, showToast])
-
-	const purgeTrashItem = useCallback(async (trashId) => {
-		setBusy(true)
-		setTrashError('')
-		try {
-			await api(trashId ? { action: 'purgeTrash', trashId } : { action: 'purgeTrash' })
-			await reload()
-			await loadTrash()
-		} catch (err) {
-			setTrashError(String(err.message || err))
-		} finally {
-			setBusy(false)
-		}
-	}, [reload, loadTrash])
-
-	const importStarters = useCallback(async (ids) => {
-		setBusy(true)
-		setBulkError('')
-		try {
-			const res = await api({ action: 'importStarters', ids, lang: getLang() })
-			setGalleryOpen(false)
-			await reload()
-			showToast(t('starterImportedToast', { n: (res.imported || ids).length }))
-		} catch (err) {
-			setBulkError(String(err.message || err))
-		} finally {
-			setBusy(false)
-		}
-	}, [reload, showToast])
-
-	const allTags = useMemo(() => {
-		const set = new Set()
-		for (const p of state.presets) {
-			for (const tag of p.tags || []) set.add(tag)
-		}
-		return [...set].sort()
-	}, [state.presets])
+	}, [orchBusy, state.loading, state.error, state.orchestration, reload, showToast])
 
 	const keyword = query.trim().toLowerCase()
 	const visiblePresets = useMemo(() => {
-		const filtered = state.presets.filter((p) => {
+		return state.presets.filter((p) => {
 			if (statusFilter === 'enabled' && p.enabled === false) return false
 			if (statusFilter === 'disabled' && p.enabled !== false) return false
-			if (statusFilter === 'workspace' && (!state.presetMeta[p.id] || state.presetMeta[p.id].scope !== 'workspace')) return false
-			if (statusFilter === 'pure' && Array.isArray(p.tools) && p.tools.length > 0) return false
-			if (tagFilter && !(p.tags || []).includes(tagFilter)) return false
 			if (keyword !== '') {
-				return [p.id, p.name, p.description, p.model || '', ...(p.tools || []), ...(p.tags || []), ...(p.mcp || [])]
+				return [p.id, p.name, p.description, p.model || '', ...(p.tools || []), ...(p.mcp || []), ...(p.skills || [])]
 					.some((field) => typeof field === 'string' && field.toLowerCase().includes(keyword))
 			}
 			return true
 		})
-		return filtered.slice().sort((a, b) => (b.pinned ? 1 : 0) - (a.pinned ? 1 : 0))
-	}, [state.presets, state.presetMeta, statusFilter, tagFilter, keyword])
+	}, [state.presets, statusFilter, keyword])
+
+	const visibleTeams = useMemo(() => {
+		return state.teams.filter((team) => {
+			if (statusFilter === 'enabled' && team.enabled === false) return false
+			if (statusFilter === 'disabled' && team.enabled !== false) return false
+			if (keyword !== '') {
+				const memberIds = (team.members || []).map((m) => m.presetId)
+				return [team.id, team.name, team.description, ...memberIds]
+					.some((field) => typeof field === 'string' && field.toLowerCase().includes(keyword))
+			}
+			return true
+		})
+	}, [state.teams, statusFilter, keyword])
 
 	const selectedIds = visiblePresets.map((p) => p.id).filter((id) => selected.has(id))
 	const selectedCount = selectedIds.length
 	const allSelected = visiblePresets.length > 0 && selectedCount === visiblePresets.length
 
 	const toggleSelect = useCallback((id) => {
-		setBulkConfirming(false)
 		setSelected((old) => {
 			const next = new Set(old)
 			if (next.has(id)) next.delete(id)
@@ -760,7 +469,6 @@ function Panel() {
 	}, [])
 
 	const toggleSelectAll = useCallback(() => {
-		setBulkConfirming(false)
 		setSelected((old) => {
 			const ids = visiblePresets.map((p) => p.id)
 			const all = ids.length > 0 && ids.every((id) => old.has(id))
@@ -772,178 +480,240 @@ function Panel() {
 	}, [visiblePresets])
 
 	const exitSelectMode = useCallback(() => {
-		setBulkConfirming(false)
-		setBulkError('')
 		setSelected(new Set())
 		setSelectMode(false)
 	}, [])
 
-	const runBulk = useCallback(async (body, toastText) => {
+	const runAction = useCallback(async (body, toastText) => {
 		setBusy(true)
-		setBulkError('')
 		try {
 			await api(body)
-			setBulkConfirming(false)
+			setDeleteDialog(null)
 			setSelected(new Set())
 			await reload()
 			if (toastText) showToast(toastText)
 		} catch (err) {
-			setBulkError(String(err.message || err))
+			showToast(String(err.message || err))
 		} finally {
 			setBusy(false)
 		}
 	}, [reload, showToast])
 
+	const handleExportSingleTeam = useCallback(async (team) => {
+		setBusy(true)
+		try {
+			const res = await api({ action: 'exportPack', format: 'json', teamIds: [team.id] })
+			triggerDownload(res.content, res.filename || (team.id + '-team-pack.json'))
+			showToast(t('exportedToast', { file: res.filename || (team.id + '-team-pack.json') }))
+		} catch (err) {
+			showToast(String(err.message || err))
+		} finally {
+			setBusy(false)
+		}
+	}, [showToast])
+
 	const toastNode = h(Toast, { toast, onDone: clearToast })
 
-	if (editing) {
-		const editMeta = editing.isNew ? null : state.presetMeta[editing.id]
+	if (editingPreset) {
 		return h(React.Fragment, null,
 			h(Editor, {
-				initial: editing,
+				initial: editingPreset,
 				existingIds: state.presets.map((p) => p.id),
 				knownTools: state.knownTools,
 				availableModels: state.availableModels,
+				availableSkills: state.availableSkills,
 				capabilities: state.capabilities,
 				platform: state.platform,
-				storageMode: state.storageMode,
 				workspaceAvailable: state.workspaceAvailable,
-				historyCount: editMeta && typeof editMeta.historyCount === 'number' ? editMeta.historyCount : 0,
 				onRefreshModels: () => reload({ refreshModels: true }),
-				onCancel: () => setEditing(null),
+				onCancel: () => setEditingPreset(null),
 				onSaved: async (savedName) => {
-					setEditing(null)
+					setEditingPreset(null)
 					await reload()
-					showToast(t('savedToast', { name: savedName }))
+					showToast(t('savedPresetToast', { name: savedName }))
 				},
 			}),
 			toastNode,
 		)
 	}
 
-	const enabledCount = state.presets.filter((p) => p.enabled !== false).length
-	const existingIds = state.presets.map((p) => p.id)
-	const createPreset = () => setEditing(blankDraft(existingIds))
-	const hasWorkspacePresets = state.presets.some((p) => state.presetMeta[p.id] && state.presetMeta[p.id].scope === 'workspace')
+	if (editingTeam) {
+		return h(React.Fragment, null,
+			h(TeamEditor, {
+				initial: editingTeam,
+				existingTeamIds: state.teams.map((x) => x.id),
+				presets: state.presets,
+				availableModels: state.availableModels,
+				workspaceAvailable: state.workspaceAvailable,
+				onCancel: () => setEditingTeam(null),
+				onSaved: async (savedName) => {
+					setEditingTeam(null)
+					await reload()
+					showToast(t('savedTeamToast', { name: savedName }))
+				},
+			}),
+			toastNode,
+		)
+	}
+
+	const existingPresetIds = state.presets.map((p) => p.id)
+	const existingTeamIds = state.teams.map((x) => x.id)
+	const openNewPreset = () => setEditingPreset(blankDraft(existingPresetIds))
+	const openNewTeam = () => setEditingTeam(blankTeamDraft(existingTeamIds))
+	const isFiles = state.storageMode === 'files'
+
+	const renderDeleteDialog = () => {
+		if (!deleteDialog) return null
+		if (deleteDialog.kind === 'preset') {
+			const p = deleteDialog.preset
+			const refs = state.presetTeamRefs[p.id] || []
+			return h(ModalDialog, {
+				title: t('deletePresetTitle', { name: p.name }),
+				busy,
+				onClose: () => setDeleteDialog(null),
+				footer: h(React.Fragment, null,
+					h(Button, { outline: true, disabled: busy, onClick: () => setDeleteDialog(null) }, t('cancel')),
+					h(Button, {
+						danger: true, className: 'af-dialog-confirm', disabled: busy, ariaBusy: busy,
+						onClick: () => runAction({ action: 'delete', id: p.id }, t('deletedToast', { name: p.name })),
+					}, t('confirmDelete')),
+				),
+			},
+				h('p', { style: { margin: 0 } }, isFiles ? t('deletePresetDescFiles') : t('deletePresetDescLegacy')),
+				refs.length > 0 ? h('div', { className: 'af-warn-banner' },
+					t('deletePresetTeamWarn', { teams: refs.map((r) => r.name).join('、') }),
+				) : null,
+			)
+		}
+		if (deleteDialog.kind === 'team') {
+			const team = deleteDialog.team
+			return h(ModalDialog, {
+				title: t('deleteTeamTitle', { name: team.name }),
+				busy,
+				onClose: () => setDeleteDialog(null),
+				footer: h(React.Fragment, null,
+					h(Button, { outline: true, disabled: busy, onClick: () => setDeleteDialog(null) }, t('cancel')),
+					h(Button, {
+						danger: true, className: 'af-dialog-confirm', disabled: busy, ariaBusy: busy,
+						onClick: () => runAction({ action: 'deleteTeam', id: team.id }, t('deletedToast', { name: team.name })),
+					}, t('confirmDelete')),
+				),
+			}, h('p', { style: { margin: 0 } }, isFiles ? t('deleteTeamDescFiles') : t('deleteTeamDescLegacy')))
+		}
+		const ids = deleteDialog.ids || []
+		const affectedNames = []
+		const seen = new Set()
+		for (const id of ids) {
+			for (const r of state.presetTeamRefs[id] || []) {
+				if (!seen.has(r.id)) { seen.add(r.id); affectedNames.push(r.name) }
+			}
+		}
+		return h(ModalDialog, {
+			title: t('bulkDeleteTitle', { n: ids.length }),
+			busy,
+			onClose: () => setDeleteDialog(null),
+			footer: h(React.Fragment, null,
+				h(Button, { outline: true, disabled: busy, onClick: () => setDeleteDialog(null) }, t('cancel')),
+				h(Button, {
+					danger: true, className: 'af-dialog-confirm', disabled: busy, ariaBusy: busy,
+					onClick: () => runAction({ action: 'delete', ids }, t('bulkDeletedToast', { n: ids.length })),
+				}, t('confirmDelete')),
+			),
+		},
+			h('p', { style: { margin: 0 } }, isFiles ? t('bulkDeleteDescFiles') : t('bulkDeleteDescLegacy')),
+			affectedNames.length > 0 ? h('div', { className: 'af-warn-banner' },
+				t('deletePresetTeamWarn', { teams: affectedNames.join('、') }),
+			) : null,
+		)
+	}
+
+	const activeListTotal = activeTab === 'presets' ? state.presets.length : state.teams.length
+	const activeVisibleCount = activeTab === 'presets' ? visiblePresets.length : visibleTeams.length
 
 	return h('div', { className: 'af-shell' },
 		toastNode,
+		renderDeleteDialog(),
+		packOpen ? h(PackDialog, {
+			availableModels: state.availableModels,
+			presetCount: state.presets.length,
+			teamCount: state.teams.length,
+			onImported: reload,
+			onToast: showToast,
+			onClose: () => setPackOpen(false),
+		}) : null,
+		trashOpen ? h(TrashDialog, {
+			onChanged: reload,
+			onToast: showToast,
+			onClose: () => setTrashOpen(false),
+		}) : null,
 		h('div', { className: 'af-container' },
 			h('div', { className: 'af-header' },
 				h('div', { className: 'af-header-left' },
-					h('div', { className: 'af-title-row' },
-						h('h1', { className: 'af-title' }, t('pageTitle')),
-						!state.loading && !state.error
-							? h('span', { className: 'af-tag af-tag-accent' }, t('countSummary', { total: state.presets.length, enabled: enabledCount }))
-							: null,
-						state.storageMode === 'files'
-							? h('span', { className: 'af-tag af-tag-success' }, t('hotStoreBadge'))
-							: null,
-					),
+					h('h1', { className: 'af-title' }, t('pageTitle')),
 					h('p', { className: 'af-subtitle' }, t('pageSubtitle')),
 				),
 				h('div', { className: 'af-header-actions' },
-					state.storageMode === 'files' && state.trashCount > 0
-						? h(IconButton, {
-							icon: 'history',
-							pressed: trashOpen,
-							disabled: state.loading || busy,
-							label: t('trashBtn', { n: state.trashCount }),
-							onClick: toggleTrash,
-						})
-						: null,
-					h(IconButton, {
-						icon: 'workflow',
-						pressed: workflowOpen,
-						disabled: state.loading || Boolean(state.error),
-						label: t('workflowBtn') + (state.workflows.length > 0 ? ' (' + state.workflows.length + ')' : ''),
-						onClick: () => setWorkflowOpen((v) => !v),
-					}),
+					isFiles && state.trashCount > 0 ? h(IconButton, {
+						icon: 'trash',
+						pressed: trashOpen,
+						disabled: state.loading || busy,
+						label: t('trashBtn', { n: state.trashCount }),
+						onClick: () => setTrashOpen(true),
+					}) : null,
 					h(IconButton, {
 						icon: 'pack',
 						pressed: packOpen,
 						disabled: state.loading || Boolean(state.error),
 						label: t('packBtn'),
-						onClick: () => setPackOpen((v) => !v),
-					}),
-					h(IconButton, {
-						icon: 'sparkles',
-						pressed: galleryOpen,
-						disabled: state.loading || Boolean(state.error),
-						label: t('starterGallery'),
-						onClick: () => setGalleryOpen((v) => !v),
+						onClick: () => setPackOpen(true),
 					}),
 					h(Button, {
 						primary: true,
 						disabled: state.loading || Boolean(state.error),
-						onClick: createPreset,
+						onClick: activeTab === 'presets' ? openNewPreset : openNewTeam,
 					},
 						h(Icon, { name: 'plus', size: 14 }),
-						t('newPreset'),
+						activeTab === 'presets' ? t('newPreset') : t('newTeam'),
 					),
 				),
 			),
-			packOpen ? h(PackDrawer, {
-				availableModels: state.availableModels,
-				presetCount: state.presets.length,
-				onImported: reload,
-				onToast: showToast,
-				onClose: () => setPackOpen(false),
-			}) : null,
-			workflowOpen ? h(WorkflowDrawer, {
-				workflows: state.workflows,
-				onChanged: reload,
-				onToast: showToast,
-				onClose: () => setWorkflowOpen(false),
-			}) : null,
-			galleryOpen ? h(StarterGallery, {
-				starters: state.starters,
-				busy,
-				onImport: importStarters,
-				onClose: () => setGalleryOpen(false),
-			}) : null,
-			trashOpen ? h('div', { className: 'af-drawer' },
-				h('div', { className: 'af-drawer-head' },
-					h('span', { className: 'af-drawer-title' }, t('trashTitle')),
-					h('div', { className: 'af-dirty-actions' },
-						trashItems.length > 0
-							? h(Button, { small: true, dangerGhost: true, disabled: busy, onClick: () => purgeTrashItem() }, t('purgeAll'))
-							: null,
-						h(Button, { small: true, onClick: () => setTrashOpen(false) }, t('collapse')),
+			h('div', { className: 'af-tabbar-row' },
+				h('div', { className: 'af-tabs', role: 'tablist', 'aria-label': t('pageTitle') },
+					h('button', {
+						type: 'button',
+						role: 'tab',
+						className: 'af-tab',
+						'aria-selected': activeTab === 'presets',
+						onClick: () => { setActiveTab('presets'); exitSelectMode() },
+					},
+						t('tabPresets'),
+						state.loaded ? h('span', { className: 'af-tab-count' }, String(state.presets.length)) : null,
+					),
+					h('button', {
+						type: 'button',
+						role: 'tab',
+						className: 'af-tab',
+						'aria-selected': activeTab === 'teams',
+						onClick: () => { setActiveTab('teams'); exitSelectMode() },
+					},
+						t('tabTeams'),
+						state.loaded ? h('span', { className: 'af-tab-count' }, String(state.teams.length)) : null,
 					),
 				),
-				trashError ? h('div', { className: 'af-inline-error', role: 'alert' }, trashError) : null,
-				trashLoading
-					? h('div', { className: 'af-drawer-item-meta' }, '…')
-					: trashItems.length === 0
-						? h('div', { className: 'af-drawer-item-meta' }, t('trashEmpty'))
-						: h('div', { className: 'af-drawer-list' },
-							trashItems.map((item) => h('div', { key: item.trashId, className: 'af-drawer-item' },
-								h('div', { className: 'af-drawer-item-main' },
-									h('div', { className: 'af-row-title-line' },
-										h('span', { className: 'af-row-name' }, item.name),
-										h('span', { className: 'af-code-badge' }, item.id),
-										item.scope === 'workspace' ? h('span', { className: 'af-tag af-tag-accent' }, t('workspaceTag')) : null,
-									),
-									h('div', { className: 'af-drawer-item-meta' },
-										item.deletedAt.replace('T', ' ').slice(0, 19) + (item.description ? ' · ' + item.description : '')),
-								),
-								h('div', { className: 'af-dirty-actions' },
-									h(Button, { small: true, outline: true, disabled: busy, onClick: () => restoreTrashItem(item) }, t('restoreBtn')),
-									h(IconButton, { icon: 'trash', danger: true, disabled: busy, label: 'Purge', onClick: () => purgeTrashItem(item.trashId) }),
-								),
-							)),
-						),
-			) : null,
-			h(OrchestrationRow, {
-				enabled: state.orchestration,
-				policy: state.orchestrationPolicy,
-				customPrompt: state.customOrchestrationPrompt,
-				loading: state.loading,
-				unavailable: Boolean(state.error),
-				onChanged: reload,
-				onToast: showToast,
-			}),
+				h('div', { className: 'af-orch-inline', title: t('orchTooltip') },
+					h('span', { className: 'af-orch-label' },
+						t('orchLabel'),
+						h(Icon, { name: 'info', size: 13 }),
+					),
+					h(Switch, {
+						checked: state.orchestration,
+						disabled: orchBusy || state.loading || Boolean(state.error),
+						label: t('orchLabel'),
+						title: t('orchTooltip'),
+						onChange: toggleOrchestration,
+					}),
+				),
+			),
 			state.error ? h('div', { className: 'af-alert', role: 'alert' },
 				h('div', { className: 'af-alert-body' },
 					h(Icon, { name: 'alert', size: 15 }),
@@ -956,172 +726,146 @@ function Panel() {
 			) : null,
 			!state.loaded && state.loading
 				? h(SkeletonList)
-				: state.error && state.presets.length === 0
+				: state.error && activeListTotal === 0
 					? null
-					: !state.error && state.presets.length === 0
+					: activeListTotal === 0
 						? h('div', { className: 'af-empty' },
-							h('p', { className: 'af-empty-text' }, t('emptyText')),
+							h('p', { className: 'af-empty-text' },
+								activeTab === 'presets'
+									? t('emptyPresets')
+									: (state.presets.length === 0 ? t('emptyTeamsNeedPresets') : t('emptyTeams'))),
 							h('div', { className: 'af-empty-actions' },
-								h(Button, { primary: true, onClick: createPreset },
-									h(Icon, { name: 'plus', size: 14 }),
-									t('newPreset'),
-								),
-								h(Button, { outline: true, onClick: () => setGalleryOpen(true) },
-									h(Icon, { name: 'sparkles', size: 14 }),
-									t('starterGallery'),
-								),
+								activeTab === 'presets'
+									? h(Button, { primary: true, onClick: openNewPreset }, h(Icon, { name: 'plus', size: 14 }), t('newPreset'))
+									: (state.presets.length === 0
+										? h(Button, { primary: true, onClick: () => { setActiveTab('presets'); openNewPreset() } },
+											h(Icon, { name: 'plus', size: 14 }), t('goCreatePreset'))
+										: h(Button, { primary: true, onClick: openNewTeam },
+											h(Icon, { name: 'plus', size: 14 }), t('newTeam'))),
 							),
 						)
-						: h('div', null,
-						state.presets.length > 0
-							? h('div', { className: 'af-section-head' },
-								selectMode
-									? h('div', { className: 'af-section-left' },
-										h(Checkbox, {
-											checked: allSelected,
-											mixed: selectedCount > 0 && !allSelected,
-											disabled: busy,
-											label: t('selectAll'),
-											title: allSelected ? t('unselectAll') : t('selectAll'),
-											onChange: toggleSelectAll,
-										}),
-										h('h2', { className: 'af-section-title' }, t('sectionTitle')),
-									)
-									: h('h2', { className: 'af-section-title' }, t('sectionTitle')),
-								h('div', { className: 'af-search' },
-									h(Icon, { name: 'search', size: 13 }),
-									h('input', {
-										ref: searchInputRef,
-										type: 'search',
-										className: 'af-search-input',
-										value: query,
-										placeholder: t('searchPlaceholder'),
-										'aria-label': t('searchPlaceholder'),
+						: h(React.Fragment, null,
+							h('div', { className: 'af-toolbar' },
+								h('div', { className: 'af-toolbar-left' },
+									activeTab === 'presets' && selectMode ? h(Checkbox, {
+										checked: allSelected,
+										mixed: selectedCount > 0 && !allSelected,
 										disabled: busy,
-										onChange: (e) => setQuery(e.target.value),
+										label: t('selectAll'),
+										title: allSelected ? t('unselectAll') : t('selectAll'),
+										onChange: toggleSelectAll,
+									}) : null,
+									h(SegmentedControl, {
+										value: statusFilter,
+										ariaLabel: 'Status filter',
+										options: [
+											{ value: 'all', label: t('filterAll') },
+											{ value: 'enabled', label: t('filterEnabled') },
+											{ value: 'disabled', label: t('filterDisabled') },
+										],
+										onChange: setStatusFilter,
 									}),
-									query !== ''
-										? h('button', {
-											type: 'button',
-											className: 'af-search-clear',
-											'aria-label': t('clearSearch'),
-											onClick: () => setQuery(''),
-										}, h(Icon, { name: 'close', size: 11 }))
-										: null,
 								),
-								h(IconButton, {
-									icon: 'selectAll',
-									label: selectMode ? t('exitBulkSelect') : t('bulkSelect'),
-									pressed: selectMode,
-									disabled: busy,
-									onClick: () => (selectMode ? exitSelectMode() : setSelectMode(true)),
-								}),
-							)
-							: null,
-						state.presets.length > 0 ? h('div', { className: 'af-filter-row', role: 'group', 'aria-label': 'Filters' },
-							[
-								{ id: 'all', label: t('filterAll') },
-								{ id: 'enabled', label: t('filterEnabled') },
-								{ id: 'disabled', label: t('filterDisabled') },
-								...(hasWorkspacePresets ? [{ id: 'workspace', label: t('filterWorkspace') }] : []),
-								{ id: 'pure', label: t('filterPure') },
-							].map((item) => h('button', {
-								key: item.id,
-								type: 'button',
-								className: 'af-filter-pill',
-								'aria-pressed': statusFilter === item.id,
-								onClick: () => setStatusFilter(item.id),
-							}, item.label)),
-							allTags.map((tag) => h('button', {
-								key: 'tag-' + tag,
-								type: 'button',
-								className: 'af-filter-pill',
-								'aria-pressed': tagFilter === tag,
-								onClick: () => setTagFilter((old) => (old === tag ? '' : tag)),
-							}, '#' + tag)),
-						) : null,
-						selectMode && selectedCount > 0
-							? h('div', { className: 'af-bulk-bar' },
-								h('span', { className: 'af-bulk-bar-text' },
-									bulkConfirming
-										? t(state.storageMode === 'files' ? 'bulkDeleteConfirm' : 'bulkDeleteConfirmLegacy', { n: selectedCount })
-										: t('bulkSelected', { n: selectedCount })),
-								bulkConfirming
-									? h('div', { className: 'af-bulk-actions' },
-										h(IconButton, {
-											icon: 'check', danger: true, disabled: busy, ariaBusy: busy,
-											label: 'Confirm bulk delete',
-											onClick: () => runBulk({ action: 'delete', ids: selectedIds }, 'Deleted ' + selectedCount),
+								h('div', { className: 'af-toolbar-right' },
+									h('div', { className: 'af-search' },
+										h(Icon, { name: 'search', size: 13 }),
+										h('input', {
+											ref: searchInputRef,
+											type: 'search',
+											className: 'af-search-input',
+											value: query,
+											placeholder: activeTab === 'presets' ? t('searchPresetsPh') : t('searchTeamsPh'),
+											'aria-label': activeTab === 'presets' ? t('searchPresetsPh') : t('searchTeamsPh'),
+											disabled: busy,
+											onChange: (e) => setQuery(e.target.value),
 										}),
-										h(IconButton, {
-											icon: 'close', disabled: busy,
-											label: t('cancel'),
-											onClick: () => setBulkConfirming(false),
-										}),
-									)
-									: h('div', { className: 'af-bulk-actions' },
-										h(Button, {
-											small: true, outline: true, disabled: busy,
-											onClick: () => runBulk({ action: 'setEnabled', ids: selectedIds, enabled: true }, t('enable') + ' ' + selectedCount),
-										}, t('enable')),
-										h(Button, {
-											small: true, outline: true, disabled: busy,
-											onClick: () => runBulk({ action: 'setEnabled', ids: selectedIds, enabled: false }, t('disable') + ' ' + selectedCount),
-										}, t('disable')),
-										h(IconButton, {
-											icon: 'trash', danger: true, disabled: busy,
-											label: 'Delete selected',
-											onClick: () => setBulkConfirming(true),
-										}),
-										h(Button, { small: true, disabled: busy, onClick: exitSelectMode }, t('exitBulk')),
+										query !== ''
+											? h('button', {
+												type: 'button',
+												className: 'af-search-clear',
+												'aria-label': t('clearSearch'),
+												onClick: () => setQuery(''),
+											}, h(Icon, { name: 'close', size: 11 }))
+											: h('kbd', { className: 'af-kbd', 'aria-hidden': true }, '/'),
 									),
-							)
-							: null,
-						bulkError ? h('div', { className: 'af-inline-error', role: 'alert' }, bulkError) : null,
-						visiblePresets.length === 0
-							? h('div', { className: 'af-empty-search' },
-								h('p', { className: 'af-empty-text' },
-									query.trim() !== ''
-										? t('noSearchMatch', { q: query.trim() })
-										: t('noFilterMatch')),
-								h(Button, {
-									outline: true, small: true,
-									onClick: () => { setQuery(''); setStatusFilter('all'); setTagFilter('') },
-								}, query.trim() !== '' ? t('clearSearch') : t('resetFilters')),
-							)
-							: h('div', { className: 'af-list' },
-								visiblePresets.map((p) => h(PresetRow, {
-									key: p.id, preset: p,
-									meta: state.presetMeta[p.id],
-									stats: state.telemetry[p.id],
-									availableModels: state.availableModels,
-									busy,
-									selectMode,
-									selected: selected.has(p.id),
-									onToggleSelect: toggleSelect,
-									onBusy: setBusy,
-									onClone: (preset) => {
-										setEditing(clonePresetToDraft(preset, existingIds, state.presetMeta[preset.id]))
-										showToast(t('cloneToast', { name: preset.name }))
-									},
-									onEdit: (preset) => setEditing({
-										...preset,
-										model: preset.model || '',
-										reasoningEffort: preset.reasoningEffort || '',
-										runtimeContext: preset.runtimeContext || '',
-										personaMode: preset.personaMode || '',
-										tagsText: Array.isArray(preset.tags) ? preset.tags.join(', ') : '',
-										mcpText: Array.isArray(preset.mcp) ? preset.mcp.join(', ') : '',
-										outputContract: preset.outputContract || '',
-										scope: (state.presetMeta[preset.id] && state.presetMeta[preset.id].scope) || 'user',
-										tools: preset.tools || [],
-										isNew: false,
-									}),
-									onChanged: reload,
-									onToast: showToast,
-								})),
+									activeTab === 'presets' ? h(IconButton, {
+										icon: 'selectAll',
+										label: selectMode ? t('exitBulkSelect') : t('bulkSelect'),
+										pressed: selectMode,
+										disabled: busy,
+										onClick: () => (selectMode ? exitSelectMode() : setSelectMode(true)),
+									}) : null,
+								),
 							),
-					),
+							activeTab === 'presets' && selectMode && selectedCount > 0 ? h('div', { className: 'af-bulk-bar' },
+								h('span', { className: 'af-bulk-bar-text' }, t('bulkSelected', { n: selectedCount })),
+								h('div', { className: 'af-bulk-actions' },
+									h(Button, {
+										small: true, outline: true, disabled: busy,
+										onClick: () => runAction({ action: 'setEnabled', ids: selectedIds, enabled: true }, t('enable') + ' ' + selectedCount),
+									}, t('enable')),
+									h(Button, {
+										small: true, outline: true, disabled: busy,
+										onClick: () => runAction({ action: 'setEnabled', ids: selectedIds, enabled: false }, t('disable') + ' ' + selectedCount),
+									}, t('disable')),
+									h(IconButton, {
+										icon: 'trash', danger: true, disabled: busy,
+										label: t('deleteBtn'),
+										onClick: () => setDeleteDialog({ kind: 'bulk', ids: selectedIds }),
+									}),
+									h(Button, { small: true, disabled: busy, onClick: exitSelectMode }, t('exitBulkSelect')),
+								),
+							) : null,
+							activeVisibleCount === 0
+								? h('div', { className: 'af-empty' },
+									h('p', { className: 'af-empty-text' },
+										query.trim() !== '' ? t('noSearchMatch', { q: query.trim() }) : t('noFilterMatch')),
+									h(Button, {
+										outline: true, small: true,
+										onClick: () => { setQuery(''); setStatusFilter('all') },
+									}, query.trim() !== '' ? t('clearSearch') : t('resetFilters')),
+								)
+								: activeTab === 'presets'
+									? h('div', { className: 'af-list', role: 'tabpanel' },
+										visiblePresets.map((p) => h(PresetRow, {
+											key: p.id,
+											preset: p,
+											meta: state.presetMeta[p.id],
+											availableModels: state.availableModels,
+											busy,
+											selectMode,
+											selected: selected.has(p.id),
+											onToggleSelect: toggleSelect,
+											onClone: (preset) => {
+												setEditingPreset(clonePresetToDraft(preset, existingPresetIds, state.presetMeta[preset.id]))
+												showToast(t('cloneToast', { name: preset.name }))
+											},
+											onEdit: (preset) => setEditingPreset(presetToDraft(preset, state.presetMeta[preset.id])),
+											onRequestDelete: (preset) => setDeleteDialog({ kind: 'preset', preset }),
+											onToggleEnabled: (preset) => runAction(
+												{ action: 'setEnabled', ids: [preset.id], enabled: preset.enabled === false },
+												preset.enabled === false ? t('enabledToast', { name: preset.name }) : t('disabledToast', { name: preset.name }),
+											),
+										})),
+									)
+									: h('div', { className: 'af-list', role: 'tabpanel' },
+										visibleTeams.map((team) => h(TeamRow, {
+											key: team.id,
+											team,
+											presets: state.presets,
+											health: state.teamHealth[team.id],
+											meta: state.teamMeta[team.id],
+											busy,
+											onEdit: (item) => setEditingTeam(teamToDraft(item, state.teamMeta[item.id])),
+											onExportTeam: handleExportSingleTeam,
+											onRequestDelete: (item) => setDeleteDialog({ kind: 'team', team: item }),
+											onToggleEnabled: (item) => runAction(
+												{ action: 'setTeamEnabled', id: item.id, enabled: item.enabled === false },
+												item.enabled === false ? t('enabledToast', { name: item.name }) : t('disabledToast', { name: item.name }),
+											),
+										})),
+									),
+						),
 		),
 	)
 }

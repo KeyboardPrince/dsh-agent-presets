@@ -1,4 +1,4 @@
-/** 统一线条图标集（1.75 线宽，chevron / check 对齐宿主 5.5 规格）。 */
+/** 统一线条图标集（1.75 线宽，chevron / menuCheck 对齐宿主 5.5 规格）。 */
 function Icon(props) {
 	const size = props.size || 14
 	if (props.name === 'chevron') {
@@ -19,15 +19,13 @@ function Icon(props) {
 	}
 	const common = {
 		width: size, height: size, viewBox: '0 0 24 24', 'aria-hidden': true,
-		fill: 'none', stroke: 'currentColor', strokeWidth: 1.75,
+		fill: 'none', stroke: 'currentColor', strokeWidth: props.strokeWidth || 1.75,
 		strokeLinecap: 'round', strokeLinejoin: 'round',
 		style: { flexShrink: 0 },
 	}
 	switch (props.name) {
 		case 'plus':
 			return h('svg', common, h('path', { d: 'M12 5v14M5 12h14' }))
-		case 'edit':
-			return h('svg', common, h('path', { d: 'M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z' }))
 		case 'copy':
 			return h('svg', common,
 				h('rect', { x: 9, y: 9, width: 13, height: 13, rx: 2 }),
@@ -37,11 +35,10 @@ function Icon(props) {
 			return h('svg', common, h('path', { d: 'M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6' }))
 		case 'arrowLeft':
 			return h('svg', common, h('path', { d: 'M19 12H5M12 19l-7-7 7-7' }))
-		case 'cpu':
-			return h('svg', common,
-				h('rect', { x: 6, y: 6, width: 12, height: 12, rx: 2 }),
-				h('path', { d: 'M9 2v4M15 2v4M9 18v4M15 18v4M2 9h4M2 15h4M18 9h4M18 15h4' }),
-			)
+		case 'arrowUp':
+			return h('svg', common, h('path', { d: 'M12 19V5M5 12l7-7 7 7' }))
+		case 'arrowDown':
+			return h('svg', common, h('path', { d: 'M12 5v14M19 12l-7 7-7-7' }))
 		case 'check':
 			return h('svg', common, h('path', { d: 'M20 6 9 17l-5-5' }))
 		case 'minus':
@@ -61,32 +58,23 @@ function Icon(props) {
 			)
 		case 'refresh':
 			return h('svg', common, h('path', { d: 'M21 12a9 9 0 1 1-2.64-6.36M21 3v6h-6' }))
-		case 'history':
-			return h('svg', common,
-				h('path', { d: 'M3 12a9 9 0 1 0 3-6.7L3 8' }),
-				h('path', { d: 'M3 3v5h5M12 7v5l3 2' }),
-			)
-		case 'sparkles':
-			return h('svg', common,
-				h('path', { d: 'M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9L12 3z' }),
-			)
-		case 'play':
-			return h('svg', common, h('path', { d: 'M7 4l13 8-13 8V4z' }))
-		case 'star':
-			return h('svg', {
-				...common,
-				fill: props.filled ? 'currentColor' : 'none',
-			}, h('path', { d: 'M12 2l3.09 6.26L22 9.27l-5 4.87L18.18 22 12 18.56 5.82 22 7 14.14l-5-4.87 6.91-1.01L12 2z' }))
 		case 'pack':
+			return h('svg', common, h('path', { d: 'M12 3v12M7 10l5 5 5-5M4 19h16' }))
+		case 'terminal':
+			return h('svg', common, h('path', { d: 'M4 17l6-5-6-5M12 19h8' }))
+		case 'compass':
 			return h('svg', common,
-				h('path', { d: 'M12 3v12M7 10l5 5 5-5M4 19h16' }),
+				h('circle', { cx: 12, cy: 12, r: 9 }),
+				h('polygon', { points: '16.24 7.76 14.12 14.12 7.76 16.24 9.88 9.88 16.24 7.76' }),
 			)
-		case 'workflow':
+		case 'plug':
+			return h('svg', common, h('path', { d: 'M12 22v-5M9 8V2M15 8V2M18 8v5a6 6 0 0 1-12 0V8Z' }))
+		case 'sparkles':
+			return h('svg', common, h('path', { d: 'M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9L12 3z' }))
+		case 'info':
 			return h('svg', common,
-				h('rect', { x: 3, y: 4, width: 6, height: 6, rx: 1.5 }),
-				h('rect', { x: 15, y: 4, width: 6, height: 6, rx: 1.5 }),
-				h('rect', { x: 9, y: 14, width: 6, height: 6, rx: 1.5 }),
-				h('path', { d: 'M9 7h6M12 10v4' }),
+				h('circle', { cx: 12, cy: 12, r: 9 }),
+				h('path', { d: 'M12 16v-4M12 8h.01' }),
 			)
 		case 'alert':
 			return h('svg', common,
@@ -95,10 +83,7 @@ function Icon(props) {
 			)
 		case 'bot':
 		default:
-			return h('svg', {
-				...common,
-				strokeWidth: props.strokeWidth || 1.75,
-			},
+			return h('svg', common,
 				h('path', { d: 'M12 8V4M10 4h4' }),
 				h('rect', { x: 4, y: 8, width: 16, height: 12, rx: 3 }),
 				h('path', { d: 'M2 14h2M20 14h2M9 13v2M15 13v2' }),
@@ -106,9 +91,35 @@ function Icon(props) {
 	}
 }
 
-/** 侧边栏图标：简洁的智能体机器人轮廓。 */
+/** 侧边栏图标。 */
 function PresetsIcon(props) {
 	return h(Icon, { name: 'bot', size: (props && props.size) || 20, strokeWidth: 1.6 })
+}
+
+/** 单子智能体前导视觉标（40×40，按能力原型区分）。 */
+function LeadGlyph(props) {
+	const iconName = props.archetype === 'coding'
+		? 'terminal'
+		: props.archetype === 'readonly'
+			? 'compass'
+			: props.archetype === 'mcp'
+				? 'plug'
+				: 'sparkles'
+	return h('span', { className: 'af-glyph', 'aria-hidden': true },
+		h(Icon, { name: iconName, size: 17, strokeWidth: 1.6 }),
+	)
+}
+
+/** 预设团队前导叠层徽标（40×40 2×2 成员格，一眼区分多人小队与异常态）。 */
+function TeamLeadGlyph(props) {
+	const count = Math.min(4, Math.max(1, props.memberCount || 1))
+	const degraded = props.degraded === true
+	return h('span', { className: 'af-glyph af-glyph-team', 'aria-hidden': true },
+		[0, 1, 2, 3].map((idx) => h('span', {
+			key: idx,
+			className: 'af-glyph-dot' + (idx < count ? (degraded && idx === count - 1 ? ' af-glyph-dot-warn' : ' af-glyph-dot-on') : ''),
+		})),
+	)
 }
 
 /** 轻提示（5.8）。 */
@@ -142,9 +153,10 @@ function Button(props) {
 					? ' af-btn-outline'
 					: ' af-btn-ghost'
 	const sizeClass = props.small ? ' af-btn-sm' : ''
+	const extra = props.className ? ' ' + props.className : ''
 	return h('button', {
 		type: 'button',
-		className: 'af-btn' + variant + sizeClass,
+		className: 'af-btn' + variant + sizeClass + extra,
 		disabled: props.disabled,
 		'aria-busy': props.ariaBusy || undefined,
 		onClick: props.onClick,
@@ -212,12 +224,113 @@ function Field(props) {
 	)
 }
 
-/**
- * 自绘下拉菜单（5.5 升级版）：
- * - 使用 position: fixed 视口夹取 + 捕获滚动重定位，绝不被溢出容器裁切；
- * - 选项数超过 6 项时自动启用内置搜索框，数十个模型秒级过滤；
- * - 键盘上下键循环、Esc 关闭并还回焦点、点击外部关闭。
- */
+/** 宿主原生 5.3 滑动指示块分段控件（支持方向键循环）。 */
+function SegmentedControl(props) {
+	const options = props.options || []
+	const activeIdx = Math.max(0, options.findIndex((o) => o.value === props.value))
+	const btnRefs = useRef([])
+	const onKeyDown = (e) => {
+		if (!options.length || props.disabled) return
+		let next = -1
+		if (e.key === 'ArrowRight') next = (activeIdx + 1) % options.length
+		else if (e.key === 'ArrowLeft') next = (activeIdx - 1 + options.length) % options.length
+		if (next >= 0) {
+			e.preventDefault()
+			props.onChange(options[next].value)
+			btnRefs.current[next]?.focus()
+		}
+	}
+	return h('div', {
+		className: 'af-seg',
+		role: 'tablist',
+		'aria-label': props.ariaLabel || 'Options',
+		style: { '--af-seg-count': String(Math.max(1, options.length)), '--af-seg-index': String(activeIdx) },
+		onKeyDown,
+	},
+		h('span', { className: 'af-seg-thumb', 'aria-hidden': true }),
+		options.map((opt, idx) => h('button', {
+			key: opt.value,
+			ref: (el) => { btnRefs.current[idx] = el },
+			type: 'button',
+			role: 'tab',
+			className: 'af-seg-btn',
+			'aria-selected': idx === activeIdx,
+			tabIndex: idx === activeIdx ? 0 : -1,
+			disabled: props.disabled,
+			onClick: () => { if (!props.disabled) props.onChange(opt.value) },
+		}, opt.label)),
+	)
+}
+
+/** 宿主原生 5.7 模态对话框（打开入焦点、Tab 焦点陷阱、Esc 关闭并归还焦点）。 */
+function ModalDialog(props) {
+	const panelRef = useRef(null)
+	const openerRef = useRef(null)
+	const onCloseRef = useRef(props.onClose)
+	onCloseRef.current = props.onClose
+
+	useEffect(() => {
+		openerRef.current = typeof document !== 'undefined' ? document.activeElement : null
+		const panel = panelRef.current
+		if (panel) {
+			const first = panel.querySelector('button:not([disabled]), input:not([disabled]), textarea:not([disabled]), [tabindex="0"]')
+			if (first && typeof first.focus === 'function') first.focus()
+			else panel.focus()
+		}
+		const onKeyDown = (e) => {
+			if (e.key === 'Escape') {
+				e.preventDefault()
+				e.stopPropagation()
+				onCloseRef.current?.()
+				return
+			}
+			if (e.key === 'Tab' && panelRef.current) {
+				const focusables = [...panelRef.current.querySelectorAll('button:not([disabled]), input:not([disabled]), textarea:not([disabled]), [tabindex="0"]')]
+				if (focusables.length === 0) return
+				const firstEl = focusables[0]
+				const lastEl = focusables[focusables.length - 1]
+				if (e.shiftKey && document.activeElement === firstEl) {
+					e.preventDefault()
+					lastEl.focus()
+				} else if (!e.shiftKey && document.activeElement === lastEl) {
+					e.preventDefault()
+					firstEl.focus()
+				}
+			}
+		}
+		window.addEventListener('keydown', onKeyDown, true)
+		return () => {
+			window.removeEventListener('keydown', onKeyDown, true)
+			if (openerRef.current && typeof openerRef.current.focus === 'function') {
+				openerRef.current.focus()
+			}
+		}
+	}, [])
+
+	return h('div', { className: 'af-dialog-root' },
+		h('div', {
+			className: 'af-dialog-scrim',
+			onClick: () => { if (!props.busy) props.onClose?.() },
+		}),
+		h('div', {
+			ref: panelRef,
+			role: 'dialog',
+			'aria-modal': true,
+			'aria-label': props.title,
+			tabIndex: -1,
+			className: 'af-dialog-panel' + (props.wide ? ' af-dialog-panel-wide' : ''),
+		},
+			h('div', { className: 'af-dialog-head' },
+				h('h2', { className: 'af-dialog-title' }, props.title),
+				h(IconButton, { icon: 'close', label: t('close'), disabled: props.busy, onClick: props.onClose }),
+			),
+			h('div', { className: 'af-dialog-body' }, props.children),
+			props.footer ? h('div', { className: 'af-dialog-footer' }, props.footer) : null,
+		),
+	)
+}
+
+/** 自绘下拉菜单（5.5，z-index 100，视口 12px 夹取 + 内置搜索框）。 */
 function OptionSelect(props) {
 	const [open, setOpen] = useState(false)
 	const [menuPos, setMenuPos] = useState(null)
@@ -352,12 +465,6 @@ function OptionSelect(props) {
 			e.preventDefault()
 			const prev = currentIdx <= 0 ? count - 1 : currentIdx - 1
 			itemRefs.current[prev]?.focus()
-		} else if (e.key === 'Home' && document.activeElement !== searchRef.current) {
-			e.preventDefault()
-			itemRefs.current[0]?.focus()
-		} else if (e.key === 'End' && document.activeElement !== searchRef.current) {
-			e.preventDefault()
-			itemRefs.current[count - 1]?.focus()
 		} else if (e.key === 'Tab') {
 			setOpen(false)
 		}
@@ -409,7 +516,7 @@ function OptionSelect(props) {
 			},
 		},
 			h('span', { className: 'af-select-trigger-text' },
-				currentItem.sub ? currentItem.label + '（' + currentItem.sub + '）' : currentItem.label),
+				currentItem.sub ? currentItem.label + ' (' + currentItem.sub + ')' : currentItem.label),
 			h(Icon, { name: 'chevron', size: 14 }),
 		),
 		open
