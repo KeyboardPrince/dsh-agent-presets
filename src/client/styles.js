@@ -1103,14 +1103,27 @@ const CSS = `
 .af-skill-list {
   display: flex;
   flex-direction: column;
+  max-height: 264px;
+  overflow-y: auto;
+  scrollbar-gutter: stable;
   border-top: .5px solid var(--dsw-alias-border-l2);
 }
 .af-skill-item {
   display: flex;
   align-items: center;
   gap: 10px;
-  padding: 8px 4px;
+  padding: 8px 6px;
+  border-radius: var(--dsw-radius-sm, 8px);
   border-bottom: .5px solid var(--dsw-alias-border-l2);
+  cursor: pointer;
+}
+@media (hover: hover) {
+  .af-skill-item:hover {
+    background: var(--dsw-alias-interactive-bg-hover);
+  }
+}
+.af-skill-item-checked {
+  background: var(--dsw-alias-bg-multi-select, var(--dsw-alias-interactive-bg-hover));
 }
 .af-skill-main {
   flex: 1;

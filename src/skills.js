@@ -9,7 +9,7 @@
  * @module dsh-agent-presets/skills
  */
 
-import { existsSync, readdirSync, readFileSync } from 'node:fs'
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 
@@ -79,10 +79,32 @@ export function parseSkillMarkdown(rawText, fallbackId = '') {
 		if (closeIdx > 0) {
 			for (let i = 1; i < closeIdx; i++) {
 				const line = lines[i]
+				if (/^\s/.test(line)) continue
 				const colon = line.indexOf(':')
 				if (colon <= 0) continue
 				const key = line.slice(0, colon).trim().toLowerCase()
-				const val = stripQuotes(line.slice(colon + 1).trim())
+				const rawVal = line.slice(colon + 1).trim()
+				let val
+				if (rawVal === '>' || rawVal === '>-' || rawVal === '|' || rawVal === '|-') {
+					const blockLines = []
+					for (let j = i + 1; j < closeIdx; j++) {
+						const nextLine = lines[j]
+						if (nextLine.trim() === '') {
+							blockLines.push('')
+							i = j
+						} else if (/^\s+/.test(nextLine)) {
+							blockLines.push(nextLine.trim())
+							i = j
+						} else {
+							break
+						}
+					}
+					val = rawVal.startsWith('>')
+						? blockLines.filter(Boolean).join(' ').trim()
+						: blockLines.join('\n').trim()
+				} else {
+					val = stripQuotes(rawVal)
+				}
 				if (key === 'name' && val) name = val
 				else if (key === 'description' && val) description = val
 			}
@@ -120,6 +142,17 @@ function stripQuotes(text) {
 	return text
 }
 
+/** 判断目录项是否为目录（兼容符号链接、Windows 目录联接与未知 dirent 类型，断链静默跳过）。 */
+function isDirectoryEntry(parentDir, entry) {
+	if (entry.isDirectory()) return true
+	if (entry.isFile()) return false
+	try {
+		return statSync(join(parentDir, entry.name)).isDirectory()
+	} catch {
+		return false
+	}
+}
+
 /** 扫描单个 `.dsh/skills` 目录的一级子目录中的 `SKILL.md`。 */
 function scanSingleSkillsDir(skillsDir, scope) {
 	const found = new Map()
@@ -131,7 +164,7 @@ function scanSingleSkillsDir(skillsDir, scope) {
 		return found
 	}
 	for (const entry of entries) {
-		if (!entry.isDirectory()) continue
+		if (!isDirectoryEntry(skillsDir, entry)) continue
 		const id = entry.name
 		if (id.startsWith('.') || !SAFE_SKILL_ID.test(id)) continue
 		const dirPath = join(skillsDir, id)

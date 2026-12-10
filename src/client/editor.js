@@ -365,7 +365,15 @@ function Editor(props) {
 						: h('div', { className: 'af-skill-list' },
 							availableSkills.map((sk) => {
 								const checked = selectedSkills.includes(sk.id)
-								return h('div', { key: sk.id, className: 'af-skill-item' },
+								const showSlug = Boolean(sk.name && sk.name !== sk.id)
+								return h('div', {
+									key: sk.id,
+									className: 'af-skill-item' + (checked ? ' af-skill-item-checked' : ''),
+									onClick: (e) => {
+										if (busy || e.target?.closest?.('input,button')) return
+										toggleSkill(sk.id)
+									},
+								},
 									h(Checkbox, {
 										checked,
 										disabled: busy,
@@ -375,12 +383,12 @@ function Editor(props) {
 									h('div', { className: 'af-skill-main' },
 										h('div', { className: 'af-skill-head' },
 											h('span', { className: 'af-skill-name' }, sk.name || sk.id),
-											h('span', { className: 'af-row-slug' }, sk.id),
+											showSlug ? h('span', { className: 'af-row-slug' }, sk.id) : null,
 											sk.scope === 'workspace'
 												? h('span', { className: 'af-status-muted' }, sk.overridesUser ? t('workspaceOverrideMeta') : t('workspaceMeta'))
 												: null,
 										),
-										sk.description ? h('span', { className: 'af-skill-desc' }, sk.description) : null,
+										sk.description ? h('span', { className: 'af-skill-desc', title: sk.description }, sk.description) : null,
 									),
 								)
 							}),

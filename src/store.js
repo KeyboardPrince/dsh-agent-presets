@@ -93,6 +93,17 @@ function readJsonSafe(filePath, fallback) {
 	}
 }
 
+/** 判断目录项是否为普通文件（兼容符号链接，断链静默跳过）。 */
+function isFileEntry(dirPath, entry) {
+	if (entry.isFile()) return true
+	if (entry.isDirectory()) return false
+	try {
+		return statSync(join(dirPath, entry.name)).isFile()
+	} catch {
+		return false
+	}
+}
+
 /** 扫描单个目录中的 `.md` 预设文件，跳过隐藏/下划线文件与非法文件（记告警不崩溃）。 */
 function scanPresetDir(dirPath, logger) {
 	const map = new Map()
@@ -105,7 +116,7 @@ function scanPresetDir(dirPath, logger) {
 		return map
 	}
 	for (const entry of entries) {
-		if (!entry.isFile()) continue
+		if (!isFileEntry(dirPath, entry)) continue
 		const name = entry.name
 		if (!name.endsWith('.md') || name.startsWith('.') || name.startsWith('_')) continue
 		const fallbackId = name.slice(0, -3)
@@ -143,7 +154,7 @@ function scanTeamDir(dirPath, logger) {
 		return map
 	}
 	for (const entry of entries) {
-		if (!entry.isFile()) continue
+		if (!isFileEntry(dirPath, entry)) continue
 		const name = entry.name
 		if (!name.endsWith('.md') || name.startsWith('.') || name.startsWith('_')) continue
 		const fallbackId = name.slice(0, -3)

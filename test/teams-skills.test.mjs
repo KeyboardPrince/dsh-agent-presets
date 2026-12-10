@@ -8,8 +8,8 @@
  *
  * 用法：node test/teams-skills.test.mjs
  */
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import {
 	buildDispatchTeamTool,
@@ -17,6 +17,7 @@ import {
 	buildPatchPresetsTool,
 	buildSavePresetTool,
 	presetListText,
+	resolveStorageOptions,
 } from '../index.js'
 import { validatePreset } from '../src/config.js'
 import { defineTool } from '../src/define-tool.js'
@@ -117,6 +118,43 @@ try {
 		assert('本地 SKILL.md 改动后热注册器自动增量重注册最新内容',
 			regLog.length === 2 && regLog[1].includes('升级后的 V2 技能规范'))
 		await registrar.disposeAll()
+
+		// 符号链接 / 目录联接技能目录 + 多行 YAML 块标量 + 断链静默跳过
+		const linkedTarget = join(rootTmp, 'external-lib', 'linked-skill')
+		mkdirSync(linkedTarget, { recursive: true })
+		writeFileSync(
+			join(linkedTarget, 'SKILL.md'),
+			'---\nname: linked-skill\ndescription: >\n  第一行说明\n  第二行说明\n---\n\n软链接技能正文。',
+			'utf8',
+		)
+		const linkType = process.platform === 'win32' ? 'junction' : 'dir'
+		symlinkSync(linkedTarget, join(userSkills, 'linked-skill'), linkType)
+		symlinkSync(join(rootTmp, 'does-not-exist'), join(userSkills, 'broken-skill'), linkType)
+
+		const foundWithLinks = discoverSkills({ workspaceRoot: wsRoot, userSkillsDir: userSkills })
+		const linkedItem = foundWithLinks.find((s) => s.id === 'linked-skill')
+		assert('兼容符号链接与目录联接形式的技能目录、解析多行描述并安全跳过断链',
+			Boolean(linkedItem) &&
+			linkedItem.description === '第一行说明 第二行说明' &&
+			!foundWithLinks.some((s) => s.id === 'broken-skill'))
+
+		const linkedResolved = resolveSkillsContent(['linked-skill'], { workspaceRoot: wsRoot, userSkillsDir: userSkills })
+		assert('软链接技能可正常读取正文用于注入',
+			linkedResolved.resolved.length === 1 && linkedResolved.resolved[0].body.includes('软链接技能正文'))
+
+		// resolveStorageOptions：裸测试桩保持 config，真实 DSH 上下文避开 app.asar 并自动启用 files
+		const bareStub = resolveStorageOptions({}, {})
+		assert('极简测试桩默认回退 config 模式，不误写用户真实目录', bareStub.mode === 'config')
+		const explicitCfg = resolveStorageOptions({ root: {} }, { storageMode: 'config' })
+		assert('显式 storageMode=config 始终遵循配置模式', explicitCfg.mode === 'config')
+		const asarCtx = resolveStorageOptions({ baseDir: 'C:\\Program Files\\DSH\\resources\\app.asar' }, {})
+		assert('Electron 只读 app.asar baseDir 不会被误用作写入目录',
+			!String(asarCtx.userDir || '').toLowerCase().includes('.asar'))
+		if (existsSync(join(homedir(), '.dsh'))) {
+			const liveDsh = resolveStorageOptions({ root: {} }, {})
+			assert('真实 DSH 宿主环境自动启用 files 热存储到 ~/.dsh/agent-presets',
+				liveDsh.mode === 'files' && liveDsh.userDir === join(homedir(), '.dsh', 'agent-presets'))
+		}
 	}
 
 	// ── 2. PresetTeam 模型、同预设多开、健康诊断、波次编译与旧 workflows 迁移 ─

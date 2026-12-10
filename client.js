@@ -1549,14 +1549,27 @@ window.__ModuleLoader__.load({
 		.af-skill-list {
 		  display: flex;
 		  flex-direction: column;
+		  max-height: 264px;
+		  overflow-y: auto;
+		  scrollbar-gutter: stable;
 		  border-top: .5px solid var(--dsw-alias-border-l2);
 		}
 		.af-skill-item {
 		  display: flex;
 		  align-items: center;
 		  gap: 10px;
-		  padding: 8px 4px;
+		  padding: 8px 6px;
+		  border-radius: var(--dsw-radius-sm, 8px);
 		  border-bottom: .5px solid var(--dsw-alias-border-l2);
+		  cursor: pointer;
+		}
+		@media (hover: hover) {
+		  .af-skill-item:hover {
+		    background: var(--dsw-alias-interactive-bg-hover);
+		  }
+		}
+		.af-skill-item-checked {
+		  background: var(--dsw-alias-bg-multi-select, var(--dsw-alias-interactive-bg-hover));
 		}
 		.af-skill-main {
 		  flex: 1;
@@ -3191,7 +3204,15 @@ window.__ModuleLoader__.load({
 								: h('div', { className: 'af-skill-list' },
 									availableSkills.map((sk) => {
 										const checked = selectedSkills.includes(sk.id)
-										return h('div', { key: sk.id, className: 'af-skill-item' },
+										const showSlug = Boolean(sk.name && sk.name !== sk.id)
+										return h('div', {
+											key: sk.id,
+											className: 'af-skill-item' + (checked ? ' af-skill-item-checked' : ''),
+											onClick: (e) => {
+												if (busy || e.target?.closest?.('input,button')) return
+												toggleSkill(sk.id)
+											},
+										},
 											h(Checkbox, {
 												checked,
 												disabled: busy,
@@ -3201,12 +3222,12 @@ window.__ModuleLoader__.load({
 											h('div', { className: 'af-skill-main' },
 												h('div', { className: 'af-skill-head' },
 													h('span', { className: 'af-skill-name' }, sk.name || sk.id),
-													h('span', { className: 'af-row-slug' }, sk.id),
+													showSlug ? h('span', { className: 'af-row-slug' }, sk.id) : null,
 													sk.scope === 'workspace'
 														? h('span', { className: 'af-status-muted' }, sk.overridesUser ? t('workspaceOverrideMeta') : t('workspaceMeta'))
 														: null,
 												),
-												sk.description ? h('span', { className: 'af-skill-desc' }, sk.description) : null,
+												sk.description ? h('span', { className: 'af-skill-desc', title: sk.description }, sk.description) : null,
 											),
 										)
 									}),

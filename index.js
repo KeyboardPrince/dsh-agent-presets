@@ -15,6 +15,7 @@
  * @module dsh-agent-presets
  */
 
+import { existsSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { discoverCapabilities } from './src/capabilities.js'
@@ -56,7 +57,9 @@ function safeProp(obj, key) {
 /**
  * 解析存储模式与目录：
  * - storageMode='config'：显式使用旧版 cordis.patch.yml 模式；
- * - storageMode='files' / 指定 storageDir / 环境变量 / 宿主提供 baseDir：启用零重启 Markdown 分层热存储；
+ * - storageMode='files' / 指定 storageDir / 环境变量 / 宿主提供可写 baseDir /
+ *   真实 DSH 宿主上下文（存在 `~/.dsh` 且具备 Cordis `root` 或 `connection` 服务）：
+ *   启用零重启 Markdown 分层热存储（默认落盘 `~/.dsh/agent-presets`）；
  * - 其余（如无目录上下文的极简测试桩）：回退 legacy config 模式，绝不误写用户真实主目录。
  */
 export function resolveStorageOptions(ctx, config) {
@@ -65,13 +68,28 @@ export function resolveStorageOptions(ctx, config) {
 		? process.env.DSH_AGENT_PRESETS_DIR.trim()
 		: null
 	const rawBaseDir = safeProp(ctx, 'baseDir') ?? safeProp(safeProp(ctx, 'root'), 'baseDir')
-	const baseDir = typeof rawBaseDir === 'string' && rawBaseDir.trim() !== '' ? rawBaseDir.trim() : null
+	const candidateBaseDir = typeof rawBaseDir === 'string' && rawBaseDir.trim() !== '' ? rawBaseDir.trim() : null
+	// Electron 打包环境下 baseDir 可能落在只读的 app.asar 内，自动跳过只读归档目录
+	const baseDir = candidateBaseDir && !candidateBaseDir.toLowerCase().includes('.asar') ? candidateBaseDir : null
+
+	let dshHome = null
+	try {
+		const home = homedir()
+		if (home) dshHome = join(home, '.dsh')
+	} catch {
+		dshHome = null
+	}
+	const isLiveDshHost = Boolean(safeProp(ctx, 'root') || ctx?.get?.('connection'))
+	const autoDshDir = isLiveDshHost && dshHome && existsSync(dshHome)
+		? join(dshHome, 'agent-presets')
+		: null
 
 	const explicitFiles = config?.storageMode === 'files'
 	const userDir = config?.storageDir
 		|| envDir
 		|| (baseDir ? join(baseDir, 'agent-presets') : null)
-		|| (explicitFiles ? join(homedir(), '.dsh', 'agent-presets') : null)
+		|| (explicitFiles && dshHome ? join(dshHome, 'agent-presets') : null)
+		|| autoDshDir
 
 	if (!userDir) return { mode: 'config' }
 
@@ -145,7 +163,6 @@ export function apply(ctx, config) {
 	}
 	const fallbackSkillDirs = resolveSkillDirs({
 		workspaceDir: storageSpec.workspaceDir,
-		userSkillsDir: storageSpec.mode === 'files' ? undefined : null,
 	})
 	const listSkills = () => (store ? store.listSkills() : discoverSkills(fallbackSkillDirs))
 	const resolveSkills = (ids) => (store ? store.resolveSkills(ids) : resolveSkillsContent(ids, fallbackSkillDirs))
