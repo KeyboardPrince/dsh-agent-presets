@@ -885,5 +885,11 @@ return {
 			}, PresetsIcon))
 		ctx.slots.inject('main', () =>
 			ctx.slots.register({ name: 'main', key: 'agent-presets' }, Panel))
+		try {
+			ctx.slots.inject('conversation.input.left', () =>
+				ctx.slots.register({ name: 'conversation.input.left', id: 'agent-presets-picker', order: 40 }, ComposerPicker))
+		} catch {
+			// 旧版宿主无此槽位时静默忽略，不影响主面板
+		}
 	},
 }

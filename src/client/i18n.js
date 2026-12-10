@@ -209,6 +209,13 @@ const I18N = {
 		groupShell: '终端执行',
 		groupTodo: '任务清单',
 		groupOther: '其他',
+		composerBtnLabel: '点将：召唤子智能体或预设团队',
+		composerEmptyPresets: '暂无已启用的子智能体预设',
+		composerEmptyTeams: '暂无已启用的预设团队',
+		composerPresetPrefix: '请派发子智能体「{name}」（{id}）处理以下任务：',
+		composerTeamPrefix: '请调用预设团队「{name}」（{id}）协作处理以下任务：',
+		composerInsertedToast: '已填入召唤指令：{name}',
+		composerCopiedToast: '已复制召唤指令（Ctrl+V 粘贴）：{name}',
 	},
 	en: {
 		sidebarLabel: 'Agent Presets',
@@ -399,6 +406,13 @@ const I18N = {
 		groupShell: 'Terminal',
 		groupTodo: 'Tasks',
 		groupOther: 'Other',
+		composerBtnLabel: 'Summon subagent or preset team',
+		composerEmptyPresets: 'No enabled subagent presets',
+		composerEmptyTeams: 'No enabled preset teams',
+		composerPresetPrefix: 'Dispatch preset subagent "{name}" ({id}) for this task: ',
+		composerTeamPrefix: 'Dispatch preset team "{name}" ({id}) for this task: ',
+		composerInsertedToast: 'Inserted summon prompt: {name}',
+		composerCopiedToast: 'Copied summon prompt (paste with Ctrl+V): {name}',
 	},
 }
 

@@ -1,0 +1,171 @@
+/**
+ * 零依赖本地双主题 UI 视觉预览壳（模拟 DSH 0.2.2-rc.5 浅色 / 深色真实 `--dsw-*` token 与完整 Mock API）。
+ *
+ * 用法：
+ *   node scripts/preview-panel.mjs         # 默认端口 4173，浏览器打开即可切换浅/深主题、中/英文与桌面/540px 窄窗
+ *   PORT=4180 node scripts/preview-panel.mjs
+ */
+
+import { readFileSync } from 'node:fs'
+import { createServer } from 'node:http'
+import { dirname, join } from 'node:path'
+import { fileURLToPath } from 'node:url'
+
+const root = join(dirname(fileURLToPath(import.meta.url)), '..')
+const port = Number(process.env.PORT || 4173)
+
+const HTML = `<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>dsh-agent-presets Preview (DSH Native Tokens)</title>
+<style>
+  :root {
+    --dsw-radius-xs: 4px; --dsw-radius-sm: 8px; --dsw-radius-md: 12px;
+    --dsw-radius-lg: 16px; --dsw-radius-xl: 20px; --dsw-radius-panel: 28px;
+    --ds-transition-duration: .2s; --ds-transition-duration-fast: .1s; --ds-ease-in-out: cubic-bezier(.4,0,.2,1);
+    --ds-font-family-code: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    --dsw-alias-bg-base: #ffffff; --dsw-alias-bg-layer-1: #ffffff; --dsw-alias-bg-layer-2: #f7f8fa;
+    --dsw-alias-bg-layer-3: #ffffff; --dsw-alias-bg-module-platform: #f2f4f7;
+    --dsw-alias-bg-skeleton: #0000000a; --dsw-alias-bg-mask-1: #0000003d;
+    --dsw-alias-bg-multi-select: #4176e614;
+    --dsw-alias-border-l2: #00000014; --dsw-alias-border-l3: #00000024; --dsw-alias-border-l4: #0000002e;
+    --dsw-alias-label-primary: #0f1115; --dsw-alias-label-secondary: #4c515a;
+    --dsw-alias-label-tertiary: #737882; --dsw-alias-label-dimmed: #a3a8b2;
+    --dsw-alias-label-primary-foreground: #ffffff;
+    --dsw-alias-brand-primary: #0f1115;
+    --dsw-alias-button-primary-fill: #0f1115; --dsw-alias-button-primary-hover: #43454a;
+    --dsw-alias-switch-thumb: #ffffff;
+    --dsw-alias-interactive-bg-hover: #0000000d; --dsw-alias-interactive-bg-active: #00000017;
+    --dsw-alias-interactive-bg-hover-danger: #ec131314;
+    --dsw-alias-state-business-primary: #4176e6; --dsw-alias-state-error-primary: #ec1313;
+    --dsw-alias-state-error-tertiary: #ec131314; --dsw-alias-state-warn-primary: #d97706;
+    --dsw-alias-state-warn-tertiary: #d9770618; --dsw-alias-state-warn-label: #92400e;
+    --dsw-alias-toast-bg: #1e2025; --dsw-alias-toast-label: #ffffff;
+    --dsw-alias-tooltip-key-bg: #0000000f;
+    --dsw-menu-surface-fill: #fcfdfeb3; --dsw-menu-backdrop-filter: blur(40px) saturate(150%);
+    --dsw-elevation-soft: 0 1px 2px #00000012;
+    --dsw-elevation-prominent: 0 0 0 .5px #00000029, 0 3px 8px 0 #0000000a, 0 0 20px 0 #0000000d;
+    --dsw-shadow-lv3: 0 8px 24px #00000024;
+  }
+  body[data-ds-dark-theme] {
+    --dsw-alias-bg-base: #15161a; --dsw-alias-bg-layer-1: #1b1c21; --dsw-alias-bg-layer-2: #22242a;
+    --dsw-alias-bg-layer-3: #1a1b20; --dsw-alias-bg-module-platform: #262830;
+    --dsw-alias-bg-skeleton: #ffffff14; --dsw-alias-bg-mask-1: #00000080;
+    --dsw-alias-bg-multi-select: #7aaaff1c;
+    --dsw-alias-border-l2: #ffffff14; --dsw-alias-border-l3: #ffffff24; --dsw-alias-border-l4: #ffffff2e;
+    --dsw-alias-label-primary: #f5f6f8; --dsw-alias-label-secondary: #b6bbc4;
+    --dsw-alias-label-tertiary: #878d99; --dsw-alias-label-dimmed: #5b606b;
+    --dsw-alias-label-primary-foreground: #0f1115;
+    --dsw-alias-brand-primary: #f9fafb;
+    --dsw-alias-button-primary-fill: #f9fafb; --dsw-alias-button-primary-hover: #ebeef2;
+    --dsw-alias-switch-thumb: #adb2b8;
+    --dsw-alias-interactive-bg-hover: #ffffff12; --dsw-alias-interactive-bg-active: #ffffff1f;
+    --dsw-alias-interactive-bg-hover-danger: #f25a5a1f;
+    --dsw-alias-state-business-primary: #7aaaff; --dsw-alias-state-error-primary: #f25a5a;
+    --dsw-alias-state-error-tertiary: #f25a5a1f; --dsw-alias-state-warn-primary: #f59e0b;
+    --dsw-alias-state-warn-tertiary: #f59e0b1f; --dsw-alias-state-warn-label: #fcd34d;
+    --dsw-alias-toast-bg: #2a2c34; --dsw-alias-toast-label: #f5f6f8;
+    --dsw-alias-tooltip-key-bg: #ffffff14;
+    --dsw-menu-surface-fill: #303136a3;
+    --dsw-elevation-prominent: 0 0 0 .5px #ffffff24, 0 8px 24px #00000066;
+  }
+  html, body { margin: 0; height: 100%; background: var(--dsw-alias-bg-base); color: var(--dsw-alias-label-primary); font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", sans-serif; }
+  .preview-bar { display: flex; align-items: center; gap: 10px; padding: 8px 16px; border-bottom: .5px solid var(--dsw-alias-border-l2); font-size: 12px; }
+  .preview-bar button { padding: 4px 10px; border-radius: 8px; border: .5px solid var(--dsw-alias-border-l3); background: transparent; color: inherit; cursor: pointer; }
+  #stage { height: calc(100vh - 41px); margin: 0 auto; transition: width .15s ease; }
+</style>
+</head>
+<body data-ds-dark-theme>
+  <div class="preview-bar">
+    <strong>DSH Preview</strong>
+    <button onclick="document.body.toggleAttribute('data-ds-dark-theme')">切换浅/深主题</button>
+    <button onclick="const s=document.getElementById('stage');s.style.width=s.style.width==='540px'?'100%':'540px'">桌面 / 540px</button>
+    <span id="composer-slot" style="margin-left:auto;display:inline-flex;align-items:center;gap:8px">
+      <textarea id="mock-chat" rows="1" placeholder="模拟对话框输入框…" style="width:260px;height:28px;padding:4px 8px;border-radius:8px;border:.5px solid var(--dsw-alias-border-l4);background:var(--dsw-alias-bg-layer-3);color:inherit"></textarea>
+    </span>
+  </div>
+  <div id="stage"><div id="app" style="height:100%"></div></div>
+  <script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+  <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+  <script>
+    const mockState = {
+      orchestration: true,
+      storageMode: 'files',
+      workspaceAvailable: true,
+      platform: 'win32',
+      knownTools: ['read','read_image','write','edit','glob','grep','web_search','web_fetch','pwsh','bash','todo_write'],
+      availableModels: [
+        { value: 'anthropic/claude-sonnet-4-5', label: 'Claude Sonnet 4.5', providerId: 'anthropic', providerName: 'Anthropic', reasoningEfforts: [{ id: 'low', name: '低' }, { id: 'high', name: '高' }] },
+        { value: 'deepseek/deepseek-reasoner', label: 'DeepSeek Reasoner', providerId: 'deepseek', providerName: 'DeepSeek', reasoningEfforts: [{ id: 'medium', name: '中' }, { id: 'high', name: '高' }] },
+      ],
+      capabilities: { mcpServers: [{ id: 'github', name: 'github' }, { id: 'context7', name: 'context7' }] },
+      availableSkills: [
+        { id: 'code-review', name: 'Code Review', description: '沿规范与需求双轴独立审查改动', scope: 'workspace', overridesUser: false },
+        { id: 'tauri-v2', name: 'Tauri v2', description: 'Rust 后端与权限配置指引', scope: 'user', overridesUser: false },
+      ],
+      presets: [
+        { id: 'reviewer', name: '严格代码审查员', description: '只读审查代码改动，排查逻辑漏洞、并发竞态与安全隐患', systemPrompt: '你是严格代码审查员。', model: 'anthropic/claude-sonnet-4-5', reasoningEffort: 'high', tools: ['read','glob','grep'], skills: ['code-review'], enabled: true },
+        { id: 'coder', name: '通用代码实现手', description: '按明确边界写代码、修 Bug 并运行测试验证', systemPrompt: '你是资深全栈工程师。', tools: ['read','write','edit','glob','grep','pwsh'], mcp: ['github'], enabled: true },
+        { id: 'researcher', name: '资料搜集员', description: '围绕主题搜集一手资料并输出带出处的要点摘要', systemPrompt: '你是资料搜集员。', tools: ['read','web_search','web_fetch'], enabled: false },
+      ],
+      teams: [
+        { id: 'release-review', name: '发版评审团', description: '发版前并行排查代码逻辑、安全漏洞与测试缺口', enabled: true, mode: 'parallel', members: [{ memberId: 'm1', presetId: 'reviewer', roleInTeam: '只读审逻辑', stage: 1 }, { memberId: 'm2', presetId: 'coder', roleInTeam: '补充上下文', stage: 1 }] },
+        { id: 'feature-delivery', name: '标准研发交付队', description: '需求实现与独立审查分阶段推进', enabled: true, mode: 'staged', members: [{ memberId: 'm1', presetId: 'coder', roleInTeam: '完成实现', stage: 1 }, { memberId: 'm2', presetId: 'reviewer', roleInTeam: '独立验收', stage: 2 }] },
+      ],
+      trash: [],
+    };
+    window.fetch = async (url, init) => {
+      if (!init) {
+        const refs = {};
+        for (const tm of mockState.teams) for (const m of tm.members) { refs[m.presetId] = refs[m.presetId] || []; refs[m.presetId].push({ id: tm.id, name: tm.name, count: 1 }); }
+        const health = {};
+        for (const tm of mockState.teams) health[tm.id] = { healthy: true, missingPresets: [], disabledPresets: [], memberCount: tm.members.length, stageCount: tm.mode === 'staged' ? 2 : 1 };
+        return new Response(JSON.stringify({ ok: true, ...mockState, presetMeta: { coder: { scope: 'workspace', overridesUser: true } }, teamMeta: {}, teamHealth: health, presetTeamRefs: refs, trashCount: mockState.trash.length }), { status: 200, headers: { 'content-type': 'application/json' } });
+      }
+      const body = JSON.parse(init.body || '{}');
+      if (body.action === 'setOrchestration') mockState.orchestration = body.enabled;
+      if (body.action === 'setEnabled') mockState.presets = mockState.presets.map((p) => body.ids.includes(p.id) ? { ...p, enabled: body.enabled } : p);
+      if (body.action === 'setTeamEnabled') mockState.teams = mockState.teams.map((tm) => tm.id === body.id ? { ...tm, enabled: body.enabled } : tm);
+      if (body.action === 'upsert') { const i = mockState.presets.findIndex((p) => p.id === (body.originalId || body.preset.id)); if (i >= 0) mockState.presets[i] = body.preset; else mockState.presets.push(body.preset); }
+      if (body.action === 'upsertTeam') { const i = mockState.teams.findIndex((tm) => tm.id === (body.originalId || body.team.id)); if (i >= 0) mockState.teams[i] = body.team; else mockState.teams.push(body.team); }
+      return new Response(JSON.stringify({ ok: true, items: mockState.trash }), { status: 200, headers: { 'content-type': 'application/json' } });
+    };
+    const slots = {};
+    window.__ModuleLoader__ = {
+      load(mod) {
+        const plugin = mod.factory((name) => { if (name === 'react') return window.React; throw new Error(name); });
+        plugin.apply({
+          slots: {
+            inject(_name, fn) { fn(); },
+            register(meta, Comp) { slots[meta.name] = Comp; },
+          },
+        });
+        const root = ReactDOM.createRoot(document.getElementById('app'));
+        root.render(React.createElement(slots.main));
+        if (slots['conversation.input.left']) {
+          const holder = document.createElement('span');
+          document.getElementById('composer-slot').prepend(holder);
+          ReactDOM.createRoot(holder).render(React.createElement(slots['conversation.input.left']));
+        }
+      },
+    };
+  </script>
+  <script src="/client.js"></script>
+</body>
+</html>`
+
+const server = createServer((req, res) => {
+	if (req.url === '/client.js') {
+		res.writeHead(200, { 'content-type': 'application/javascript; charset=utf-8' })
+		res.end(readFileSync(join(root, 'client.js'), 'utf8'))
+		return
+	}
+	res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' })
+	res.end(HTML)
+})
+
+server.listen(port, '127.0.0.1', () => {
+	console.log('dsh-agent-presets preview running at http://127.0.0.1:' + port)
+})

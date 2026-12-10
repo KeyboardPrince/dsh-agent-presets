@@ -23,6 +23,7 @@ const MODULES = [
 	'components.js',
 	'editor.js',
 	'teams.js',
+	'composer-picker.js',
 	'panel.js',
 ]
 

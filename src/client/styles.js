@@ -1407,6 +1407,24 @@ const CSS = `
   to { opacity: 0; }
 }
 
+/* 对话框快捷点将（conversation.input.left） */
+.af-composer-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+.af-composer-menu {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.af-composer-head {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 4px;
+}
+
 .af-editor-footer {
   display: flex;
   align-items: center;
