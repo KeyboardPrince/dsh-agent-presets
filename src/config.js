@@ -60,7 +60,7 @@ export function validatePreset(raw, seen) {
 		'id', 'name', 'description', 'systemPrompt',
 		'model', 'reasoningEffort', 'tools', 'enabled',
 		'runtimeContext', 'personaMode', 'tags',
-		'mcp', 'extraPlugins', 'outputContract', 'pinned',
+		'mcp', 'skills', 'extraPlugins', 'outputContract', 'pinned',
 	]
 	const issues = []
 	for (const key of Object.keys(raw)) {
@@ -206,6 +206,29 @@ export function validatePreset(raw, seen) {
 		}
 	}
 
+	// skills：可选，挂载的本地技能 ID 清单（仅扫描 .dsh/skills/<id>/SKILL.md）。
+	let skills
+	if (raw.skills !== undefined && raw.skills !== null) {
+		if (!Array.isArray(raw.skills) || raw.skills.some((s) => typeof s !== 'string')) {
+			issues.push({ message: '预设 skills 必须是字符串数组' })
+		} else {
+			const normalized = []
+			const skillSeen = new Set()
+			for (const item of raw.skills) {
+				const entry = item.trim()
+				if (entry === '' || !/^[A-Za-z0-9._-]+$/.test(entry)) {
+					issues.push({ message: `预设 skills 项 ${JSON.stringify(item)} 格式非法` })
+					break
+				}
+				if (!skillSeen.has(entry)) {
+					skillSeen.add(entry)
+					normalized.push(entry)
+				}
+			}
+			if (normalized.length > 0) skills = normalized
+		}
+	}
+
 	// extraPlugins：可选，高级透传的额外 DSH 插件行数组。
 	let extraPlugins
 	if (raw.extraPlugins !== undefined && raw.extraPlugins !== null) {
@@ -286,6 +309,7 @@ export function validatePreset(raw, seen) {
 	if (personaMode !== undefined) value.personaMode = personaMode
 	if (tags !== undefined) value.tags = tags
 	if (mcp !== undefined) value.mcp = mcp
+	if (skills !== undefined) value.skills = skills
 	if (extraPlugins !== undefined) value.extraPlugins = extraPlugins
 	if (outputContract !== undefined) value.outputContract = outputContract
 	if (pinned === true) value.pinned = true

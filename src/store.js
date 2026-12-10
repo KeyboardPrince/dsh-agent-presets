@@ -12,17 +12,24 @@
  */
 
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, unlinkSync, watch as fsWatch, writeFileSync } from 'node:fs'
-import { basename, join, resolve } from 'node:path'
+import { basename, dirname, join, resolve } from 'node:path'
 import { validateConfig, validatePreset } from './config.js'
-import { parseMarkdownPreset, serializeMarkdownPreset } from './markdown-codec.js'
+import { parseMarkdownPreset, parseMarkdownTeam, serializeMarkdownPreset, serializeMarkdownTeam } from './markdown-codec.js'
+import { discoverSkills, resolveSkillDirs, resolveSkillsContent } from './skills.js'
+import { buildPresetTeamRefsMap, convertWorkflowToTeam, findTeamsReferencingPreset, validateTeam } from './teams.js'
 
 const MAX_HISTORY_PER_PRESET = 20
 const MAX_TRASH_ITEMS = 50
 const ORDER_FILE = '_order.json'
+const TEAMS_ORDER_FILE = '_teams_order.json'
 const SETTINGS_FILE = '_settings.json'
 const MIGRATED_MARKER = '.migrated.json'
+const TEAMS_MIGRATED_MARKER = '.teams-migrated.json'
+const LEGACY_WORKFLOWS_FILE = '_workflows.json'
+const TEAMS_SUBDIR = 'teams'
 const HISTORY_DIR = '.history'
 const TRASH_DIR = '.trash'
+const TEAM_TRASH_PREFIX = 'team__'
 
 const SAFE_SEGMENT = /^[A-Za-z0-9._-]+$/
 const ID_PATTERN = /^[a-z][a-z0-9-]*$/
@@ -124,6 +131,44 @@ function scanPresetDir(dirPath, logger) {
 	return map
 }
 
+/** 扫描单个目录中的 `.md` 团队文件，跳过隐藏/下划线文件与非法文件（记告警不崩溃）。 */
+function scanTeamDir(dirPath, logger) {
+	const map = new Map()
+	if (!dirPath || !existsSync(dirPath)) return map
+	let entries
+	try {
+		entries = readdirSync(dirPath, { withFileTypes: true })
+	} catch (error) {
+		logger?.warn?.(`agent-presets: 读取团队目录 ${dirPath} 失败：${String(error?.message ?? error)}`)
+		return map
+	}
+	for (const entry of entries) {
+		if (!entry.isFile()) continue
+		const name = entry.name
+		if (!name.endsWith('.md') || name.startsWith('.') || name.startsWith('_')) continue
+		const fallbackId = name.slice(0, -3)
+		const fullPath = join(dirPath, name)
+		try {
+			const rawText = readFileSync(fullPath, 'utf8')
+			const parsed = parseMarkdownTeam(rawText, fallbackId)
+			const validated = validateTeam(parsed)
+			if (validated.issues) {
+				logger?.warn?.(`agent-presets: 跳过非法团队文件 ${fullPath}：${validated.issues.map((i) => i.message).join('；')}`)
+				continue
+			}
+			const stat = statSync(fullPath)
+			map.set(validated.value.id, {
+				team: validated.value,
+				filePath: fullPath,
+				updatedAt: stat.mtime.toISOString(),
+			})
+		} catch (error) {
+			logger?.warn?.(`agent-presets: 解析团队文件 ${fullPath} 失败：${String(error?.message ?? error)}`)
+		}
+	}
+	return map
+}
+
 function countHistoryFiles(baseDir, id) {
 	if (!baseDir || !ID_PATTERN.test(id)) return 0
 	const dir = join(baseDir, HISTORY_DIR, id)
@@ -154,11 +199,11 @@ function writeSnapshot(baseDir, id, rawContent) {
 	return versionId
 }
 
-function writeTrashEntry(baseDir, id, rawContent) {
+function writeTrashEntry(baseDir, id, rawContent, prefix = '') {
 	const dir = join(baseDir, TRASH_DIR)
 	ensureDir(dir)
 	const seq = Math.random().toString(36).slice(2, 6)
-	const trashId = `${id}__${formatTimestamp()}-${seq}`
+	const trashId = `${prefix}${id}__${formatTimestamp()}-${seq}`
 	atomicWriteVerified(join(dir, `${trashId}.md`), rawContent)
 	// 仅保留最近 MAX_TRASH_ITEMS 份回收站记录
 	try {
@@ -191,6 +236,13 @@ export function createPresetStore(options) {
 	const workspaceDir = options.workspaceDir && resolve(options.workspaceDir) !== userDir
 		? resolve(options.workspaceDir)
 		: null
+	const userTeamsDir = join(userDir, TEAMS_SUBDIR)
+	const workspaceTeamsDir = workspaceDir ? join(dirname(workspaceDir), TEAMS_SUBDIR) : null
+	const skillDirs = resolveSkillDirs({
+		workspaceDir,
+		workspaceSkillsDir: options.workspaceSkillsDir,
+		userSkillsDir: options.userSkillsDir,
+	})
 	const logger = options.logger
 	let onChangeHook = typeof options.onChange === 'function' ? options.onChange : null
 
@@ -199,6 +251,11 @@ export function createPresetStore(options) {
 	let metaMap = new Map()
 	let userEntries = new Map()
 	let workspaceEntries = new Map()
+	let teams = []
+	/** @type {Map<string, { scope: 'user' | 'workspace', overridesUser: boolean, filePath: string, updatedAt: string }>} */
+	let teamMetaMap = new Map()
+	let userTeamEntries = new Map()
+	let workspaceTeamEntries = new Map()
 	let orchestration = false
 	let orchestrationPolicy = 'balanced'
 	let customOrchestrationPrompt = ''
@@ -209,7 +266,31 @@ export function createPresetStore(options) {
 
 	ensureDir(userDir)
 	migrateLegacyIfNeeded()
+	migrateLegacyWorkflowsIfNeeded()
 	loadFromDisk()
+
+	function migrateLegacyWorkflowsIfNeeded() {
+		const markerPath = join(userDir, TEAMS_MIGRATED_MARKER)
+		const legacyFile = join(userDir, LEGACY_WORKFLOWS_FILE)
+		if (existsSync(markerPath) || !existsSync(legacyFile)) return
+		const raw = readJsonSafe(legacyFile, null)
+		if (!Array.isArray(raw) || raw.length === 0) return
+		ensureDir(userTeamsDir)
+		const migratedIds = []
+		for (const wf of raw) {
+			const team = convertWorkflowToTeam(wf)
+			if (!team) continue
+			const target = join(userTeamsDir, `${team.id}.md`)
+			if (!existsSync(target)) {
+				atomicWriteVerified(target, serializeMarkdownTeam(team))
+				migratedIds.push(team.id)
+			}
+		}
+		atomicWriteVerified(
+			markerPath,
+			JSON.stringify({ migratedAt: new Date().toISOString(), ids: migratedIds }, null, 2) + '\n',
+		)
+	}
 
 	function migrateLegacyIfNeeded() {
 		const markerPath = join(userDir, MIGRATED_MARKER)
@@ -284,6 +365,45 @@ export function createPresetStore(options) {
 
 		presets = orderedIds.map((id) => merged.get(id))
 		metaMap = nextMeta
+
+		// 加载分层预设团队（Workspace > User）
+		userTeamEntries = scanTeamDir(userTeamsDir, logger)
+		workspaceTeamEntries = workspaceTeamsDir ? scanTeamDir(workspaceTeamsDir, logger) : new Map()
+		const mergedTeams = new Map()
+		const nextTeamMeta = new Map()
+		for (const [id, entry] of userTeamEntries.entries()) {
+			mergedTeams.set(id, entry.team)
+			nextTeamMeta.set(id, {
+				scope: 'user',
+				overridesUser: false,
+				filePath: entry.filePath,
+				updatedAt: entry.updatedAt,
+			})
+		}
+		for (const [id, entry] of workspaceTeamEntries.entries()) {
+			mergedTeams.set(id, entry.team)
+			nextTeamMeta.set(id, {
+				scope: 'workspace',
+				overridesUser: userTeamEntries.has(id),
+				filePath: entry.filePath,
+				updatedAt: entry.updatedAt,
+			})
+		}
+		const savedTeamOrder = readJsonSafe(join(userDir, TEAMS_ORDER_FILE), [])
+		const teamOrderIndex = new Map()
+		if (Array.isArray(savedTeamOrder)) {
+			savedTeamOrder.forEach((id, idx) => {
+				if (typeof id === 'string' && !teamOrderIndex.has(id)) teamOrderIndex.set(id, idx)
+			})
+		}
+		const orderedTeamIds = [...mergedTeams.keys()].sort((a, b) => {
+			const ia = teamOrderIndex.has(a) ? teamOrderIndex.get(a) : Number.MAX_SAFE_INTEGER
+			const ib = teamOrderIndex.has(b) ? teamOrderIndex.get(b) : Number.MAX_SAFE_INTEGER
+			if (ia !== ib) return ia - ib
+			return a.localeCompare(b)
+		})
+		teams = orderedTeamIds.map((id) => mergedTeams.get(id))
+		teamMetaMap = nextTeamMeta
 
 		const settings = readJsonSafe(join(userDir, SETTINGS_FILE), null)
 		if (settings && typeof settings.orchestration === 'boolean') {
@@ -392,7 +512,29 @@ export function createPresetStore(options) {
 				}
 			}
 
-			// 3. 写顺序索引
+			// 3. 若发生预设改名（renamedFrom: { newId: oldId }），自动级联更新所有团队中的成员引用（零断链）
+			const renameEntries = Object.entries(renamedFrom).filter(([newId, oldId]) => newId && oldId && newId !== oldId)
+			if (renameEntries.length > 0) {
+				const oldToNew = new Map(renameEntries.map(([newId, oldId]) => [oldId, newId]))
+				const cascadeInMap = (entriesMap) => {
+					for (const entry of entriesMap.values()) {
+						let touched = false
+						const nextMembers = (entry.team.members || []).map((m) => {
+							const mapped = oldToNew.get(m.presetId)
+							if (!mapped) return m
+							touched = true
+							return { ...m, presetId: mapped }
+						})
+						if (touched) {
+							atomicWriteVerified(entry.filePath, serializeMarkdownTeam({ ...entry.team, members: nextMembers }))
+						}
+					}
+				}
+				cascadeInMap(userTeamEntries)
+				cascadeInMap(workspaceTeamEntries)
+			}
+
+			// 4. 写顺序索引
 			const nextOrder = nextList.map((p) => p.id)
 			atomicWriteVerified(join(userDir, ORDER_FILE), JSON.stringify(nextOrder, null, 2) + '\n')
 
@@ -400,6 +542,96 @@ export function createPresetStore(options) {
 			suppressWatchUntil = Date.now() + 250
 			await onChangeHook?.(presets)
 			return presets
+		})
+	}
+
+	function resolveTeamTargetDir(scope) {
+		if (scope === 'workspace') {
+			if (!workspaceTeamsDir) throw new Error('当前环境未配置项目级团队目录，无法保存到 workspace 作用域。')
+			ensureDir(workspaceTeamsDir)
+			return workspaceTeamsDir
+		}
+		ensureDir(userTeamsDir)
+		return userTeamsDir
+	}
+
+	/**
+	 * 串行事务更新预设团队清单（原子写盘 + 回收站保护 + 热刷新）。
+	 *
+	 * @param {(current: Array<object>) => Array<object>} update
+	 * @param {{ scopeOverrides?: Record<string, 'user' | 'workspace'>, renamedFrom?: Record<string, string> }} [writeOptions]
+	 */
+	function mutateTeams(update, writeOptions = {}) {
+		return enqueue(async () => {
+			loadFromDisk()
+			const currentSnapshot = teams.map((t) => structuredClone(t))
+			const prevMeta = new Map(teamMetaMap)
+			const prevById = new Map(currentSnapshot.map((t) => [t.id, t]))
+
+			const nextRaw = update(currentSnapshot)
+			if (!Array.isArray(nextRaw)) throw new Error('teams 必须是数组')
+			const seen = new Set()
+			const nextList = []
+			for (const rawTeam of nextRaw) {
+				const checked = validateTeam(rawTeam, seen)
+				if (checked.issues) {
+					throw new Error(checked.issues.map((i) => i.message).join('；'))
+				}
+				nextList.push(checked.value)
+			}
+			const nextById = new Map(nextList.map((t) => [t.id, t]))
+			const scopeOverrides = writeOptions.scopeOverrides || {}
+			const renamedFrom = writeOptions.renamedFrom || {}
+
+			suppressWatchUntil = Date.now() + 400
+
+			// 1. 删除的团队移入回收站（加 team__ 前缀以与预设区分）
+			for (const [oldId] of prevById.entries()) {
+				if (nextById.has(oldId)) continue
+				const oldMeta = prevMeta.get(oldId)
+				const teamsDir = oldMeta?.scope === 'workspace' && workspaceTeamsDir ? workspaceTeamsDir : userTeamsDir
+				const trashRoot = oldMeta?.scope === 'workspace' && workspaceDir ? workspaceDir : userDir
+				const filePath = join(teamsDir, `${oldId}.md`)
+				if (existsSync(filePath)) {
+					const rawBefore = readFileSync(filePath, 'utf8')
+					const isRenamed = Object.values(renamedFrom).includes(oldId)
+					if (!isRenamed) {
+						writeTrashEntry(trashRoot, oldId, rawBefore, TEAM_TRASH_PREFIX)
+					}
+					unlinkSync(filePath)
+				}
+			}
+
+			// 2. 新增或修改的团队原子写盘
+			for (const nextTeam of nextList) {
+				const prevScope = prevMeta.get(nextTeam.id)?.scope
+				const renamedOldId = renamedFrom[nextTeam.id]
+				const targetScope = scopeOverrides[nextTeam.id]
+					|| prevScope
+					|| (renamedOldId ? prevMeta.get(renamedOldId)?.scope : undefined)
+					|| 'user'
+				const targetDir = resolveTeamTargetDir(targetScope)
+				const targetPath = join(targetDir, `${nextTeam.id}.md`)
+				const serialized = serializeMarkdownTeam(nextTeam)
+
+				if (prevScope && prevScope !== targetScope) {
+					const oldDir = prevScope === 'workspace' && workspaceTeamsDir ? workspaceTeamsDir : userTeamsDir
+					const oldPath = join(oldDir, `${nextTeam.id}.md`)
+					if (existsSync(oldPath)) unlinkSync(oldPath)
+				}
+
+				const alreadyOnDisk = existsSync(targetPath) ? readFileSync(targetPath, 'utf8') : null
+				if (alreadyOnDisk !== serialized) {
+					atomicWriteVerified(targetPath, serialized)
+				}
+			}
+
+			atomicWriteVerified(join(userDir, TEAMS_ORDER_FILE), JSON.stringify(nextList.map((t) => t.id), null, 2) + '\n')
+
+			loadFromDisk()
+			suppressWatchUntil = Date.now() + 250
+			await onChangeHook?.(presets)
+			return teams
 		})
 	}
 
@@ -543,17 +775,35 @@ export function createPresetStore(options) {
 				try {
 					const rawText = readFileSync(fullPath, 'utf8')
 					const stat = statSync(fullPath)
-					const fallbackId = trashId.split('__')[0]
-					const parsed = parseMarkdownPreset(rawText, fallbackId)
-					items.push({
-						trashId,
-						scope,
-						id: parsed.id || fallbackId,
-						name: parsed.name || fallbackId,
-						description: parsed.description || '',
-						tools: Array.isArray(parsed.tools) ? parsed.tools : [],
-						deletedAt: stat.mtime.toISOString(),
-					})
+					const isTeam = trashId.startsWith(TEAM_TRASH_PREFIX) || /^kind:\s*team\s*$/m.test(rawText)
+					if (isTeam) {
+						const stripped = trashId.startsWith(TEAM_TRASH_PREFIX) ? trashId.slice(TEAM_TRASH_PREFIX.length) : trashId
+						const fallbackId = stripped.split('__')[0]
+						const parsed = parseMarkdownTeam(rawText, fallbackId)
+						items.push({
+							trashId,
+							kind: 'team',
+							scope,
+							id: parsed.id || fallbackId,
+							name: parsed.name || fallbackId,
+							description: parsed.description || '',
+							memberCount: Array.isArray(parsed.members) ? parsed.members.length : 0,
+							deletedAt: stat.mtime.toISOString(),
+						})
+					} else {
+						const fallbackId = trashId.split('__')[0]
+						const parsed = parseMarkdownPreset(rawText, fallbackId)
+						items.push({
+							trashId,
+							kind: 'preset',
+							scope,
+							id: parsed.id || fallbackId,
+							name: parsed.name || fallbackId,
+							description: parsed.description || '',
+							tools: Array.isArray(parsed.tools) ? parsed.tools : [],
+							deletedAt: stat.mtime.toISOString(),
+						})
+					}
 				} catch { /* ignore */ }
 			}
 		}
@@ -579,6 +829,29 @@ export function createPresetStore(options) {
 			}
 			if (!found) throw new Error(`回收站中找不到记录：${trashId}`)
 			const rawText = readFileSync(found.trashPath, 'utf8')
+			const isTeam = trashId.startsWith(TEAM_TRASH_PREFIX) || /^kind:\s*team\s*$/m.test(rawText)
+			if (isTeam) {
+				const stripped = trashId.startsWith(TEAM_TRASH_PREFIX) ? trashId.slice(TEAM_TRASH_PREFIX.length) : trashId
+				const fallbackId = stripped.split('__')[0]
+				const parsed = parseMarkdownTeam(rawText, fallbackId)
+				const validated = validateTeam(parsed)
+				if (validated.issues) {
+					throw new Error(`回收站团队校验失败：${validated.issues.map((i) => i.message).join('；')}`)
+				}
+				const team = validated.value
+				const targetDir = resolveTeamTargetDir(found.scope)
+				const targetPath = join(targetDir, `${team.id}.md`)
+				if (existsSync(targetPath) && overwrite !== true) {
+					throw new Error(`预设团队 ${team.id} 已存在；如需覆盖恢复请传 overwrite: true。`)
+				}
+				suppressWatchUntil = Date.now() + 400
+				atomicWriteVerified(targetPath, serializeMarkdownTeam(team))
+				try { unlinkSync(found.trashPath) } catch { /* ignore */ }
+				loadFromDisk()
+				suppressWatchUntil = Date.now() + 250
+				await onChangeHook?.(presets)
+				return { kind: 'team', team }
+			}
 			const fallbackId = trashId.split('__')[0]
 			const parsed = parseMarkdownPreset(rawText, fallbackId)
 			const validated = validatePreset(parsed, new Set())
@@ -654,6 +927,10 @@ export function createPresetStore(options) {
 
 		const dirsToWatch = [userDir]
 		if (workspaceDir && existsSync(workspaceDir)) dirsToWatch.push(workspaceDir)
+		if (existsSync(userTeamsDir)) dirsToWatch.push(userTeamsDir)
+		if (workspaceTeamsDir && existsSync(workspaceTeamsDir)) dirsToWatch.push(workspaceTeamsDir)
+		if (skillDirs.workspaceSkillsDir && existsSync(skillDirs.workspaceSkillsDir)) dirsToWatch.push(skillDirs.workspaceSkillsDir)
+		if (skillDirs.userSkillsDir && existsSync(skillDirs.userSkillsDir)) dirsToWatch.push(skillDirs.userSkillsDir)
 		for (const dir of dirsToWatch) {
 			try {
 				const watcher = fsWatch(dir, { persistent: false }, (_eventType, filename) => {
@@ -682,11 +959,24 @@ export function createPresetStore(options) {
 		mode: 'files',
 		userDir,
 		workspaceDir,
+		userTeamsDir,
+		workspaceTeamsDir,
+		workspaceSkillsDir: skillDirs.workspaceSkillsDir,
+		userSkillsDir: skillDirs.userSkillsDir,
 		getAll: () => presets,
 		getEnabled: () => presets.filter((p) => p.enabled !== false),
 		getById: (id) => presets.find((p) => p.id === id),
 		getMeta: (id) => metaMap.get(id),
 		getMetaMap: () => Object.fromEntries(metaMap.entries()),
+		getTeams: () => teams,
+		getEnabledTeams: () => teams.filter((t) => t.enabled !== false),
+		getTeamById: (id) => teams.find((t) => t.id === id),
+		getTeamMeta: (id) => teamMetaMap.get(id),
+		getTeamMetaMap: () => Object.fromEntries(teamMetaMap.entries()),
+		getTeamsReferencingPreset: (presetId) => findTeamsReferencingPreset(teams, presetId),
+		getPresetTeamRefsMap: () => buildPresetTeamRefsMap(teams),
+		listSkills: () => discoverSkills(skillDirs),
+		resolveSkills: (ids) => resolveSkillsContent(ids, skillDirs),
 		getOrchestration: () => orchestration,
 		getOrchestrationPolicy: () => orchestrationPolicy,
 		getCustomOrchestrationPrompt: () => customOrchestrationPrompt,
@@ -696,6 +986,7 @@ export function createPresetStore(options) {
 			return presets
 		},
 		mutatePresets,
+		mutateTeams,
 		writeOrchestration,
 		listHistory,
 		rollback,

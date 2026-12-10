@@ -55,6 +55,12 @@ export function serializeMarkdownPreset(preset) {
 			lines.push(`  - ${formatScalar(m)}`)
 		}
 	}
+	if (Array.isArray(preset.skills) && preset.skills.length > 0) {
+		lines.push('skills:')
+		for (const s of preset.skills) {
+			lines.push(`  - ${formatScalar(s)}`)
+		}
+	}
 	if (Array.isArray(preset.extraPlugins) && preset.extraPlugins.length > 0) {
 		lines.push('extraPlugins:')
 		for (const row of preset.extraPlugins) {
@@ -114,6 +120,66 @@ export function parseMarkdownPreset(rawText, fallbackId) {
 		preset.systemPrompt = body
 	}
 	return preset
+}
+
+/**
+ * 将单个预设团队序列化为 Markdown + YAML Frontmatter 文本（`.dsh/teams/<id>.md`）。
+ *
+ * @param team - 校验通过的团队对象。
+ */
+export function serializeMarkdownTeam(team) {
+	const lines = [FRONTMATTER_DELIMITER]
+	lines.push('kind: team')
+	lines.push(`id: ${formatScalar(team.id)}`)
+	lines.push(`name: ${formatScalar(team.name)}`)
+	lines.push(`description: ${formatScalar(team.description)}`)
+	lines.push(`enabled: ${team.enabled === false ? 'false' : 'true'}`)
+	lines.push(`mode: ${formatScalar(team.mode === 'staged' ? 'staged' : 'parallel')}`)
+	if (Array.isArray(team.members) && team.members.length > 0) {
+		lines.push('members:')
+		for (const m of team.members) {
+			lines.push(`  - ${JSON.stringify(m)}`)
+		}
+	}
+	lines.push(FRONTMATTER_DELIMITER)
+	const body = String(team.notes ?? '').replace(/\r\n/g, '\n').trim()
+	return body ? `${lines.join('\n')}\n\n${body}\n` : `${lines.join('\n')}\n`
+}
+
+/**
+ * 解析 Markdown + YAML Frontmatter 文本为原始预设团队对象（供 validateTeam 校验）。
+ *
+ * @param rawText - `.md` 文件全文。
+ * @param fallbackId - 当 frontmatter 未写 `id` 时从文件名推导的默认 ID。
+ */
+export function parseMarkdownTeam(rawText, fallbackId) {
+	if (typeof rawText !== 'string') {
+		throw new Error('团队文件内容必须是字符串')
+	}
+	const normalized = rawText.replace(/^\uFEFF/, '').replace(/\r\n/g, '\n')
+	const lines = normalized.split('\n')
+	if (lines[0]?.trim() !== FRONTMATTER_DELIMITER) {
+		throw new Error('团队 Markdown 文件必须以 YAML Frontmatter（---）开头')
+	}
+	let closeIndex = -1
+	for (let i = 1; i < lines.length; i++) {
+		if (lines[i].trim() === FRONTMATTER_DELIMITER) {
+			closeIndex = i
+			break
+		}
+	}
+	if (closeIndex < 0) {
+		throw new Error('团队 Markdown 文件缺少闭合的 Frontmatter 分隔符（---）')
+	}
+	const meta = parseSimpleYaml(lines.slice(1, closeIndex))
+	const body = lines.slice(closeIndex + 1).join('\n').trim()
+	const team = { ...meta }
+	delete team.kind
+	if ((team.id === undefined || team.id === '') && typeof fallbackId === 'string' && fallbackId !== '') {
+		team.id = fallbackId
+	}
+	if (body !== '') team.notes = body
+	return team
 }
 
 /** 格式化 YAML 标量：安全标识符直接输出，含特殊字符使用 JSON 双引号（YAML 1.2 子集）。 */

@@ -11,6 +11,8 @@
  * @module dsh-agent-presets/tools-map
  */
 
+import { formatSkillsPromptSection } from './skills.js'
+
 /**
  * @typedef {object} Preset
  * @property {string} id
@@ -93,8 +95,23 @@ export function classifyToolCapabilities(tools, mcp) {
  * @param preset - 校验过的预设。
  * @returns PresetDefinition.plugins 行数组。
  */
-export function buildPresetPlugins(preset) {
+export function buildPresetPlugins(preset, options = {}) {
 	const prefixParts = [preset.systemPrompt]
+	if (Array.isArray(preset.skills) && preset.skills.length > 0) {
+		let resolvedSkills = Array.isArray(options.resolvedSkills) ? options.resolvedSkills : null
+		if (!resolvedSkills && typeof options.resolveSkills === 'function') {
+			try {
+				const res = options.resolveSkills(preset.skills)
+				resolvedSkills = Array.isArray(res?.resolved) ? res.resolved : (Array.isArray(res) ? res : [])
+			} catch {
+				resolvedSkills = []
+			}
+		}
+		const skillsSection = formatSkillsPromptSection(resolvedSkills || [])
+		if (skillsSection) {
+			prefixParts.push('', skillsSection)
+		}
+	}
 	if (Array.isArray(preset.mcp) && preset.mcp.length > 0) {
 		prefixParts.push(
 			'',

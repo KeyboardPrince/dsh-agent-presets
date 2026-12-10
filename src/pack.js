@@ -10,35 +10,63 @@
  */
 
 import { validateConfig, validatePreset } from './config.js'
-import { parseMarkdownPreset, serializeMarkdownPreset } from './markdown-codec.js'
+import { parseMarkdownPreset, parseMarkdownTeam, serializeMarkdownPreset, serializeMarkdownTeam } from './markdown-codec.js'
+import { convertWorkflowToTeam, validateTeam } from './teams.js'
 import { validateWorkflow } from './workflows.js'
 
 export const PACK_SCHEMA = 'dsh-agent-presets/pack@1'
+export const PACK_SCHEMA_V2 = 'dsh-agent-presets/pack@2'
 
 const HIGH_RISK_SHELL = new Set(['pwsh', 'bash'])
 const WRITE_TOOLS = new Set(['write', 'edit'])
 
 /**
- * 导出单个预设为标准 `.md`，或导出多个预设（及可选工作流）为标准 JSON Pack。
+ * 导出单个预设为标准 `.md`，或导出多个预设（及可选预设团队 / 旧版工作流）为标准 JSON Pack。
+ *
+ * 导出团队时自动收集并打包团队成员引用的全部子智能体预设（自包含包，别人导入零缺人）。
  */
 export function exportPresetPack(presets, options = {}) {
-	const list = Array.isArray(presets) ? presets : []
-	if (options.format === 'markdown' && list.length === 1) {
+	const list = Array.isArray(presets) ? presets.slice() : []
+	const teams = Array.isArray(options.teams) ? options.teams.slice() : []
+	const allPresetMap = new Map(
+		(Array.isArray(options.allPresets) ? options.allPresets : list).map((p) => [p.id, p]),
+	)
+	if (teams.length > 0) {
+		const includedIds = new Set(list.map((p) => p.id))
+		for (const team of teams) {
+			for (const m of team?.members || []) {
+				if (!includedIds.has(m.presetId) && allPresetMap.has(m.presetId)) {
+					includedIds.add(m.presetId)
+					list.push(allPresetMap.get(m.presetId))
+				}
+			}
+		}
+	}
+	if (options.format === 'markdown' && list.length === 1 && teams.length === 0) {
 		return {
 			format: 'markdown',
 			filename: `${list[0].id}.md`,
 			content: serializeMarkdownPreset(list[0]),
 		}
 	}
+	if (options.format === 'markdown' && list.length === 0 && teams.length === 1) {
+		return {
+			format: 'markdown',
+			filename: `${teams[0].id}.team.md`,
+			content: serializeMarkdownTeam(teams[0]),
+		}
+	}
+	const hasTeams = teams.length > 0
 	const pack = {
-		schema: PACK_SCHEMA,
+		schema: hasTeams ? PACK_SCHEMA_V2 : PACK_SCHEMA,
 		exportedAt: new Date().toISOString(),
 		presets: list,
+		...(hasTeams ? { teams } : {}),
 		...(Array.isArray(options.workflows) && options.workflows.length > 0 ? { workflows: options.workflows } : {}),
 	}
 	return {
 		format: 'json',
-		filename: 'agent-presets-pack.json',
+		filename: hasTeams && teams.length === 1 && options.teamOnly ? `${teams[0].id}-team-pack.json` : 'agent-presets-pack.json',
 		content: JSON.stringify(pack, null, 2) + '\n',
 	}
 }
@@ -74,12 +102,17 @@ export function inspectImportPayload(rawText, context = {}) {
 	}
 	const trimmed = rawText.replace(/^\uFEFF/, '').trim()
 	let rawPresets = []
+	let rawTeams = []
 	let rawWorkflows = []
 	let detectedFormat = 'json'
 
 	if (trimmed.startsWith('---')) {
 		detectedFormat = 'markdown'
-		rawPresets = [parseMarkdownPreset(trimmed)]
+		if (/^kind:\s*team\s*$/m.test(trimmed) || (/^members:\s*$/m.test(trimmed) && !/^systemPrompt:/m.test(trimmed))) {
+			rawTeams = [parseMarkdownTeam(trimmed)]
+		} else {
+			rawPresets = [parseMarkdownPreset(trimmed)]
+		}
 	} else {
 		let parsed
 		try {
@@ -90,21 +123,24 @@ export function inspectImportPayload(rawText, context = {}) {
 		if (Array.isArray(parsed)) {
 			rawPresets = parsed
 		} else if (parsed && typeof parsed === 'object') {
-			if (Array.isArray(parsed.presets)) {
-				rawPresets = parsed.presets
+			if (Array.isArray(parsed.presets) || Array.isArray(parsed.teams)) {
+				rawPresets = Array.isArray(parsed.presets) ? parsed.presets : []
+				rawTeams = Array.isArray(parsed.teams) ? parsed.teams : []
 				if (Array.isArray(parsed.workflows)) rawWorkflows = parsed.workflows
+			} else if (typeof parsed.id === 'string' && Array.isArray(parsed.members)) {
+				rawTeams = [parsed]
 			} else if (typeof parsed.id === 'string' && typeof parsed.systemPrompt === 'string') {
 				rawPresets = [parsed]
 			} else {
-				throw new Error('JSON 中未找到 presets 数组或单个合法预设对象。')
+				throw new Error('JSON 中未找到 presets/teams 数组或单个合法预设对象。')
 			}
 		} else {
 			throw new Error('导入 JSON 必须是对象或预设数组。')
 		}
 	}
 
-	if (rawPresets.length === 0) {
-		throw new Error('导入内容中不包含任何预设。')
+	if (rawPresets.length === 0 && rawTeams.length === 0) {
+		throw new Error('导入内容中不包含任何预设或团队。')
 	}
 
 	const seen = new Set()
@@ -113,9 +149,20 @@ export function inspectImportPayload(rawText, context = {}) {
 	for (let i = 0; i < rawPresets.length; i++) {
 		const res = validatePreset(rawPresets[i], seen)
 		if (res.issues) {
-			issues.push(`第 ${i + 1} 份：${res.issues.map((x) => x.message).join('；')}`)
+			issues.push(`第 ${i + 1} 份预设：${res.issues.map((x) => x.message).join('；')}`)
 		} else {
 			validPresets.push(res.value)
+		}
+	}
+
+	const teamSeen = new Set()
+	const validTeams = []
+	for (let i = 0; i < rawTeams.length; i++) {
+		const res = validateTeam(rawTeams[i], teamSeen)
+		if (res.issues) {
+			issues.push(`第 ${i + 1} 个团队：${res.issues.map((x) => x.message).join('；')}`)
+		} else {
+			validTeams.push(res.value)
 		}
 	}
 	if (issues.length > 0) {
@@ -125,14 +172,26 @@ export function inspectImportPayload(rawText, context = {}) {
 	const validWorkflows = []
 	for (const wf of rawWorkflows) {
 		const res = validateWorkflow(wf)
-		if (!res.issues) validWorkflows.push(res.value)
+		if (!res.issues) {
+			validWorkflows.push(res.value)
+			// 兼容旧版 pack@1 的 workflows：同步转为团队候选项（不覆盖已有同名 team）
+			if (!teamSeen.has(res.value.id)) {
+				const converted = convertWorkflowToTeam(res.value)
+				if (converted) {
+					teamSeen.add(converted.id)
+					validTeams.push(converted)
+				}
+			}
+		}
 	}
 
 	const existingIds = new Set((context.existingPresets || []).map((p) => p.id))
+	const existingTeamIds = new Set((context.existingTeams || []).map((t) => t.id))
 	const availableModelSet = new Set((context.availableModels || []).map((m) => m.value))
 	const checkModels = availableModelSet.size > 0
 
 	const conflicts = []
+	const teamConflicts = []
 	const unavailableModelsSet = new Set()
 	const securityReport = []
 
@@ -146,12 +205,17 @@ export function inspectImportPayload(rawText, context = {}) {
 			securityReport.push({ id: preset.id, name: preset.name, ...sec })
 		}
 	}
+	for (const team of validTeams) {
+		if (existingTeamIds.has(team.id)) teamConflicts.push(team.id)
+	}
 
 	return {
 		detectedFormat,
 		presets: validPresets,
+		teams: validTeams,
 		workflows: validWorkflows,
 		conflicts,
+		teamConflicts,
 		unavailableModels: [...unavailableModelsSet],
 		securityReport,
 		hasHighRisk: securityReport.some((s) => s.risk === 'high'),
@@ -227,4 +291,61 @@ export function applyImportPayload(incomingPresets, options = {}) {
 		throw new Error(validated.issues.map((i) => i.message).join('；'))
 	}
 	return { presets: validated.value.presets, imported, skipped }
+}
+
+/**
+ * 将已校验的导入团队合并进当前团队清单，自动跟随 `presetIdRemap` 修正成员引用 ID。
+ */
+export function applyTeamImportPayload(incomingTeams, options = {}) {
+	const current = Array.isArray(options.currentTeams) ? options.currentTeams : []
+	const conflictMode = options.conflictMode || 'rename'
+	const presetIdRemap = options.presetIdRemap && typeof options.presetIdRemap === 'object' ? options.presetIdRemap : {}
+
+	const next = current.slice()
+	const idSet = new Set(next.map((t) => t.id))
+	const imported = []
+	const skipped = []
+
+	for (const src of incomingTeams || []) {
+		const item = structuredClone(src)
+		if (Array.isArray(item.members)) {
+			item.members = item.members.map((m) => (
+				presetIdRemap[m.presetId] ? { ...m, presetId: presetIdRemap[m.presetId] } : m
+			))
+		}
+		const existsIdx = next.findIndex((t) => t.id === item.id)
+		if (existsIdx >= 0) {
+			if (conflictMode === 'skip') {
+				skipped.push(item.id)
+				continue
+			}
+			if (conflictMode === 'overwrite') {
+				next[existsIdx] = item
+				imported.push({ id: item.id, action: 'overwritten' })
+				continue
+			}
+			let finalId = `${item.id}-imported`
+			let seq = 2
+			while (idSet.has(finalId)) {
+				finalId = `${item.id}-imported-${seq++}`
+			}
+			item.id = finalId
+			idSet.add(finalId)
+			next.push(item)
+			imported.push({ id: finalId, action: 'renamed', from: src.id })
+			continue
+		}
+		idSet.add(item.id)
+		next.push(item)
+		imported.push({ id: item.id, action: 'created' })
+	}
+
+	const seen = new Set()
+	const validTeams = []
+	for (const t of next) {
+		const checked = validateTeam(t, seen)
+		if (checked.issues) throw new Error(checked.issues.map((i) => i.message).join('；'))
+		validTeams.push(checked.value)
+	}
+	return { teams: validTeams, imported, skipped }
 }

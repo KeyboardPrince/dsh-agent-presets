@@ -23,7 +23,9 @@ import { defineTool } from './src/define-tool.js'
 import { createHotRegistrar } from './src/hot-registrar.js'
 import { lintPreset } from './src/linter.js'
 import { registerPanel } from './src/panel.js'
+import { discoverSkills, resolveSkillDirs, resolveSkillsContent } from './src/skills.js'
 import { createPresetStore } from './src/store.js'
+import { buildPresetTeamRefsMap, compileTeamDispatchPlan, diagnoseTeamHealth, formatTeamCatalogLine, TEAM_MODES, validateTeam } from './src/teams.js'
 import { createTelemetry } from './src/telemetry.js'
 import { extractTemplateVars, renderTemplate } from './src/template.js'
 import { buildPresetPlugins, classifyToolCapabilities, presetKey } from './src/tools-map.js'
@@ -128,16 +130,53 @@ export function apply(ctx, config) {
 	}
 	const readPresets = () => (store ? store.getAll() : initialPresets)
 	const readEnabled = () => readPresets().filter((preset) => preset.enabled !== false)
+	let memoryTeams = []
+	const readTeams = () => (store ? store.getTeams() : memoryTeams)
+	const readEnabledTeams = () => readTeams().filter((team) => team.enabled !== false)
+	const readTeamMetaMap = () => (store ? store.getTeamMetaMap() : {})
+	const readPresetTeamRefs = () => (store ? store.getPresetTeamRefsMap() : buildPresetTeamRefsMap(memoryTeams))
+	const readTeamHealthMap = () => {
+		const allP = readPresets()
+		const map = {}
+		for (const team of readTeams()) {
+			map[team.id] = diagnoseTeamHealth(team, allP)
+		}
+		return map
+	}
+	const fallbackSkillDirs = resolveSkillDirs({
+		workspaceDir: storageSpec.workspaceDir,
+		userSkillsDir: storageSpec.mode === 'files' ? undefined : null,
+	})
+	const listSkills = () => (store ? store.listSkills() : discoverSkills(fallbackSkillDirs))
+	const resolveSkills = (ids) => (store ? store.resolveSkills(ids) : resolveSkillsContent(ids, fallbackSkillDirs))
+
+	async function writeTeams(update, writeOptions) {
+		if (store) {
+			await store.mutateTeams(update, writeOptions)
+			return
+		}
+		const nextRaw = update(memoryTeams.map((t) => structuredClone(t)))
+		if (!Array.isArray(nextRaw)) throw new Error('teams 必须是数组')
+		const seen = new Set()
+		const valid = []
+		for (const item of nextRaw) {
+			const checked = validateTeam(item, seen)
+			if (checked.issues) throw new Error(checked.issues.map((i) => i.message).join('；'))
+			valid.push(checked.value)
+		}
+		memoryTeams = valid
+	}
+
 	const readOrchestration = () => (store ? store.getOrchestration() : initialOrchestration)
 	const readPolicy = () => (store ? store.getOrchestrationPolicy() : initialPolicy)
 	const readCustomPrompt = () => (store ? store.getCustomOrchestrationPrompt() : initialCustomPrompt)
 	const readPresetMeta = (id) => (store ? store.getMeta(id) : undefined)
 	const getAvailableModels = createModelCache(ctx)
 
-	// ── 1. 把启用的预设注册成真正的 agent preset（支持增量热更新）──────
+	// ── 1. 把启用的预设注册成真正的 agent preset（支持增量热更新与 Skill 注入）──
 	// HotPresetRegistrar 维护按 ID 的活跃注册表：文件存储模式下变更只增量替换
 	// 受影响的 preset，无需重启插件；清理时同样严格等待 pending 注册完成。
-	const hotRegistrar = createHotRegistrar(ctx)
+	const hotRegistrar = createHotRegistrar(ctx, { resolveSkills })
 	if (store) {
 		store.setOnChange((nextPresets) => hotRegistrar.sync(nextPresets))
 	}
@@ -166,6 +205,7 @@ export function apply(ctx, config) {
 					orchestrationPolicy: readPolicy(),
 					customOrchestrationPrompt: readCustomPrompt(),
 					telemetryStats: telemetry.getStatsMap(enabledList.map((p) => p.id)),
+					teams: readEnabledTeams(),
 					workflows: workflowStore.list().filter((w) => w.enabled !== false),
 				})
 			},
@@ -179,6 +219,8 @@ export function apply(ctx, config) {
 	// 全局那份给 standalone/programmatic 调用，agent 那份给模型。
 	const allTools = [
 		defineTool(buildDispatchTool(ctx, readPresets, telemetry)),
+		defineTool(buildDispatchTeamTool(ctx, readTeams, readPresets, telemetry)),
+		defineTool(buildManageTeamsTool(readTeams, writeTeams, readPresets)),
 		defineTool(buildListPresetsTool(readPresets, readPresetMeta, telemetry)),
 		defineTool(buildGetPresetTool(readPresets, readPresetMeta, telemetry)),
 		defineTool(buildSavePresetTool(writePresets)),
@@ -266,6 +308,12 @@ export function apply(ctx, config) {
 				listWorkflows: () => workflowStore.list(),
 				saveWorkflow: (wf, opts) => workflowStore.upsert(wf, opts),
 				deleteWorkflow: (id) => workflowStore.remove(id),
+				getTeams: readTeams,
+				getTeamMeta: readTeamMetaMap,
+				getTeamHealth: readTeamHealthMap,
+				getPresetTeamRefs: readPresetTeamRefs,
+				writeTeams,
+				listSkills,
 				isWorkspaceAvailable: () => Boolean(store?.workspaceDir),
 				testRun: (req) => runPresetPlayground(ctx, req, readPresets()),
 				writePresets,
@@ -552,8 +600,11 @@ function formatPresetCatalogLine(preset) {
 	const varsText = vars.length > 0
 		? ` {vars: ${vars.map((v) => (v.required ? v.name : `${v.name}?`)).join(', ')}}`
 		: ''
+	const skillsText = Array.isArray(preset.skills) && preset.skills.length > 0
+		? ` [Skills: ${preset.skills.join(', ')}]`
+		: ''
 	const pinMark = preset.pinned === true ? '★ ' : ''
-	return `- ${pinMark}${preset.id}｜${preset.name}：${preset.description}${capsText}${tagsText}${varsText}（工具：${toolsText}）`
+	return `- ${pinMark}${preset.id}｜${preset.name}：${preset.description}${capsText}${skillsText}${tagsText}${varsText}（工具：${toolsText}）`
 }
 
 /**
@@ -574,6 +625,7 @@ export function presetListText(enabled, orchestration = false, options = {}) {
 		orchestrationPolicy = 'balanced',
 		customOrchestrationPrompt = '',
 		telemetryStats = null,
+		teams = [],
 		workflows = [],
 		compactThreshold = 15,
 	} = options
@@ -619,30 +671,21 @@ export function presetListText(enabled, orchestration = false, options = {}) {
 				'2. 等全部视角返回后交叉比对分歧与盲区，必要时用 `send_message` 追问证据，最后综合输出带权衡矩阵的结论。',
 				'3. 不得把未返回或失败的视角说成已完成，清晰标出缺口。',
 			)
-		} else if (teamMode) {
-			lines.push(
-				'',
-				heading,
-				'你是 Orchestrator（大管家）：主会话专注统筹、管任务板与验收汇总，复杂任务尽量拆单派给预设子智能体执行，不要自己包揽重活；简单任务不必强行编排。',
-				'1. 先制定简短计划，用共享任务板（`team_task_*`）拆建任务，标明依赖关系与预期修改范围，避免多个子智能体同时改同一批文件，并明确最终验收标准。',
-				'2. 独立且就绪的子任务要在同一批次并行调用多次 `dispatch_preset_agent`（带上清晰的 `task_label`），不要等一个完成后才启动下一个；按下方预设的工具权限选对人。',
-				'3. 每个 `task_scope` 必须自包含，写清目标、边界和交付形式（必要时附 `files` 与 `acceptance_criteria`）；子智能体看不到主会话历史。',
-				'4. 遇到补充要求或返工，优先用 `send_message` 找原执行子智能体接着处理，保持上下文连续性，不要动辄重开空白子智能体。',
-				'5. 等关键结果返回后检查覆盖面、矛盾和失败项，更新任务板状态；必要时补派验证任务，再综合成最终答案。',
-				'6. 不得把未返回或失败的结果说成已完成；部分失败时明确报告缺口。',
-			)
 		} else {
-			lines.push(
+			// 默认高信号 5 条编排短规则：清晰分流、优先整队拉起、并行与写边界隔离、原人返工、自动协同原生智能体团队
+			const rules = [
 				'',
 				heading,
-				'你是 Orchestrator（大管家）：主会话专注规划、盯进度与验收汇总，复杂任务尽量派给预设子智能体执行，不要自己包揽重活；简单任务不必强行编排。',
-				'1. 先制定简短计划，拆出可独立完成的子任务，并明确最终验收标准。',
-				'2. 独立子任务要在同一批次并行调用多次 `dispatch_preset_agent`（带上清晰的 `task_label`），不要等一个完成后才启动下一个；按下方预设的工具权限选对人。',
-				'3. 每个 `task_scope` 必须自包含，写清目标、边界和交付形式（必要时附 `files` 与 `acceptance_criteria`）；子智能体看不到主会话历史。',
-				'4. 遇到补充要求或返工，优先用 `send_message` 找原执行子智能体接着处理，保持上下文连续性，不要重复开空白子智能体。',
-				'5. 等关键结果返回后检查覆盖面、矛盾和失败项；必要时补派验证任务，再综合成最终答案。',
-				'6. 不得把未返回或失败的结果说成已完成；部分失败时明确报告缺口。',
-			)
+				'你是 Orchestrator（大管家）：专注拆单、派活与验收汇总，复杂任务派给预设子智能体或预设团队，绝不自己包揽重活。',
+				'1. 分流：单步问答、读 1-2 个文件或改几行小事由主会话直接完成；跨模块调研/实现/独立审查，或用户明确点名预设/团队时立刻派发。',
+				'2. 选队与并行：存在匹配的「预设团队」时优先调用 `dispatch_preset_team` 一键拉起全队（分阶段团队按波次传 `handoff_summary` 接力）；否则同一轮并行调用多次 `dispatch_preset_agent`（带清晰 `task_label`）。',
+				'3. 防文件打架与自包含：多个带写入权限的子智能体并行时必须划清互不重叠的文件/目录边界，改同一批文件改为串行或分阶段；每个 `task_scope` 写全目标、边界与验收标准。',
+				'4. 原人返工与验收：补充要求或返工优先用 `send_message` 找原执行子智能体继续，保持上下文连续性；绝不把未返回或失败的子任务说成已完成。',
+			]
+			if (teamMode) {
+				rules.push('5. 协同原生智能体团队：同步用共享任务板（`team_task_*`）管理依赖与进度，拉起的预设子智能体原生接入团队协作。')
+			}
+			lines.push(...rules)
 		}
 	}
 
@@ -685,7 +728,12 @@ export function presetListText(enabled, orchestration = false, options = {}) {
 		}
 	}
 
-	if (Array.isArray(workflows) && workflows.length > 0) {
+	if (Array.isArray(teams) && teams.length > 0) {
+		lines.push('', '## 可用预设团队（调用 `dispatch_preset_team` 一键拉起全队，成员管理用 `manage_preset_teams`）')
+		for (const team of teams) {
+			lines.push(formatTeamCatalogLine(team, enabled))
+		}
+	} else if (Array.isArray(workflows) && workflows.length > 0) {
 		lines.push('', '## 可用多智能体编排剧本（调用 `preset_workflow` 查看计划或一键启动首波）')
 		for (const wf of workflows) {
 			const stageText = (wf.stages || []).map((s) => `${s.id}[${(s.presets || []).join('+')}]`).join(' → ')
@@ -713,6 +761,7 @@ function summarizePreset(preset, meta, stats) {
 	if (preset.personaMode) summary.persona_mode = preset.personaMode
 	if (Array.isArray(preset.tags) && preset.tags.length > 0) summary.tags = preset.tags
 	if (Array.isArray(preset.mcp) && preset.mcp.length > 0) summary.mcp = preset.mcp
+	if (Array.isArray(preset.skills) && preset.skills.length > 0) summary.skills = preset.skills
 	if (preset.outputContract) summary.output_contract = preset.outputContract
 	if (Array.isArray(preset.extraPlugins) && preset.extraPlugins.length > 0) summary.extra_plugins = preset.extraPlugins
 	const vars = extractTemplateVars((preset.systemPrompt || '') + '\n' + (preset.outputContract || ''))
@@ -783,6 +832,7 @@ export function buildListPresetsTool(presetsOrGetter, readMeta, telemetry) {
 						...(preset.tools ?? []),
 						...(preset.tags ?? []),
 						...(preset.mcp ?? []),
+						...(preset.skills ?? []),
 					]
 					if (!haystack.some((field) => typeof field === 'string' && field.toLowerCase().includes(keyword))) {
 						return false
@@ -911,6 +961,11 @@ export function buildSavePresetTool(writePresets) {
 				items: { type: 'string' },
 				description: '可选允许的 MCP Server 名称或工具前缀白名单（如 ["github", "context7"]）；传空数组 [] 可清空。',
 			},
+			skills: {
+				type: 'array',
+				items: { type: 'string' },
+				description: '可选挂载的本地技能 ID 数组（仅扫描 .dsh/skills/<id>/SKILL.md，启动时自动注入正文）；传空数组 [] 可清空。',
+			},
 			output_contract: {
 				type: 'string',
 				description: '可选默认交付契约/输出验收要求（每次派发时自动附加，支持 {{var|default}}）；传空字符串 "" 可清除。',
@@ -1002,6 +1057,10 @@ export function buildSavePresetTool(writePresets) {
 					const nextMcp = args.mcp !== undefined ? args.mcp : base.mcp
 					if (Array.isArray(nextMcp) && nextMcp.length > 0) {
 						candidate.mcp = nextMcp
+					}
+					const nextSkills = args.skills !== undefined ? args.skills : base.skills
+					if (Array.isArray(nextSkills) && nextSkills.length > 0) {
+						candidate.skills = nextSkills
 					}
 					const nextContract = args.output_contract !== undefined ? args.output_contract.trim() : base.outputContract
 					if (typeof nextContract === 'string' && nextContract !== '') {
@@ -1213,6 +1272,7 @@ export function buildSavePresetsTool(writePresets) {
 						if (Array.isArray(raw.tools) && raw.tools.length > 0) candidate.tools = raw.tools
 						if (Array.isArray(raw.tags) && raw.tags.length > 0) candidate.tags = raw.tags
 						if (Array.isArray(raw.mcp) && raw.mcp.length > 0) candidate.mcp = raw.mcp
+						if (Array.isArray(raw.skills) && raw.skills.length > 0) candidate.skills = raw.skills
 						const outputContract = raw.output_contract !== undefined ? raw.output_contract : raw.outputContract
 						if (typeof outputContract === 'string' && outputContract.trim() !== '') {
 							candidate.outputContract = outputContract.trim()
@@ -1312,6 +1372,16 @@ export function buildPatchPresetsTool(writePresets) {
 				items: { type: 'string' },
 				description: '可选：从目标预设移除标签。',
 			},
+			add_skills: {
+				type: 'array',
+				items: { type: 'string' },
+				description: '可选：为目标预设追加本地技能 ID（来自 .dsh/skills/*/SKILL.md）。',
+			},
+			remove_skills: {
+				type: 'array',
+				items: { type: 'string' },
+				description: '可选：从目标预设移除本地技能 ID。',
+			},
 		},
 		output: {
 			schema: { type: 'object' },
@@ -1330,6 +1400,7 @@ export function buildPatchPresetsTool(writePresets) {
 				args.enabled, args.pinned, args.model, args.reasoning_effort,
 				args.runtime_context, args.persona_mode,
 				args.add_tools, args.remove_tools, args.add_tags, args.remove_tags,
+				args.add_skills, args.remove_skills,
 			].some((v) => v !== undefined)
 			if (!hasPatchField) {
 				return { ok: false, code: 'empty_patch', message: '请至少指定一个要修改的字段（如 model / reasoning_effort / enabled / add_tools 等）。' }
@@ -1361,6 +1432,7 @@ export function buildPatchPresetsTool(writePresets) {
 					}
 					const removeToolsSet = new Set(args.remove_tools ?? [])
 					const removeTagsSet = new Set((args.remove_tags ?? []).map((t) => t.trim().toLowerCase()))
+					const removeSkillsSet = new Set((args.remove_skills ?? []).map((s) => s.trim()))
 					const next = list.map((preset) => {
 						if (!targetSet.has(preset.id)) return preset
 						const copy = { ...preset }
@@ -1396,6 +1468,14 @@ export function buildPatchPresetsTool(writePresets) {
 							]
 							if (merged.length > 0) copy.tags = merged
 							else delete copy.tags
+						}
+						if (args.add_skills !== undefined || args.remove_skills !== undefined) {
+							const merged = [
+								...(copy.skills ?? []).filter((s) => !removeSkillsSet.has(s)),
+								...(args.add_skills ?? []),
+							]
+							if (merged.length > 0) copy.skills = [...new Set(merged)]
+							else delete copy.skills
 						}
 						return copy
 					})
@@ -1678,6 +1758,367 @@ export function buildWorkflowTool(ctx, workflowStore, presetsOrGetter, telemetry
 				return { ok: false, code: 'invalid_action', message: `不支持的 action：${args.action}` }
 			} catch (error) {
 				return { ok: false, code: 'workflow_failed', message: String(error?.message ?? error) }
+			}
+		},
+	}
+}
+
+/**
+ * 构造 dispatch_preset_team 工具定义：一键拉起整个预设团队（并行全拉或按分阶段波次推进）。
+ *
+ * 自动为每位成员注入队内角色与队友名单边界，复用原生 `subagents.startActivation`，
+ * 直接融入 DSH 原生子智能体树与「智能体团队（Agent Teams）」。
+ */
+export function buildDispatchTeamTool(ctx, teamsOrGetter, presetsOrGetter, telemetry) {
+	const readTeams = asPresetReader(teamsOrGetter)
+	const readPresets = asPresetReader(presetsOrGetter)
+	return {
+		name: 'dispatch_preset_team',
+		description:
+			'一键派发一个「预设团队」中的子智能体成员。并行模式一次拉起全队；分阶段模式默认拉起第 1 阶段，后续可传 stage 与 handoff_summary 推进下一波。' +
+			'每位成员自动获得队友分工上下文以防重复劳动或互相改文件；支持 dry_run: true 预览计划不启动。',
+		parameters: {
+			team_id: {
+				type: 'string',
+				required: true,
+				description: '预设团队 ID（见系统提示词「可用预设团队」清单或用 manage_preset_teams 查询）。',
+			},
+			goal: {
+				type: 'string',
+				required: true,
+				description: '本次交给团队的总目标与背景范围（子智能体看不到主会话历史，请写自包含）。',
+			},
+			stage: {
+				type: 'number',
+				description: '可选：分阶段团队要派发的阶段号（如 1 / 2 / 3）；省略默认启动首个阶段。',
+			},
+			handoff_summary: {
+				type: 'string',
+				description: '可选：分阶段团队推进到下一阶段时，传入上一阶段的汇总结论或改动文件清单。',
+			},
+			member_tasks: {
+				type: 'object',
+				additionalProperties: { type: 'string' },
+				description: '可选：按 memberId 或 presetId 为个别成员补充专属子任务。',
+			},
+			files: {
+				type: 'array',
+				items: { type: 'string' },
+				description: '可选：团队重点关注的文件或目录清单。',
+			},
+			acceptance_criteria: {
+				type: 'array',
+				items: { type: 'string' },
+				description: '可选：团队最终验收标准清单。',
+			},
+			vars: {
+				type: 'object',
+				additionalProperties: { type: 'string' },
+				description: '可选：模板变量表（替换提示词或分工里的 {{var}} 占位符）。',
+			},
+			dry_run: {
+				type: 'boolean',
+				description: '传 true 仅返回编译好的波次与成员任务计划，不实际启动子智能体。',
+			},
+		},
+		output: {
+			schema: { type: 'object' },
+			render: (_args, value) => [{ type: 'text', text: JSON.stringify(value) }],
+		},
+		isConcurrencySafe: () => true,
+		async execute(args, exec) {
+			const teamId = typeof args.team_id === 'string' ? args.team_id.trim() : ''
+			const goal = typeof args.goal === 'string' ? args.goal.trim() : ''
+			if (teamId === '') return { ok: false, code: 'invalid_team_id', message: 'team_id 不能为空。' }
+			if (goal === '') return { ok: false, code: 'invalid_goal', message: 'goal 不能只包含空白，请写清团队总目标。' }
+			const team = readTeams().find((t) => t.id === teamId)
+			if (!team) {
+				return { ok: false, code: 'team_not_found', message: `没有找到预设团队 ${JSON.stringify(teamId)}，可调用 manage_preset_teams(action="list") 查看全部团队。` }
+			}
+			if (team.enabled === false) {
+				return { ok: false, code: 'team_disabled', message: `预设团队 ${JSON.stringify(teamId)} 已停用，请先启用后再派发。` }
+			}
+			const allPresets = readPresets()
+			const plan = compileTeamDispatchPlan(team, allPresets, {
+				goal,
+				stage: args.stage,
+				handoffSummary: args.handoff_summary,
+				memberTasks: args.member_tasks,
+				files: args.files,
+				acceptanceCriteria: args.acceptance_criteria,
+				vars: args.vars,
+			})
+			if (!plan.ok) return plan
+			if (args.dry_run === true) {
+				return {
+					...plan,
+					dry_run: true,
+					message: `预览完成：团队「${team.name}」本波次将并行派发 ${plan.targetDispatches.length} 名成员（共 ${plan.totalWaves} 波）。`,
+				}
+			}
+
+			const presetMap = new Map(allPresets.map((p) => [p.id, p]))
+			const launched = await Promise.all(plan.targetDispatches.map(async (item) => {
+				const preset = presetMap.get(item.preset_id)
+				const compiled = compileDispatchTask(preset, {
+					task_scope: item.task_scope,
+					context: item.context,
+					task_label: item.task_label,
+					files: item.files,
+					acceptance_criteria: item.acceptance_criteria,
+					vars: item.vars,
+				})
+				const startedAt = Date.now()
+				try {
+					const activation = await ctx.subagents.startActivation({
+						provider: 'spawn',
+						label: compiled.label,
+						prompt: [{ type: 'text', text: compiled.promptText }],
+						parent: exec?.agent,
+						signal: exec?.signal,
+						delivery: 'parent',
+						maxDepth: ctx.subagents.resolveMaxDepth(),
+						agentPreset: presetKey(preset.id),
+						agentOptions: compiled.agentOptions,
+					})
+					telemetry?.record({
+						presetId: preset.id,
+						status: 'ok',
+						durationMs: Date.now() - startedAt,
+						label: compiled.label,
+						model: preset.model,
+						taskPreview: item.task_scope,
+					})
+					return {
+						memberId: item.memberId,
+						preset_id: item.preset_id,
+						label: compiled.label,
+						ok: true,
+						name: activation.name,
+						sessionId: activation.childId,
+					}
+				} catch (error) {
+					telemetry?.record({
+						presetId: preset.id,
+						status: 'failed',
+						durationMs: Date.now() - startedAt,
+						label: compiled.label,
+						errorCode: 'dispatch_failed',
+						taskPreview: item.task_scope,
+					})
+					return {
+						memberId: item.memberId,
+						preset_id: item.preset_id,
+						label: compiled.label,
+						ok: false,
+						message: String(error?.message ?? error),
+					}
+				}
+			}))
+
+			const okCount = launched.filter((x) => x.ok).length
+			const nextHint = plan.nextStages.length > 0
+				? `；待本阶段完成后可继续传 stage=${plan.nextStages[0]} 与 handoff_summary 推进下一阶段。`
+				: '；完成后会自动收到通知，可用 send_message 继续沟通。'
+			return {
+				ok: okCount > 0,
+				team: plan.team,
+				current_stage: plan.currentStage,
+				total_waves: plan.totalWaves,
+				next_stages: plan.nextStages,
+				launched,
+				message: `已并行启动团队「${team.name}」第 ${plan.currentStage} 阶段 ${okCount}/${launched.length} 名成员${nextHint}`,
+			}
+		},
+	}
+}
+
+/**
+ * 构造 manage_preset_teams 工具定义：管理「预设团队」（列、查、保存、删、拉人入队、移除成员）。
+ */
+export function buildManageTeamsTool(teamsOrGetter, writeTeams, presetsOrGetter) {
+	const readTeams = asPresetReader(teamsOrGetter)
+	const readPresets = asPresetReader(presetsOrGetter)
+	return {
+		name: 'manage_preset_teams',
+		description:
+			'管理「预设团队」：列出全部团队与健康状态（list）、查看详情（get）、新建或更新团队（save）、删除团队（delete）、' +
+			'以及向团队快速添加（add_member）或移除（remove_member）已有子智能体预设成员。',
+		parameters: {
+			action: {
+				type: 'string',
+				required: true,
+				enum: ['list', 'get', 'save', 'delete', 'add_member', 'remove_member'],
+				description: '操作类型。',
+			},
+			id: {
+				type: 'string',
+				description: '团队 ID（get / save / delete / add_member / remove_member 时必填）。',
+			},
+			name: { type: 'string', description: '团队显示名称（save 时必填）。' },
+			description: { type: 'string', description: '适用场景说明（save 时必填）。' },
+			mode: {
+				type: 'string',
+				enum: TEAM_MODES,
+				description: '协作模式：parallel（默认，同时并行）或 staged（分阶段 1/2/3）。',
+			},
+			notes: { type: 'string', description: '可选团队协作说明。' },
+			enabled: { type: 'boolean', description: '是否启用，默认 true。' },
+			members: {
+				type: 'array',
+				items: {
+					type: 'object',
+					properties: {
+						member_id: { type: 'string' },
+						preset_id: { type: 'string' },
+						alias: { type: 'string' },
+						role_in_team: { type: 'string' },
+						stage: { type: 'number' },
+					},
+					required: ['preset_id'],
+				},
+				description: '团队成员列表（save 时必填，每项引用已有子智能体 preset_id）。',
+			},
+			preset_id: { type: 'string', description: 'add_member 时要拉入团队的已有预设 ID。' },
+			alias: { type: 'string', description: 'add_member 时的可选队内称呼。' },
+			role_in_team: { type: 'string', description: 'add_member 时的可选队内分工。' },
+			stage: { type: 'number', description: 'add_member 时在分阶段团队里的阶段号（默认 1）。' },
+			member_id: { type: 'string', description: 'remove_member 时要移除的成员槽位 ID（或传 preset_id 移除对应成员）。' },
+			overwrite: { type: 'boolean', description: 'save 时若同 ID 团队已存在是否覆盖，默认 false。' },
+			scope: { type: 'string', enum: ['user', 'workspace'], description: '可选存储作用域。' },
+		},
+		output: {
+			schema: { type: 'object' },
+			render: (_args, value) => [{ type: 'text', text: JSON.stringify(value) }],
+		},
+		isConcurrencySafe: () => false,
+		async execute(args) {
+			try {
+				const allPresets = readPresets()
+				if (args.action === 'list') {
+					const list = readTeams().map((team) => ({
+						...team,
+						health: diagnoseTeamHealth(team, allPresets),
+					}))
+					return { ok: true, count: list.length, teams: list }
+				}
+				const id = typeof args.id === 'string' ? args.id.trim() : ''
+				if (id === '') return { ok: false, code: 'invalid_id', message: `${args.action} 需要非空团队 id。` }
+
+				if (args.action === 'get') {
+					const team = readTeams().find((t) => t.id === id)
+					if (!team) return { ok: false, code: 'team_not_found', message: `找不到预设团队：${id}` }
+					return { ok: true, team, health: diagnoseTeamHealth(team, allPresets) }
+				}
+				if (args.action === 'delete') {
+					let removed
+					await writeTeams((current) => {
+						removed = current.find((t) => t.id === id)
+						if (!removed) throw new Error(`找不到预设团队：${id}`)
+						return current.filter((t) => t.id !== id)
+					})
+					return { ok: true, action: 'deleted', id, message: `已删除预设团队「${removed.name}」（${id}）。` }
+				}
+				if (args.action === 'save') {
+					let existed = false
+					let savedTeam
+					const writeOptions = args.scope ? { scopeOverrides: { [id]: args.scope } } : undefined
+					await writeTeams((current) => {
+						const idx = current.findIndex((t) => t.id === id)
+						if (idx >= 0 && args.overwrite !== true) {
+							throw new Error(`预设团队 ${id} 已存在；如需修改请传 overwrite: true。`)
+						}
+						existed = idx >= 0
+						const base = existed ? current[idx] : {}
+						const candidate = {
+							id,
+							name: args.name !== undefined ? args.name : base.name,
+							description: args.description !== undefined ? args.description : base.description,
+							enabled: args.enabled !== undefined ? args.enabled : (base.enabled !== false),
+							mode: args.mode !== undefined ? args.mode : (base.mode || 'parallel'),
+							members: args.members !== undefined ? args.members : base.members,
+						}
+						const nextNotes = args.notes !== undefined ? args.notes : base.notes
+						if (typeof nextNotes === 'string' && nextNotes.trim() !== '') candidate.notes = nextNotes.trim()
+						const checked = validateTeam(candidate)
+						if (checked.issues) throw new Error(checked.issues.map((i) => i.message).join('；'))
+						savedTeam = checked.value
+						const next = existed ? current.slice() : [...current, savedTeam]
+						if (existed) next[idx] = savedTeam
+						return next
+					}, writeOptions)
+					const health = diagnoseTeamHealth(savedTeam, allPresets)
+					return {
+						ok: true,
+						action: existed ? 'updated' : 'created',
+						team: savedTeam,
+						health,
+						message: `已${existed ? '更新' : '创建'}预设团队「${savedTeam.name}」（${savedTeam.id}，${savedTeam.members.length} 名成员）。`,
+					}
+				}
+				if (args.action === 'add_member') {
+					const presetId = typeof args.preset_id === 'string' ? args.preset_id.trim() : ''
+					if (!presetId) return { ok: false, code: 'invalid_preset_id', message: 'add_member 需要提供 preset_id。' }
+					let savedTeam
+					await writeTeams((current) => {
+						const idx = current.findIndex((t) => t.id === id)
+						if (idx < 0) throw new Error(`找不到预设团队：${id}`)
+						const team = current[idx]
+						const member = {
+							presetId,
+							stage: args.stage ?? 1,
+							...(args.alias ? { alias: args.alias } : {}),
+							...(args.role_in_team ? { roleInTeam: args.role_in_team } : {}),
+						}
+						const checked = validateTeam({ ...team, members: [...team.members, member] })
+						if (checked.issues) throw new Error(checked.issues.map((i) => i.message).join('；'))
+						savedTeam = checked.value
+						const next = current.slice()
+						next[idx] = savedTeam
+						return next
+					})
+					return {
+						ok: true,
+						action: 'member_added',
+						team: savedTeam,
+						health: diagnoseTeamHealth(savedTeam, allPresets),
+						message: `已将预设 ${presetId} 加入团队「${savedTeam.name}」。`,
+					}
+				}
+				if (args.action === 'remove_member') {
+					const targetMemberId = typeof args.member_id === 'string' ? args.member_id.trim() : ''
+					const targetPresetId = typeof args.preset_id === 'string' ? args.preset_id.trim() : ''
+					if (!targetMemberId && !targetPresetId) {
+						return { ok: false, code: 'invalid_args', message: 'remove_member 需要提供 member_id 或 preset_id。' }
+					}
+					let savedTeam
+					await writeTeams((current) => {
+						const idx = current.findIndex((t) => t.id === id)
+						if (idx < 0) throw new Error(`找不到预设团队：${id}`)
+						const team = current[idx]
+						const filtered = targetMemberId
+							? team.members.filter((m) => m.memberId !== targetMemberId)
+							: team.members.filter((m) => m.presetId !== targetPresetId)
+						if (filtered.length === team.members.length) {
+							throw new Error(`团队 ${id} 中未找到匹配成员。`)
+						}
+						const checked = validateTeam({ ...team, members: filtered })
+						if (checked.issues) throw new Error(checked.issues.map((i) => i.message).join('；'))
+						savedTeam = checked.value
+						const next = current.slice()
+						next[idx] = savedTeam
+						return next
+					})
+					return {
+						ok: true,
+						action: 'member_removed',
+						team: savedTeam,
+						message: `已从团队「${savedTeam.name}」移除成员。`,
+					}
+				}
+				return { ok: false, code: 'invalid_action', message: `不支持的 action：${args.action}` }
+			} catch (error) {
+				return { ok: false, code: 'team_failed', message: String(error?.message ?? error) }
 			}
 		},
 	}

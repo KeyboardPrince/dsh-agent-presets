@@ -23,12 +23,12 @@ function stableStringify(value) {
 }
 
 /** 生成用于宿主注册的完整定义对象与内容签名。 */
-function buildDefinition(preset) {
+function buildDefinition(preset, resolveSkills) {
 	const definition = {
 		id: presetKey(preset.id),
 		name: preset.name,
 		description: preset.description,
-		plugins: buildPresetPlugins(preset),
+		plugins: buildPresetPlugins(preset, { resolveSkills }),
 	}
 	return { definition, signature: stableStringify(definition) }
 }
@@ -37,8 +37,10 @@ function buildDefinition(preset) {
  * 创建增量热同步注册器。
  *
  * @param ctx - Cordis 插件上下文（需含 `agentPresets.register` 与可选 `logger.warn`）。
+ * @param options - `{ resolveSkills?: (ids: string[]) => { resolved: Array<object> } }`
  */
-export function createHotRegistrar(ctx) {
+export function createHotRegistrar(ctx, options = {}) {
+	const resolveSkills = typeof options.resolveSkills === 'function' ? options.resolveSkills : undefined
 	/** @type {Map<string, { signature: string, pending: Promise<(() => unknown) | undefined> }>} */
 	const active = new Map()
 	let disposed = false
@@ -75,7 +77,7 @@ export function createHotRegistrar(ctx) {
 		const enabled = (Array.isArray(presets) ? presets : []).filter((p) => p && p.enabled !== false)
 		const desired = new Map()
 		for (const preset of enabled) {
-			desired.set(preset.id, buildDefinition(preset))
+			desired.set(preset.id, buildDefinition(preset, resolveSkills))
 		}
 
 		// 若尚未有任何活跃注册且没有队列积压，直接同步发起首次注册，

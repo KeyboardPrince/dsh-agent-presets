@@ -12,8 +12,9 @@
 
 import { ORCHESTRATION_POLICIES, validateConfig, validatePreset, KNOWN_TOOLS } from './config.js'
 import { lintPreset } from './linter.js'
-import { applyImportPayload, exportPresetPack, inspectImportPayload } from './pack.js'
+import { applyImportPayload, applyTeamImportPayload, exportPresetPack, inspectImportPayload } from './pack.js'
 import { getStarterTemplates } from './starters.js'
+import { buildPresetTeamRefsMap, diagnoseTeamHealth, validateTeam } from './teams.js'
 
 /** 面板调用的唯一路由。 */
 export const PANEL_ROUTE = '/api/agent-presets/presets'
@@ -69,12 +70,22 @@ function createPanelHandler(deps) {
 				const customOrchestrationPrompt = typeof deps.getCustomOrchestrationPrompt === 'function' ? deps.getCustomOrchestrationPrompt() : ''
 				const telemetry = typeof deps.getTelemetry === 'function' ? deps.getTelemetry() : {}
 				const workflows = typeof deps.listWorkflows === 'function' ? deps.listWorkflows() : []
+				const teams = typeof deps.getTeams === 'function' ? deps.getTeams() : []
+				const teamMeta = typeof deps.getTeamMeta === 'function' ? deps.getTeamMeta() : {}
+				const presets = deps.getPresets()
+				const teamHealth = typeof deps.getTeamHealth === 'function'
+					? deps.getTeamHealth()
+					: Object.fromEntries(teams.map((t) => [t.id, diagnoseTeamHealth(t, presets)]))
+				const presetTeamRefs = typeof deps.getPresetTeamRefs === 'function'
+					? deps.getPresetTeamRefs()
+					: buildPresetTeamRefsMap(teams)
+				const availableSkills = typeof deps.listSkills === 'function' ? deps.listSkills() : []
 				const startersZh = getStarterTemplates({ platform, lang: 'zh' })
 				const startersEn = getStarterTemplates({ platform, lang: 'en' })
 				const starters = lang === 'en' ? startersEn : startersZh
 				return Response.json({
 					ok: true,
-					presets: deps.getPresets(),
+					presets,
 					knownTools: KNOWN_TOOLS,
 					orchestration: deps.getOrchestration() === true,
 					orchestrationPolicy,
@@ -90,6 +101,11 @@ function createPanelHandler(deps) {
 					workspaceAvailable,
 					telemetry,
 					workflows,
+					teams,
+					teamMeta,
+					teamHealth,
+					presetTeamRefs,
+					availableSkills,
 				})
 			}
 			if (request.method !== 'POST') {
@@ -133,15 +149,24 @@ function createPanelHandler(deps) {
 			}
 			if (body?.action === 'exportPack') {
 				const all = deps.getPresets()
-				const selected = Array.isArray(body.ids) && body.ids.length > 0
+				const allTeams = typeof deps.getTeams === 'function' ? deps.getTeams() : []
+				const hasExplicitTeamIds = Array.isArray(body.teamIds) && body.teamIds.length > 0
+				const hasExplicitIds = Array.isArray(body.ids) && body.ids.length > 0
+				const selectedTeams = hasExplicitTeamIds
+					? allTeams.filter((t) => body.teamIds.includes(t.id))
+					: (body.includeTeams !== false && !hasExplicitIds ? allTeams : [])
+				const selected = hasExplicitIds
 					? all.filter((p) => body.ids.includes(p.id))
-					: all
-				if (selected.length === 0) throw new Error('没有可导出的预设。')
-				const workflows = body.includeWorkflows !== false && typeof deps.listWorkflows === 'function'
+					: (hasExplicitTeamIds ? [] : all)
+				if (selected.length === 0 && selectedTeams.length === 0) throw new Error('没有可导出的预设或团队。')
+				const workflows = body.includeWorkflows !== false && selectedTeams.length === 0 && typeof deps.listWorkflows === 'function'
 					? deps.listWorkflows()
 					: []
 				const exported = exportPresetPack(selected, {
 					format: body.format === 'markdown' ? 'markdown' : 'json',
+					teams: body.format === 'markdown' && selected.length > 0 ? [] : selectedTeams,
+					allPresets: all,
+					teamOnly: hasExplicitTeamIds && !hasExplicitIds,
 					workflows: body.format === 'markdown' ? [] : workflows,
 				})
 				return Response.json({ ok: true, ...exported })
@@ -152,6 +177,7 @@ function createPanelHandler(deps) {
 					: []
 				const inspection = inspectImportPayload(body.content, {
 					existingPresets: deps.getPresets(),
+					existingTeams: typeof deps.getTeams === 'function' ? deps.getTeams() : [],
 					availableModels,
 				})
 				return Response.json({ ok: true, inspection })
@@ -162,19 +188,40 @@ function createPanelHandler(deps) {
 					: []
 				const inspection = inspectImportPayload(body.content, {
 					existingPresets: deps.getPresets(),
+					existingTeams: typeof deps.getTeams === 'function' ? deps.getTeams() : [],
 					availableModels,
 				})
-				let importSummary
-				await deps.writePresets((current) => {
-					const applied = applyImportPayload(inspection.presets, {
-						currentPresets: current,
-						conflictMode: body.conflictMode || 'rename',
-						modelMap: body.modelMap || {},
-						stripHighRisk: body.stripHighRisk === true,
+				let importSummary = { imported: [], skipped: [] }
+				const presetIdRemap = {}
+				if (inspection.presets.length > 0) {
+					await deps.writePresets((current) => {
+						const applied = applyImportPayload(inspection.presets, {
+							currentPresets: current,
+							conflictMode: body.conflictMode || 'rename',
+							modelMap: body.modelMap || {},
+							stripHighRisk: body.stripHighRisk === true,
+						})
+						importSummary = { imported: applied.imported, skipped: applied.skipped }
+						for (const item of applied.imported) {
+							if (item.action === 'renamed' && item.from) {
+								presetIdRemap[item.from] = item.id
+							}
+						}
+						return applied.presets
 					})
-					importSummary = { imported: applied.imported, skipped: applied.skipped }
-					return applied.presets
-				})
+				}
+				let teamSummary = { imported: [], skipped: [] }
+				if (body.importTeams !== false && inspection.teams.length > 0 && typeof deps.writeTeams === 'function') {
+					await deps.writeTeams((current) => {
+						const applied = applyTeamImportPayload(inspection.teams, {
+							currentTeams: current,
+							conflictMode: body.conflictMode || 'rename',
+							presetIdRemap,
+						})
+						teamSummary = { imported: applied.imported, skipped: applied.skipped }
+						return applied.teams
+					})
+				}
 				let importedWorkflows = 0
 				if (body.importWorkflows !== false && inspection.workflows.length > 0 && typeof deps.saveWorkflow === 'function') {
 					for (const wf of inspection.workflows) {
@@ -184,7 +231,57 @@ function createPanelHandler(deps) {
 						} catch { /* ignore conflicting workflow */ }
 					}
 				}
-				return Response.json({ ok: true, ...importSummary, importedWorkflows })
+				return Response.json({
+					ok: true,
+					...importSummary,
+					importedTeams: teamSummary.imported,
+					skippedTeams: teamSummary.skipped,
+					importedWorkflows,
+				})
+			}
+			if (body?.action === 'upsertTeam') {
+				if (typeof deps.writeTeams !== 'function') throw new Error('当前环境不支持预设团队保存。')
+				if (!body.team || typeof body.team !== 'object') throw new Error('upsertTeam 需要 team 对象')
+				const writeOptions = {}
+				if (body.scope === 'user' || body.scope === 'workspace') {
+					writeOptions.scopeOverrides = { [body.team.id]: body.scope }
+				}
+				if (typeof body.originalId === 'string' && body.originalId !== '' && body.originalId !== body.team.id) {
+					writeOptions.renamedFrom = { [body.team.id]: body.originalId }
+				}
+				await deps.writeTeams((current) => applyTeamUpsert(current, body), writeOptions)
+				return Response.json({ ok: true })
+			}
+			if (body?.action === 'deleteTeam') {
+				if (typeof deps.writeTeams !== 'function') throw new Error('当前环境不支持预设团队删除。')
+				await deps.writeTeams((current) => applyTeamDelete(current, body))
+				return Response.json({ ok: true })
+			}
+			if (body?.action === 'setTeamEnabled') {
+				if (typeof deps.writeTeams !== 'function') throw new Error('当前环境不支持预设团队启停。')
+				if (typeof body.enabled !== 'boolean') throw new Error('setTeamEnabled 需要布尔 enabled')
+				const ids = typeof body.id === 'string' && body.id.trim() !== ''
+					? [body.id.trim()]
+					: requireIdList(body.ids, 'setTeamEnabled')
+				await deps.writeTeams((current) => {
+					const missing = ids.filter((id) => !current.some((t) => t.id === id))
+					if (missing.length > 0) throw new Error(`setTeamEnabled 找不到团队：${missing.join(', ')}`)
+					return current.map((t) => (ids.includes(t.id) ? { ...t, enabled: body.enabled } : t))
+				})
+				return Response.json({ ok: true })
+			}
+			if (body?.action === 'checkDeleteImpact') {
+				const ids = typeof body.id === 'string' && body.id.trim() !== ''
+					? [body.id.trim()]
+					: requireIdList(body.ids, 'checkDeleteImpact')
+				const refsMap = typeof deps.getPresetTeamRefs === 'function'
+					? deps.getPresetTeamRefs()
+					: buildPresetTeamRefsMap(typeof deps.getTeams === 'function' ? deps.getTeams() : [])
+				const affected = []
+				for (const id of ids) {
+					if (refsMap[id]?.length > 0) affected.push({ presetId: id, teams: refsMap[id] })
+				}
+				return Response.json({ ok: true, affected })
 			}
 			if (body?.action === 'saveWorkflow') {
 				if (typeof deps.saveWorkflow !== 'function') throw new Error('当前环境不支持工作流剧本保存。')
@@ -297,7 +394,10 @@ function createPanelHandler(deps) {
 					throw new Error('restoreTrash 需要 trashId')
 				}
 				const restored = await deps.restoreTrash(body.trashId.trim(), { overwrite: body.overwrite === true })
-				return Response.json({ ok: true, preset: restored })
+				if (restored && restored.kind === 'team') {
+					return Response.json({ ok: true, kind: 'team', team: restored.team })
+				}
+				return Response.json({ ok: true, kind: 'preset', preset: restored })
 			}
 			if (body?.action === 'purgeTrash') {
 				if (typeof deps.purgeTrash !== 'function') {
@@ -398,4 +498,37 @@ function requireIdList(raw, action) {
 	if (!Array.isArray(raw) || raw.length === 0) throw new Error(`${action} 需要 id 或非空 ids 数组`)
 	if (raw.some((id) => typeof id !== 'string' || id === '')) throw new Error(`${action} 的 ids 必须都是非空字符串`)
 	return [...new Set(raw)]
+}
+
+function applyTeamUpsert(current, body) {
+	const creating = body.originalId === null
+	const editingExplicit = typeof body.originalId === 'string' && body.originalId !== ''
+	const originalId = creating
+		? ''
+		: (editingExplicit ? body.originalId : body.team.id)
+	const index = creating ? -1 : current.findIndex((t) => t.id === originalId)
+	if (editingExplicit && index < 0) {
+		throw new Error(`找不到要编辑的团队：${originalId}，可能已被删除，请刷新列表。`)
+	}
+	const nextTeams = index >= 0 ? current.slice() : [...current, body.team]
+	if (index >= 0) nextTeams[index] = body.team
+	const seen = new Set()
+	const valid = []
+	for (const item of nextTeams) {
+		const checked = validateTeam(item, seen)
+		if (checked.issues) throw new Error(checked.issues.map((i) => i.message).join('；'))
+		valid.push(checked.value)
+	}
+	return valid
+}
+
+function applyTeamDelete(current, body) {
+	if (typeof body.id === 'string' && body.id !== '') {
+		if (!current.some((t) => t.id === body.id)) throw new Error(`deleteTeam 找不到团队：${body.id}`)
+		return current.filter((t) => t.id !== body.id)
+	}
+	const ids = requireIdList(body.ids, 'deleteTeam')
+	const missing = ids.filter((id) => !current.some((t) => t.id === id))
+	if (missing.length > 0) throw new Error(`deleteTeam 找不到团队：${missing.join(', ')}`)
+	return current.filter((t) => !ids.includes(t.id))
 }
