@@ -306,6 +306,335 @@ function TrashDialog(props) {
 	)
 }
 
+/** 模板库工具风险分级（绿：纯推理 / 只读；琥珀：可写文件；红：终端或联网）。 */
+const STARTER_TOOLS_READONLY = ['read', 'read_image', 'glob', 'grep', 'todo_write']
+const STARTER_TOOLS_WRITE = ['write', 'edit']
+const STARTER_TOOLS_HIGH = ['pwsh', 'bash', 'web_search', 'web_fetch']
+const STARTER_CATEGORY_ALL = '__all__'
+const STARTER_ROUTING_SOFT_LIMIT = 12
+
+function starterRiskLevel(tools) {
+	const list = Array.isArray(tools) ? tools : []
+	if (list.some((x) => STARTER_TOOLS_HIGH.includes(x))) return 'high'
+	if (list.some((x) => STARTER_TOOLS_WRITE.includes(x))) return 'write'
+	return list.every((x) => STARTER_TOOLS_READONLY.includes(x)) ? 'safe' : 'other'
+}
+
+function starterRuntimeText(runtimeContext) {
+	if (runtimeContext === 'always') return t('starterRuntimeAlways')
+	if (runtimeContext === 'never') return t('starterRuntimeNever')
+	if (runtimeContext === 'auto') return t('starterRuntimeAuto')
+	return t('fieldEffortDefault')
+}
+
+/** 模板卡片的三级风险徽章。 */
+function StarterRiskBadge(props) {
+	const level = starterRiskLevel(props.tools)
+	const label = level === 'high'
+		? t('starterRiskHigh')
+		: level === 'write'
+			? t('starterRiskWrite')
+			: level === 'other'
+				? t('starterRiskOther')
+				: t('starterRiskSafe')
+	return h('span', { className: 'af-starter-badge af-starter-badge-' + level }, label)
+}
+
+/** 模板库底部的二选一按钮组（单项可禁用并带禁用原因）。 */
+function StarterChoice(props) {
+	return h('div', { className: 'af-starter-choice', role: 'group', 'aria-label': props.label },
+		(props.options || []).map((opt) => h('button', {
+			key: opt.value,
+			type: 'button',
+			className: 'af-starter-choice-btn',
+			'aria-pressed': props.value === opt.value,
+			disabled: props.disabled || opt.disabled === true,
+			title: opt.disabled === true ? opt.reason : undefined,
+			onClick: () => props.onChange(opt.value),
+		}, opt.label)),
+	)
+}
+
+/** 模板库（Starter Gallery）：筛选 + 多选 + 右侧只读预览 + 批量导入。 */
+function StarterGalleryDialog(props) {
+	const [query, setQuery] = useState('')
+	const [category, setCategory] = useState(STARTER_CATEGORY_ALL)
+	const [hideImported, setHideImported] = useState(false)
+	const [activeId, setActiveId] = useState('')
+	const [selected, setSelected] = useState(() => new Set())
+	const [scope, setScope] = useState('user')
+	const [inheritEffort, setInheritEffort] = useState(false)
+	const [conflictMode, setConflictMode] = useState('rename')
+	const [busy, setBusy] = useState(false)
+	const [error, setError] = useState('')
+
+	const lang = getLang()
+	const byLang = props.startersByLang || {}
+	const starters = Array.isArray(byLang[lang])
+		? byLang[lang]
+		: (Array.isArray(byLang.zh) ? byLang.zh : [])
+	const importedIds = new Set(props.existingIds || [])
+	const workspaceAvailable = props.workspaceAvailable === true
+
+	const categories = []
+	for (const s of starters) {
+		const c = s.category || ''
+		if (c !== '' && !categories.includes(c)) categories.push(c)
+	}
+	const categoryOptions = [
+		{ value: STARTER_CATEGORY_ALL, label: t('starterCatAll'), sub: '' },
+		...categories.map((c) => ({ value: c, label: c, sub: '' })),
+	]
+	const activeCategory = categoryOptions.some((o) => o.value === category) ? category : STARTER_CATEGORY_ALL
+
+	const keyword = query.trim().toLowerCase()
+	const visible = starters.filter((s) => {
+		if (activeCategory !== STARTER_CATEGORY_ALL && (s.category || '') !== activeCategory) return false
+		if (hideImported && importedIds.has(s.id)) return false
+		if (keyword !== '') {
+			return [s.name, s.id, s.description, s.category, ...(Array.isArray(s.tags) ? s.tags : [])]
+				.some((field) => typeof field === 'string' && field.toLowerCase().includes(keyword))
+		}
+		return true
+	})
+	const active = starters.find((s) => s.id === activeId) || visible[0] || null
+	const selectedIds = starters.filter((s) => selected.has(s.id)).map((s) => s.id)
+	const enabledCount = typeof props.enabledCount === 'number' ? props.enabledCount : 0
+	const diluted = enabledCount + selectedIds.length > STARTER_ROUTING_SOFT_LIMIT
+
+	const toggleSelect = (id) => {
+		setSelected((old) => {
+			const next = new Set(old)
+			if (next.has(id)) next.delete(id)
+			else next.add(id)
+			return next
+		})
+	}
+
+	const resetFilters = () => {
+		setQuery('')
+		setCategory(STARTER_CATEGORY_ALL)
+		setHideImported(false)
+	}
+
+	const handleImport = async () => {
+		if (busy || selectedIds.length === 0) return
+		setBusy(true)
+		setError('')
+		try {
+			const res = await api({
+				action: 'importStarters',
+				ids: selectedIds,
+				lang,
+				scope: scope === 'workspace' && workspaceAvailable ? 'workspace' : 'user',
+				conflictMode,
+				inheritReasoningEffort: inheritEffort,
+			})
+			await props.onImported?.()
+			props.onToast?.(t('starterImportedToast', {
+				p: (res.imported || []).length,
+				s: (res.skipped || []).length,
+			}))
+			props.onClose?.()
+		} catch (err) {
+			setError(String(err.message || err))
+			setBusy(false)
+		}
+	}
+
+	const renderPreview = (s) => {
+		if (!s) return h('div', { className: 'af-starter-preview-empty' }, t('starterPreviewEmpty'))
+		const tools = Array.isArray(s.tools) ? s.tools : []
+		const effortText = s.reasoningEffort
+			? s.reasoningEffort + (inheritEffort ? ' · ' + t('starterEffortCleared') : '')
+			: t('fieldEffortDefault')
+		return h(React.Fragment, null,
+			h('div', { className: 'af-starter-preview-head' },
+				h('div', { className: 'af-starter-preview-title' }, s.name),
+				h('div', { className: 'af-starter-card-head' },
+					h('span', { className: 'af-row-slug' }, s.id),
+					h(StarterRiskBadge, { tools: s.tools }),
+					importedIds.has(s.id) ? h('span', { className: 'af-status-muted' }, t('starterImportedTag')) : null,
+				),
+				h('p', { className: 'af-starter-preview-desc' }, s.description),
+			),
+			h('dl', { className: 'af-starter-meta' },
+				h('div', { className: 'af-starter-meta-row' },
+					h('dt', null, t('starterToolsLabel')),
+					h('dd', null, tools.length > 0 ? tools.join(', ') : t('pureReasoningMeta')),
+				),
+				h('div', { className: 'af-starter-meta-row' },
+					h('dt', null, t('fieldEffort')),
+					h('dd', null, effortText),
+				),
+				h('div', { className: 'af-starter-meta-row' },
+					h('dt', null, t('starterRuntimeLabel')),
+					h('dd', null, starterRuntimeText(s.runtimeContext)),
+				),
+			),
+			h('div', { className: 'af-field-label' }, t('fieldPrompt')),
+			h('pre', { className: 'af-starter-pre' }, s.systemPrompt || ''),
+			s.outputContract
+				? h(React.Fragment, null,
+					h('div', { className: 'af-field-label' }, t('starterContractLabel')),
+					h('pre', { className: 'af-starter-pre' }, s.outputContract),
+				)
+				: null,
+		)
+	}
+
+	return h(ModalDialog, {
+		title: t('starterTitle'),
+		wide: true,
+		busy,
+		onClose: props.onClose,
+		footer: h(React.Fragment, null,
+			h(Button, { outline: true, disabled: busy, onClick: props.onClose }, t('close')),
+			h(Button, {
+				primary: true, className: 'af-dialog-confirm',
+				disabled: busy || selectedIds.length === 0, ariaBusy: busy,
+				onClick: handleImport,
+			}, t('starterImportBtn', { n: selectedIds.length })),
+		),
+	},
+		h('div', { className: 'af-starter' },
+			h('div', { className: 'af-starter-filters' },
+				h('div', { className: 'af-search af-starter-search' },
+					h(Icon, { name: 'search', size: 13 }),
+					h('input', {
+						type: 'search',
+						className: 'af-search-input',
+						value: query,
+						disabled: busy,
+						placeholder: t('starterSearchPh'),
+						'aria-label': t('starterSearchPh'),
+						onChange: (e) => setQuery(e.target.value),
+					}),
+					query !== ''
+						? h('button', {
+							type: 'button',
+							className: 'af-search-clear',
+							'aria-label': t('clearSearch'),
+							onClick: () => setQuery(''),
+						}, h(Icon, { name: 'close', size: 11 }))
+						: null,
+				),
+				h('div', { className: 'af-starter-cat' },
+					h(OptionSelect, {
+						value: activeCategory,
+						options: categoryOptions,
+						ariaLabel: t('starterCatLabel'),
+						onChange: setCategory,
+					}),
+				),
+				h('label', { className: 'af-starter-switch' },
+					h(Switch, {
+						checked: hideImported,
+						disabled: busy,
+						label: t('starterHideImported'),
+						onChange: () => setHideImported((v) => !v),
+					}),
+					h('span', null, t('starterHideImported')),
+				),
+			),
+			error ? h('div', { className: 'af-inline-error', role: 'alert' }, error) : null,
+			h('div', { className: 'af-starter-main' },
+				h('div', { className: 'af-starter-list' },
+					visible.length === 0
+						? h('div', { className: 'af-starter-empty' },
+							h('p', { className: 'af-empty-text' }, starters.length === 0 ? t('starterEmptyAll') : t('starterEmpty')),
+							starters.length > 0
+								? h(Button, { outline: true, small: true, onClick: resetFilters }, t('resetFilters'))
+								: null,
+						)
+						: visible.map((s) => {
+							const checked = selected.has(s.id)
+							return h('div', {
+								key: s.id,
+								className: 'af-starter-card'
+									+ (checked ? ' af-starter-card-checked' : '')
+									+ (active && active.id === s.id ? ' af-starter-card-active' : ''),
+								onClick: () => setActiveId(s.id),
+							},
+								h('div', { className: 'af-starter-card-check', onClick: (e) => e.stopPropagation() },
+									h(Checkbox, {
+										checked,
+										disabled: busy,
+										label: t('starterSelectOne', { name: s.name }),
+										onChange: () => toggleSelect(s.id),
+									}),
+								),
+								h('div', { className: 'af-starter-card-main' },
+									h('div', { className: 'af-starter-card-head' },
+										h('button', {
+											type: 'button',
+											className: 'af-starter-card-hit',
+											disabled: busy,
+											onClick: () => setActiveId(s.id),
+										}, s.name),
+										h(StarterRiskBadge, { tools: s.tools }),
+										importedIds.has(s.id) ? h('span', { className: 'af-status-muted' }, t('starterImportedTag')) : null,
+									),
+									h('span', { className: 'af-row-slug' }, s.id),
+									h('p', { className: 'af-starter-card-desc' }, s.description),
+									h('div', { className: 'af-starter-card-meta' },
+										[s.category, ...(Array.isArray(s.tags) ? s.tags : [])].filter(Boolean).join(' · ')),
+								),
+							)
+						}),
+				),
+				h('div', { className: 'af-starter-preview' }, renderPreview(active)),
+			),
+			h('div', { className: 'af-starter-options' },
+				h(Field, {
+					label: t('starterScopeLabel'),
+					hint: workspaceAvailable ? undefined : t('starterScopeUnavailable'),
+				},
+					h(StarterChoice, {
+						label: t('starterScopeLabel'),
+						value: scope,
+						disabled: busy,
+						options: [
+							{ value: 'user', label: t('starterScopeUser') },
+							{ value: 'workspace', label: t('starterScopeWorkspace'), disabled: !workspaceAvailable, reason: t('starterScopeUnavailable') },
+						],
+						onChange: setScope,
+					}),
+				),
+				h(Field, { label: t('starterEffortLabel'), hint: t('starterEffortHint') },
+					h('div', { className: 'af-starter-switch' },
+						h(Switch, {
+							checked: inheritEffort,
+							disabled: busy,
+							label: t('starterEffortLabel'),
+							onChange: () => setInheritEffort((v) => !v),
+						}),
+						h('span', null, inheritEffort ? t('starterEffortInherit') : t('starterEffortKeep')),
+					),
+				),
+				h(Field, { label: t('starterConflictLabel') },
+					h(StarterChoice, {
+						label: t('starterConflictLabel'),
+						value: conflictMode,
+						disabled: busy,
+						options: [
+							{ value: 'skip', label: t('starterConflictSkip') },
+							{ value: 'rename', label: t('starterConflictCopy') },
+						],
+						onChange: setConflictMode,
+					}),
+				),
+			),
+			diluted
+				? h('div', { className: 'af-starter-note' },
+					h(Icon, { name: 'info', size: 14 }),
+					h('span', null, t('starterDilutionHint', { total: enabledCount + selectedIds.length })),
+				)
+				: null,
+		),
+	)
+}
+
 function triggerDownload(content, filename) {
 	if (typeof Blob === 'undefined' || typeof URL === 'undefined') return
 	const blob = new Blob([content], { type: 'application/json;charset=utf-8' })
@@ -342,6 +671,7 @@ function Panel() {
 		availableModels: [], platform: '', capabilities: { mcpServers: [] },
 		storageMode: 'config', presetMeta: {}, trashCount: 0, workspaceAvailable: false,
 		teams: [], teamMeta: {}, teamHealth: {}, presetTeamRefs: {}, availableSkills: [],
+		startersByLang: { zh: [], en: [] },
 	})
 	const [activeTab, setActiveTab] = useState('presets')
 	const [editingPreset, setEditingPreset] = useState(null)
@@ -354,6 +684,7 @@ function Panel() {
 	const [orchBusy, setOrchBusy] = useState(false)
 	const [packOpen, setPackOpen] = useState(false)
 	const [trashOpen, setTrashOpen] = useState(false)
+	const [starterOpen, setStarterOpen] = useState(false)
 	const [deleteDialog, setDeleteDialog] = useState(null)
 	const [toast, setToast] = useState(null)
 	const toastSeq = useRef(0)
@@ -390,6 +721,7 @@ function Panel() {
 				teamHealth: data.teamHealth || {},
 				presetTeamRefs: data.presetTeamRefs || {},
 				availableSkills: data.availableSkills || [],
+				startersByLang: data.startersByLang || { zh: data.starters || [], en: data.starters || [] },
 			})
 		} catch (err) {
 			setState((old) => ({ ...old, loading: false, error: String(err.message || err) }))
@@ -400,7 +732,7 @@ function Panel() {
 
 	useEffect(() => {
 		const onKey = (e) => {
-			if (editingPreset || editingTeam || packOpen || trashOpen || deleteDialog) return
+			if (editingPreset || editingTeam || packOpen || trashOpen || starterOpen || deleteDialog) return
 			const activeEl = document.activeElement
 			const tag = activeEl && activeEl.tagName
 			if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return
@@ -417,7 +749,7 @@ function Panel() {
 		}
 		window.addEventListener('keydown', onKey)
 		return () => window.removeEventListener('keydown', onKey)
-	}, [editingPreset, editingTeam, packOpen, trashOpen, deleteDialog])
+	}, [editingPreset, editingTeam, packOpen, trashOpen, starterOpen, deleteDialog])
 
 	const toggleOrchestration = useCallback(async () => {
 		if (orchBusy || state.loading || state.error) return
@@ -651,6 +983,15 @@ function Panel() {
 			onToast: showToast,
 			onClose: () => setTrashOpen(false),
 		}) : null,
+		starterOpen ? h(StarterGalleryDialog, {
+			startersByLang: state.startersByLang,
+			existingIds: state.presets.map((p) => p.id),
+			enabledCount: state.presets.filter((p) => p.enabled !== false).length,
+			workspaceAvailable: state.workspaceAvailable,
+			onImported: reload,
+			onToast: showToast,
+			onClose: () => setStarterOpen(false),
+		}) : null,
 		h('div', { className: 'af-container' },
 			h('div', { className: 'af-header' },
 				h('div', { className: 'af-header-left' },
@@ -665,6 +1006,11 @@ function Panel() {
 						label: t('trashBtn', { n: state.trashCount }),
 						onClick: () => setTrashOpen(true),
 					}) : null,
+					h(Button, {
+						outline: true,
+						disabled: state.loading || Boolean(state.error),
+						onClick: () => setStarterOpen(true),
+					}, h(Icon, { name: 'sparkles', size: 14 }), t('starterBtn')),
 					h(IconButton, {
 						icon: 'pack',
 						pressed: packOpen,
@@ -741,7 +1087,10 @@ function Panel() {
 									: (state.presets.length === 0 ? t('emptyTeamsNeedPresets') : t('emptyTeams'))),
 							h('div', { className: 'af-empty-actions' },
 								activeTab === 'presets'
-									? h(Button, { primary: true, onClick: openNewPreset }, h(Icon, { name: 'plus', size: 14 }), t('newPreset'))
+									? h(React.Fragment, null,
+										h(Button, { primary: true, onClick: openNewPreset }, h(Icon, { name: 'plus', size: 14 }), t('newPreset')),
+										h(Button, { outline: true, onClick: () => setStarterOpen(true) }, h(Icon, { name: 'sparkles', size: 14 }), t('starterOpenBtn')),
+									)
 									: (state.presets.length === 0
 										? h(Button, { primary: true, onClick: () => { setActiveTab('presets'); openNewPreset() } },
 											h(Icon, { name: 'plus', size: 14 }), t('goCreatePreset'))

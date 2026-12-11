@@ -168,8 +168,8 @@ const assert = (name, cond) => {
 {
 	const winStarters = getStarterTemplates({ platform: 'win32', lang: 'zh' })
 	const macStarters = getStarterTemplates({ platform: 'darwin', lang: 'en' })
-	assert('Starter 模板库含 8 份精选模板并按平台自动选择 pwsh / bash',
-		winStarters.length === 8 &&
+	assert('Starter 模板库含 16 份精选模板并按平台自动选择 pwsh / bash',
+		winStarters.length === 16 &&
 		winStarters.find((s) => s.id === 'coder').tools.includes('pwsh') &&
 		macStarters.find((s) => s.id === 'coder').tools.includes('bash'))
 	const allValid = [...winStarters, ...macStarters].every((s) => {

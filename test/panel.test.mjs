@@ -3,7 +3,8 @@
  * 用法：node test/panel.test.mjs
  */
 import { registerPanel } from '../src/panel.js'
-import { validateConfig, DEFAULT_PRESETS } from '../src/config.js'
+import { validateConfig, validatePreset, DEFAULT_PRESETS } from '../src/config.js'
+import { getStarterTemplates } from '../src/starters.js'
 import { agentOptionsOf } from '../index.js'
 
 let handler
@@ -264,4 +265,112 @@ assert('校验接受并归一化 runtimeContext / personaMode / tags',
 assert('非法 runtimeContext 被拒', !!validateConfig({ presets: [{ ...p2, runtimeContext: 'maybe' }] }).issues)
 assert('非法 personaMode 被拒', !!validateConfig({ presets: [{ ...p2, personaMode: 'merge' }] }).issues)
 assert('空字符串标签被拒', !!validateConfig({ presets: [{ ...p2, tags: ['ok', '  '] }] }).issues)
+// ── Starter Gallery 模板库 ──────────────────────────────────────────
+const STARTER_COMBOS = [
+	{ platform: 'win32', lang: 'zh' },
+	{ platform: 'win32', lang: 'en' },
+	{ platform: 'linux', lang: 'zh' },
+	{ platform: 'linux', lang: 'en' },
+]
+let starterIssues = []
+let starterSize = 0
+for (const combo of STARTER_COMBOS) {
+	const list = getStarterTemplates(combo)
+	starterSize = list.length
+	const ids = list.map((tpl) => tpl.id)
+	if (new Set(ids).size !== ids.length) starterIssues.push(combo.platform + '/' + combo.lang + ' 模板 ID 重复')
+	const shell = combo.platform === 'win32' ? 'pwsh' : 'bash'
+	for (const tpl of list) {
+		const candidate = {
+			id: tpl.id,
+			name: tpl.name,
+			description: tpl.description,
+			systemPrompt: tpl.systemPrompt,
+			enabled: true,
+		}
+		if (tpl.reasoningEffort) candidate.reasoningEffort = tpl.reasoningEffort
+		if (tpl.runtimeContext) candidate.runtimeContext = tpl.runtimeContext
+		if (Array.isArray(tpl.tools) && tpl.tools.length > 0) candidate.tools = tpl.tools
+		if (Array.isArray(tpl.tags) && tpl.tags.length > 0) candidate.tags = tpl.tags
+		if (tpl.outputContract) candidate.outputContract = tpl.outputContract
+		const checked = validatePreset(candidate, new Set())
+		if (checked.issues) starterIssues.push(combo.platform + '/' + combo.lang + '/' + tpl.id + '：' + checked.issues.map((i) => i.message).join('；'))
+		if (typeof tpl.category !== 'string' || tpl.category.trim() === '') starterIssues.push(tpl.id + ' 缺 category')
+		const terminals = (tpl.tools || []).filter((name) => name === 'pwsh' || name === 'bash')
+		if (terminals.length > 0 && (terminals.length > 1 || terminals[0] !== shell)) {
+			starterIssues.push(combo.platform + '/' + tpl.id + ' 终端工具未按平台适配：' + terminals.join(','))
+		}
+	}
+}
+assert('16 套模板在 win32/linux × zh/en 下全部通过 validatePreset 且终端工具按平台适配',
+	starterIssues.length === 0 && starterSize === 16, starterIssues.join(' | '))
+
+// 独立的模板库面板实例：模拟文件存储「先跑回调、再读 scopeOverrides」的时序。
+const makeStarterPanel = (platform = 'win32') => {
+	const ctx = { presets: [], resolvedScopes: null, optionsPassed: 'unset' }
+	const holder = {}
+	registerPanel(
+		{ connection: { fetch: { register: (r) => { holder.handler = r.fetch; return () => {} } } } },
+		{
+			getPresets: () => ctx.presets,
+			getPlatform: () => platform,
+			writePresets: async (update, options) => {
+				ctx.optionsPassed = options
+				ctx.presets = update(ctx.presets)
+				// 与 src/store.js mutatePresets 一致：回调跑完之后才读 scopeOverrides
+				ctx.resolvedScopes = options && options.scopeOverrides ? { ...options.scopeOverrides } : null
+			},
+		},
+	)
+	ctx.post = async (body) => {
+		const r = await holder.handler(new Request(url, { method: 'POST', body: JSON.stringify(body) }))
+		return { status: r.status, data: await r.json() }
+	}
+	return ctx
+}
+
+const allStarterIds = getStarterTemplates({ platform: 'win32', lang: 'zh' }).map((tpl) => tpl.id)
+
+const sAll = makeStarterPanel()
+const rStarterAll = await sAll.post({ action: 'importStarters', ids: allStarterIds, lang: 'zh' })
+assert('importStarters 一次导入全部 16 套模板',
+	rStarterAll.data.ok && rStarterAll.data.imported.length === 16 && sAll.presets.length === 16 && rStarterAll.data.skipped.length === 0)
+assert('未传 scope 时不传 scopeOverrides', sAll.optionsPassed === undefined && sAll.resolvedScopes === null)
+assert('模板推理档位与交付契约随模板落盘',
+	sAll.presets.find((p) => p.id === 'coder').reasoningEffort === 'high' &&
+	typeof sAll.presets.find((p) => p.id === 'researcher').outputContract === 'string')
+
+const rStarterSkip = await sAll.post({ action: 'importStarters', ids: allStarterIds, lang: 'zh', conflictMode: 'skip' })
+assert('conflictMode=skip 跳过已存在模板且不新增',
+	rStarterSkip.data.ok && rStarterSkip.data.imported.length === 0 && rStarterSkip.data.skipped.length === 16 && sAll.presets.length === 16)
+
+const rStarterRename = await sAll.post({ action: 'importStarters', ids: ['researcher'], lang: 'zh' })
+assert('默认冲突策略另存副本（-2 后缀）',
+	rStarterRename.data.ok && rStarterRename.data.imported[0] === 'researcher-2' && sAll.presets.length === 17)
+
+const sScope = makeStarterPanel()
+const rStarterScope = await sScope.post({ action: 'importStarters', ids: ['sql-dba', 'git-pr-curator'], lang: 'zh', scope: 'workspace' })
+assert('scope=workspace 的 scopeOverrides 在回调执行后仍生效（时序 Bug 回归）',
+	rStarterScope.data.ok &&
+	sScope.resolvedScopes !== null &&
+	sScope.resolvedScopes['sql-dba'] === 'workspace' &&
+	sScope.resolvedScopes['git-pr-curator'] === 'workspace')
+
+const sInherit = makeStarterPanel()
+const rStarterInherit = await sInherit.post({ action: 'importStarters', ids: ['coder', 'critic'], lang: 'zh', inheritReasoningEffort: true })
+assert('inheritReasoningEffort=true 时不写入 reasoningEffort',
+	rStarterInherit.data.ok &&
+	sInherit.presets.length === 2 &&
+	sInherit.presets.every((p) => !Object.keys(p).includes('reasoningEffort')) &&
+	sInherit.presets.find((p) => p.id === 'critic').tools === undefined)
+
+const sBad = makeStarterPanel()
+const rStarterBad = await sBad.post({ action: 'importStarters', ids: ['nope-template'] })
+assert('未知模板 ID 被拒且不写盘', rStarterBad.status === 400 && !rStarterBad.data.ok && sBad.presets.length === 0)
+
+const sEn = makeStarterPanel('linux')
+const rStarterEn = await sEn.post({ action: 'importStarters', ids: ['unit-tester'], lang: 'en' })
+assert('lang=en 导入英文模板并按 linux 适配 bash',
+	rStarterEn.data.ok && sEn.presets[0].name === 'Unit Test Engineer' && sEn.presets[0].tools.includes('bash') && !sEn.presets[0].tools.includes('pwsh'))
+
 console.log('done')

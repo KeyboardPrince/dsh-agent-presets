@@ -232,6 +232,43 @@ window.__ModuleLoader__.load({
 				composerTeamPrefix: '请调用预设团队「{name}」（{id}）协作处理以下任务：',
 				composerInsertedToast: '已填入召唤指令：{name}',
 				composerCopiedToast: '已复制召唤指令（Ctrl+V 粘贴）：{name}',
+				starterBtn: '模板库',
+				starterOpenBtn: '从模板库导入',
+				starterTitle: '模板库 · 精选子智能体模板',
+				starterSearchPh: '搜索模板名称、ID、说明、分类或标签',
+				starterCatLabel: '分类',
+				starterCatAll: '全部分类',
+				starterHideImported: '隐藏已导入',
+				starterImportedTag: '已导入',
+				starterEmpty: '没有匹配的模板。',
+				starterEmptyAll: '模板库暂无可用模板。',
+				starterRiskSafe: '纯推理 / 只读',
+				starterRiskWrite: '可写文件',
+				starterRiskHigh: '终端 / 联网',
+				starterRiskOther: '其他权限',
+				starterPreviewEmpty: '点击左侧模板查看详情。',
+				starterToolsLabel: '工具白名单',
+				starterRuntimeLabel: '运行时上下文',
+				starterRuntimeAuto: '自动注入',
+				starterRuntimeAlways: '始终注入',
+				starterRuntimeNever: '不注入',
+				starterContractLabel: '交付契约',
+				starterEffortCleared: '导入时清空',
+				starterSelectOne: '选择模板「{name}」',
+				starterScopeLabel: '落盘位置',
+				starterScopeUser: '全局',
+				starterScopeWorkspace: '当前项目',
+				starterScopeUnavailable: '当前环境不支持项目级存储，只能保存到全局。',
+				starterEffortLabel: '推理档位',
+				starterEffortKeep: '保留模板档位',
+				starterEffortInherit: '继承宿主默认',
+				starterEffortHint: '继承会清空模板自带的推理档位，兼容不支持该参数的第三方 OpenAI 网关。',
+				starterConflictLabel: 'ID 冲突时',
+				starterConflictSkip: '跳过',
+				starterConflictCopy: '另存副本',
+				starterImportBtn: '导入所选（{n}）',
+				starterDilutionHint: '启用中的预设将达 {total} 个（建议不超过 12 个）。预设越多，主会话越难判断该派给谁，建议只导入眼下需要的。',
+				starterImportedToast: '模板导入完成：成功 {p} 个，跳过 {s} 个',
 			},
 			en: {
 				sidebarLabel: 'Agent Presets',
@@ -430,6 +467,43 @@ window.__ModuleLoader__.load({
 				composerTeamPrefix: 'Dispatch preset team "{name}" ({id}) for this task: ',
 				composerInsertedToast: 'Inserted summon prompt: {name}',
 				composerCopiedToast: 'Copied summon prompt (paste with Ctrl+V): {name}',
+				starterBtn: 'Template Gallery',
+				starterOpenBtn: 'Browse Templates',
+				starterTitle: 'Template Gallery · Starter Subagents',
+				starterSearchPh: 'Search templates by name, ID, description, category, or tag',
+				starterCatLabel: 'Category',
+				starterCatAll: 'All categories',
+				starterHideImported: 'Hide imported',
+				starterImportedTag: 'Imported',
+				starterEmpty: 'No templates match the current filter.',
+				starterEmptyAll: 'No templates are available right now.',
+				starterRiskSafe: 'Read-only',
+				starterRiskWrite: 'Writes files',
+				starterRiskHigh: 'Shell / Web',
+				starterRiskOther: 'Other access',
+				starterPreviewEmpty: 'Select a template on the left to preview it.',
+				starterToolsLabel: 'Tool allowlist',
+				starterRuntimeLabel: 'Runtime context',
+				starterRuntimeAuto: 'Auto',
+				starterRuntimeAlways: 'Always',
+				starterRuntimeNever: 'Never',
+				starterContractLabel: 'Output contract',
+				starterEffortCleared: 'cleared on import',
+				starterSelectOne: 'Select template "{name}"',
+				starterScopeLabel: 'Save to',
+				starterScopeUser: 'Global',
+				starterScopeWorkspace: 'Workspace',
+				starterScopeUnavailable: 'Workspace storage is unavailable here, so presets will be saved globally.',
+				starterEffortLabel: 'Reasoning effort',
+				starterEffortKeep: 'Keep template effort',
+				starterEffortInherit: 'Inherit host default',
+				starterEffortHint: 'Inheriting clears the template effort, for third-party OpenAI gateways that reject it.',
+				starterConflictLabel: 'On ID conflict',
+				starterConflictSkip: 'Skip',
+				starterConflictCopy: 'Save a copy',
+				starterImportBtn: 'Import selected ({n})',
+				starterDilutionHint: 'This brings enabled presets to {total} (12 or fewer recommended). Too many presets dilute routing accuracy, so import only what you need now.',
+				starterImportedToast: 'Templates imported: {p} added, {s} skipped',
 			},
 		}
 
@@ -1843,6 +1917,291 @@ window.__ModuleLoader__.load({
 		  gap: 2px;
 		}
 
+		/* 模板库（Starter Gallery：左列表多选 + 右只读预览） */
+		.af-dialog-panel:has(.af-starter) {
+		  width: min(920px, 100%);
+		}
+		.af-starter {
+		  display: flex;
+		  flex-direction: column;
+		  gap: 14px;
+		  min-width: 0;
+		  flex-shrink: 0;
+		}
+		.af-starter-filters {
+		  display: flex;
+		  align-items: center;
+		  gap: 10px;
+		  flex-wrap: wrap;
+		}
+		.af-starter-search {
+		  flex: 1 1 220px;
+		  width: auto;
+		}
+		.af-starter-cat {
+		  flex: 0 1 200px;
+		  min-width: 160px;
+		}
+		.af-starter-cat .af-select-trigger {
+		  height: 34px;
+		}
+		.af-starter-switch {
+		  display: inline-flex;
+		  align-items: center;
+		  gap: 8px;
+		  font-size: 13px;
+		  line-height: 20px;
+		  color: var(--dsw-alias-label-secondary);
+		  cursor: default;
+		}
+		.af-starter-main {
+		  display: grid;
+		  grid-template-columns: minmax(0, 5fr) minmax(0, 6fr);
+		  gap: 16px;
+		  align-items: stretch;
+		  height: clamp(260px, 44dvh, 460px);
+		  min-height: 0;
+		}
+		.af-starter-list {
+		  display: flex;
+		  flex-direction: column;
+		  gap: 2px;
+		  min-height: 0;
+		  min-width: 0;
+		  overflow-y: auto;
+		  scrollbar-gutter: stable;
+		  padding-right: 4px;
+		}
+		.af-starter-card {
+		  position: relative;
+		  display: flex;
+		  align-items: flex-start;
+		  gap: 10px;
+		  flex-shrink: 0;
+		  padding: 10px 12px;
+		  border-radius: var(--dsw-radius-xl, 20px);
+		  cursor: pointer;
+		}
+		@media (hover: hover) {
+		  .af-starter-card:hover {
+		    background: var(--dsw-alias-interactive-bg-hover);
+		  }
+		}
+		.af-starter-card-checked {
+		  background: var(--dsw-alias-bg-multi-select, var(--dsw-alias-interactive-bg-hover));
+		}
+		.af-starter-card-active {
+		  box-shadow: inset 0 0 0 .5px var(--dsh-plugin-accent);
+		}
+		.af-starter-card-check {
+		  position: relative;
+		  z-index: 1;
+		  flex-shrink: 0;
+		}
+		.af-starter-card-main {
+		  flex: 1;
+		  min-width: 0;
+		  display: flex;
+		  flex-direction: column;
+		  gap: 2px;
+		}
+		.af-starter-card-head {
+		  display: flex;
+		  align-items: center;
+		  gap: 8px;
+		  min-width: 0;
+		  flex-wrap: wrap;
+		}
+		.af-starter-card-hit {
+		  padding: 0;
+		  border: 0;
+		  background: transparent;
+		  font-size: 14px;
+		  line-height: 20px;
+		  font-weight: 500;
+		  font-family: inherit;
+		  color: var(--dsw-alias-label-primary);
+		  text-align: left;
+		  cursor: pointer;
+		  outline-offset: 2px;
+		}
+		.af-starter-card-hit::after {
+		  content: "";
+		  position: absolute;
+		  inset: 0;
+		  border-radius: var(--dsw-radius-xl, 20px);
+		}
+		.af-starter-card-desc {
+		  margin: 0;
+		  font-size: 12px;
+		  line-height: 18px;
+		  color: var(--dsw-alias-label-secondary);
+		  display: -webkit-box;
+		  -webkit-box-orient: vertical;
+		  -webkit-line-clamp: 2;
+		  overflow: hidden;
+		}
+		.af-starter-card-meta {
+		  font-size: 12px;
+		  line-height: 18px;
+		  color: var(--dsw-alias-label-tertiary);
+		  overflow: hidden;
+		  text-overflow: ellipsis;
+		  white-space: nowrap;
+		}
+		.af-starter-badge {
+		  display: inline-flex;
+		  align-items: center;
+		  height: 18px;
+		  padding: 0 6px;
+		  border-radius: var(--dsw-radius-xs, 4px);
+		  font-size: 12px;
+		  line-height: 18px;
+		  font-weight: 500;
+		  white-space: nowrap;
+		}
+		.af-starter-badge-safe {
+		  color: var(--dsw-alias-state-success-primary);
+		  background: var(--dsw-alias-state-success-tertiary);
+		}
+		.af-starter-badge-write,
+		.af-starter-badge-other {
+		  color: var(--dsw-alias-state-warn-label, var(--dsh-plugin-warn));
+		  background: var(--dsw-alias-state-warn-tertiary);
+		}
+		.af-starter-badge-high {
+		  color: var(--dsh-plugin-danger);
+		  background: var(--dsw-alias-state-error-tertiary);
+		}
+		.af-starter-preview {
+		  display: flex;
+		  flex-direction: column;
+		  gap: 10px;
+		  min-height: 0;
+		  min-width: 0;
+		  overflow-y: auto;
+		  scrollbar-gutter: stable;
+		  padding: 2px 4px 2px 16px;
+		  border-left: .5px solid var(--dsw-alias-border-l2);
+		}
+		.af-starter-preview-head {
+		  display: flex;
+		  flex-direction: column;
+		  gap: 4px;
+		}
+		.af-starter-preview-title {
+		  font-size: 14px;
+		  line-height: 20px;
+		  font-weight: 500;
+		  color: var(--dsw-alias-label-primary);
+		}
+		.af-starter-preview-desc {
+		  margin: 0;
+		  font-size: 13px;
+		  line-height: 20px;
+		  color: var(--dsw-alias-label-secondary);
+		}
+		.af-starter-preview-empty {
+		  display: flex;
+		  align-items: center;
+		  justify-content: center;
+		  height: 100%;
+		  font-size: 13px;
+		  line-height: 20px;
+		  color: var(--dsw-alias-label-tertiary);
+		}
+		.af-starter-meta {
+		  display: flex;
+		  flex-direction: column;
+		  gap: 4px;
+		  margin: 0;
+		}
+		.af-starter-meta-row {
+		  display: grid;
+		  grid-template-columns: 96px minmax(0, 1fr);
+		  gap: 8px;
+		  font-size: 12px;
+		  line-height: 18px;
+		}
+		.af-starter-meta-row dt {
+		  color: var(--dsw-alias-label-tertiary);
+		}
+		.af-starter-meta-row dd {
+		  margin: 0;
+		  color: var(--dsw-alias-label-secondary);
+		  overflow-wrap: anywhere;
+		}
+		.af-starter-pre {
+		  margin: 0;
+		  padding: 10px 12px;
+		  border-radius: var(--dsw-radius-md, 12px);
+		  background: var(--dsw-alias-bg-layer-3);
+		  color: var(--dsw-alias-label-secondary);
+		  font-family: var(--ds-font-family-code, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace);
+		  font-size: 12px;
+		  line-height: 18px;
+		  white-space: pre-wrap;
+		  overflow-wrap: anywhere;
+		}
+		.af-starter-empty {
+		  display: flex;
+		  flex-direction: column;
+		  align-items: flex-start;
+		  gap: 10px;
+		  padding: 24px 12px;
+		}
+		.af-starter-options {
+		  display: grid;
+		  grid-template-columns: repeat(3, minmax(0, 1fr));
+		  gap: 14px;
+		  padding-top: 12px;
+		  border-top: .5px solid var(--dsw-alias-border-l2);
+		}
+		.af-starter-choice {
+		  display: inline-flex;
+		  align-items: center;
+		  gap: 6px;
+		  flex-wrap: wrap;
+		}
+		.af-starter-choice-btn {
+		  height: 28px;
+		  padding: 0 10px;
+		  border: .5px solid var(--dsw-alias-border-l3);
+		  border-radius: var(--dsw-radius-sm, 8px);
+		  background: transparent;
+		  color: var(--dsw-alias-label-secondary);
+		  font-size: 12px;
+		  line-height: 18px;
+		  font-family: inherit;
+		  cursor: pointer;
+		  outline-offset: 2px;
+		}
+		.af-starter-choice-btn[aria-pressed="true"] {
+		  border-color: var(--dsh-plugin-accent);
+		  color: var(--dsh-plugin-accent);
+		  background: var(--dsw-alias-interactive-bg-hover);
+		}
+		.af-starter-choice-btn:disabled {
+		  opacity: .4;
+		  cursor: not-allowed;
+		}
+		@media (hover: hover) {
+		  .af-starter-choice-btn:hover:not(:disabled) {
+		    background: var(--dsw-alias-interactive-bg-hover);
+		  }
+		}
+		.af-starter-note {
+		  display: flex;
+		  align-items: flex-start;
+		  gap: 8px;
+		  padding: 10px 12px;
+		  border-radius: var(--dsw-radius-md, 12px);
+		  background: var(--dsw-alias-interactive-bg-hover);
+		  color: var(--dsw-alias-label-secondary);
+		  font-size: 12px;
+		  line-height: 18px;
+		}
+
 		/* 轻提示（5.8，z-index 1100） */
 		.af-toast {
 		  position: fixed;
@@ -1906,6 +2265,21 @@ window.__ModuleLoader__.load({
 		    padding-right: 20px;
 		  }
 		  .af-team-builder {
+		    grid-template-columns: 1fr;
+		  }
+		  .af-starter-main {
+		    grid-template-columns: 1fr;
+		    height: auto;
+		  }
+		  .af-starter-list {
+		    max-height: 240px;
+		  }
+		  .af-starter-preview {
+		    max-height: 320px;
+		    padding-left: 0;
+		    border-left: 0;
+		  }
+		  .af-starter-options {
 		    grid-template-columns: 1fr;
 		  }
 		}
@@ -4373,6 +4747,335 @@ window.__ModuleLoader__.load({
 			)
 		}
 
+		/** 模板库工具风险分级（绿：纯推理 / 只读；琥珀：可写文件；红：终端或联网）。 */
+		const STARTER_TOOLS_READONLY = ['read', 'read_image', 'glob', 'grep', 'todo_write']
+		const STARTER_TOOLS_WRITE = ['write', 'edit']
+		const STARTER_TOOLS_HIGH = ['pwsh', 'bash', 'web_search', 'web_fetch']
+		const STARTER_CATEGORY_ALL = '__all__'
+		const STARTER_ROUTING_SOFT_LIMIT = 12
+
+		function starterRiskLevel(tools) {
+			const list = Array.isArray(tools) ? tools : []
+			if (list.some((x) => STARTER_TOOLS_HIGH.includes(x))) return 'high'
+			if (list.some((x) => STARTER_TOOLS_WRITE.includes(x))) return 'write'
+			return list.every((x) => STARTER_TOOLS_READONLY.includes(x)) ? 'safe' : 'other'
+		}
+
+		function starterRuntimeText(runtimeContext) {
+			if (runtimeContext === 'always') return t('starterRuntimeAlways')
+			if (runtimeContext === 'never') return t('starterRuntimeNever')
+			if (runtimeContext === 'auto') return t('starterRuntimeAuto')
+			return t('fieldEffortDefault')
+		}
+
+		/** 模板卡片的三级风险徽章。 */
+		function StarterRiskBadge(props) {
+			const level = starterRiskLevel(props.tools)
+			const label = level === 'high'
+				? t('starterRiskHigh')
+				: level === 'write'
+					? t('starterRiskWrite')
+					: level === 'other'
+						? t('starterRiskOther')
+						: t('starterRiskSafe')
+			return h('span', { className: 'af-starter-badge af-starter-badge-' + level }, label)
+		}
+
+		/** 模板库底部的二选一按钮组（单项可禁用并带禁用原因）。 */
+		function StarterChoice(props) {
+			return h('div', { className: 'af-starter-choice', role: 'group', 'aria-label': props.label },
+				(props.options || []).map((opt) => h('button', {
+					key: opt.value,
+					type: 'button',
+					className: 'af-starter-choice-btn',
+					'aria-pressed': props.value === opt.value,
+					disabled: props.disabled || opt.disabled === true,
+					title: opt.disabled === true ? opt.reason : undefined,
+					onClick: () => props.onChange(opt.value),
+				}, opt.label)),
+			)
+		}
+
+		/** 模板库（Starter Gallery）：筛选 + 多选 + 右侧只读预览 + 批量导入。 */
+		function StarterGalleryDialog(props) {
+			const [query, setQuery] = useState('')
+			const [category, setCategory] = useState(STARTER_CATEGORY_ALL)
+			const [hideImported, setHideImported] = useState(false)
+			const [activeId, setActiveId] = useState('')
+			const [selected, setSelected] = useState(() => new Set())
+			const [scope, setScope] = useState('user')
+			const [inheritEffort, setInheritEffort] = useState(false)
+			const [conflictMode, setConflictMode] = useState('rename')
+			const [busy, setBusy] = useState(false)
+			const [error, setError] = useState('')
+
+			const lang = getLang()
+			const byLang = props.startersByLang || {}
+			const starters = Array.isArray(byLang[lang])
+				? byLang[lang]
+				: (Array.isArray(byLang.zh) ? byLang.zh : [])
+			const importedIds = new Set(props.existingIds || [])
+			const workspaceAvailable = props.workspaceAvailable === true
+
+			const categories = []
+			for (const s of starters) {
+				const c = s.category || ''
+				if (c !== '' && !categories.includes(c)) categories.push(c)
+			}
+			const categoryOptions = [
+				{ value: STARTER_CATEGORY_ALL, label: t('starterCatAll'), sub: '' },
+				...categories.map((c) => ({ value: c, label: c, sub: '' })),
+			]
+			const activeCategory = categoryOptions.some((o) => o.value === category) ? category : STARTER_CATEGORY_ALL
+
+			const keyword = query.trim().toLowerCase()
+			const visible = starters.filter((s) => {
+				if (activeCategory !== STARTER_CATEGORY_ALL && (s.category || '') !== activeCategory) return false
+				if (hideImported && importedIds.has(s.id)) return false
+				if (keyword !== '') {
+					return [s.name, s.id, s.description, s.category, ...(Array.isArray(s.tags) ? s.tags : [])]
+						.some((field) => typeof field === 'string' && field.toLowerCase().includes(keyword))
+				}
+				return true
+			})
+			const active = starters.find((s) => s.id === activeId) || visible[0] || null
+			const selectedIds = starters.filter((s) => selected.has(s.id)).map((s) => s.id)
+			const enabledCount = typeof props.enabledCount === 'number' ? props.enabledCount : 0
+			const diluted = enabledCount + selectedIds.length > STARTER_ROUTING_SOFT_LIMIT
+
+			const toggleSelect = (id) => {
+				setSelected((old) => {
+					const next = new Set(old)
+					if (next.has(id)) next.delete(id)
+					else next.add(id)
+					return next
+				})
+			}
+
+			const resetFilters = () => {
+				setQuery('')
+				setCategory(STARTER_CATEGORY_ALL)
+				setHideImported(false)
+			}
+
+			const handleImport = async () => {
+				if (busy || selectedIds.length === 0) return
+				setBusy(true)
+				setError('')
+				try {
+					const res = await api({
+						action: 'importStarters',
+						ids: selectedIds,
+						lang,
+						scope: scope === 'workspace' && workspaceAvailable ? 'workspace' : 'user',
+						conflictMode,
+						inheritReasoningEffort: inheritEffort,
+					})
+					await props.onImported?.()
+					props.onToast?.(t('starterImportedToast', {
+						p: (res.imported || []).length,
+						s: (res.skipped || []).length,
+					}))
+					props.onClose?.()
+				} catch (err) {
+					setError(String(err.message || err))
+					setBusy(false)
+				}
+			}
+
+			const renderPreview = (s) => {
+				if (!s) return h('div', { className: 'af-starter-preview-empty' }, t('starterPreviewEmpty'))
+				const tools = Array.isArray(s.tools) ? s.tools : []
+				const effortText = s.reasoningEffort
+					? s.reasoningEffort + (inheritEffort ? ' · ' + t('starterEffortCleared') : '')
+					: t('fieldEffortDefault')
+				return h(React.Fragment, null,
+					h('div', { className: 'af-starter-preview-head' },
+						h('div', { className: 'af-starter-preview-title' }, s.name),
+						h('div', { className: 'af-starter-card-head' },
+							h('span', { className: 'af-row-slug' }, s.id),
+							h(StarterRiskBadge, { tools: s.tools }),
+							importedIds.has(s.id) ? h('span', { className: 'af-status-muted' }, t('starterImportedTag')) : null,
+						),
+						h('p', { className: 'af-starter-preview-desc' }, s.description),
+					),
+					h('dl', { className: 'af-starter-meta' },
+						h('div', { className: 'af-starter-meta-row' },
+							h('dt', null, t('starterToolsLabel')),
+							h('dd', null, tools.length > 0 ? tools.join(', ') : t('pureReasoningMeta')),
+						),
+						h('div', { className: 'af-starter-meta-row' },
+							h('dt', null, t('fieldEffort')),
+							h('dd', null, effortText),
+						),
+						h('div', { className: 'af-starter-meta-row' },
+							h('dt', null, t('starterRuntimeLabel')),
+							h('dd', null, starterRuntimeText(s.runtimeContext)),
+						),
+					),
+					h('div', { className: 'af-field-label' }, t('fieldPrompt')),
+					h('pre', { className: 'af-starter-pre' }, s.systemPrompt || ''),
+					s.outputContract
+						? h(React.Fragment, null,
+							h('div', { className: 'af-field-label' }, t('starterContractLabel')),
+							h('pre', { className: 'af-starter-pre' }, s.outputContract),
+						)
+						: null,
+				)
+			}
+
+			return h(ModalDialog, {
+				title: t('starterTitle'),
+				wide: true,
+				busy,
+				onClose: props.onClose,
+				footer: h(React.Fragment, null,
+					h(Button, { outline: true, disabled: busy, onClick: props.onClose }, t('close')),
+					h(Button, {
+						primary: true, className: 'af-dialog-confirm',
+						disabled: busy || selectedIds.length === 0, ariaBusy: busy,
+						onClick: handleImport,
+					}, t('starterImportBtn', { n: selectedIds.length })),
+				),
+			},
+				h('div', { className: 'af-starter' },
+					h('div', { className: 'af-starter-filters' },
+						h('div', { className: 'af-search af-starter-search' },
+							h(Icon, { name: 'search', size: 13 }),
+							h('input', {
+								type: 'search',
+								className: 'af-search-input',
+								value: query,
+								disabled: busy,
+								placeholder: t('starterSearchPh'),
+								'aria-label': t('starterSearchPh'),
+								onChange: (e) => setQuery(e.target.value),
+							}),
+							query !== ''
+								? h('button', {
+									type: 'button',
+									className: 'af-search-clear',
+									'aria-label': t('clearSearch'),
+									onClick: () => setQuery(''),
+								}, h(Icon, { name: 'close', size: 11 }))
+								: null,
+						),
+						h('div', { className: 'af-starter-cat' },
+							h(OptionSelect, {
+								value: activeCategory,
+								options: categoryOptions,
+								ariaLabel: t('starterCatLabel'),
+								onChange: setCategory,
+							}),
+						),
+						h('label', { className: 'af-starter-switch' },
+							h(Switch, {
+								checked: hideImported,
+								disabled: busy,
+								label: t('starterHideImported'),
+								onChange: () => setHideImported((v) => !v),
+							}),
+							h('span', null, t('starterHideImported')),
+						),
+					),
+					error ? h('div', { className: 'af-inline-error', role: 'alert' }, error) : null,
+					h('div', { className: 'af-starter-main' },
+						h('div', { className: 'af-starter-list' },
+							visible.length === 0
+								? h('div', { className: 'af-starter-empty' },
+									h('p', { className: 'af-empty-text' }, starters.length === 0 ? t('starterEmptyAll') : t('starterEmpty')),
+									starters.length > 0
+										? h(Button, { outline: true, small: true, onClick: resetFilters }, t('resetFilters'))
+										: null,
+								)
+								: visible.map((s) => {
+									const checked = selected.has(s.id)
+									return h('div', {
+										key: s.id,
+										className: 'af-starter-card'
+											+ (checked ? ' af-starter-card-checked' : '')
+											+ (active && active.id === s.id ? ' af-starter-card-active' : ''),
+										onClick: () => setActiveId(s.id),
+									},
+										h('div', { className: 'af-starter-card-check', onClick: (e) => e.stopPropagation() },
+											h(Checkbox, {
+												checked,
+												disabled: busy,
+												label: t('starterSelectOne', { name: s.name }),
+												onChange: () => toggleSelect(s.id),
+											}),
+										),
+										h('div', { className: 'af-starter-card-main' },
+											h('div', { className: 'af-starter-card-head' },
+												h('button', {
+													type: 'button',
+													className: 'af-starter-card-hit',
+													disabled: busy,
+													onClick: () => setActiveId(s.id),
+												}, s.name),
+												h(StarterRiskBadge, { tools: s.tools }),
+												importedIds.has(s.id) ? h('span', { className: 'af-status-muted' }, t('starterImportedTag')) : null,
+											),
+											h('span', { className: 'af-row-slug' }, s.id),
+											h('p', { className: 'af-starter-card-desc' }, s.description),
+											h('div', { className: 'af-starter-card-meta' },
+												[s.category, ...(Array.isArray(s.tags) ? s.tags : [])].filter(Boolean).join(' · ')),
+										),
+									)
+								}),
+						),
+						h('div', { className: 'af-starter-preview' }, renderPreview(active)),
+					),
+					h('div', { className: 'af-starter-options' },
+						h(Field, {
+							label: t('starterScopeLabel'),
+							hint: workspaceAvailable ? undefined : t('starterScopeUnavailable'),
+						},
+							h(StarterChoice, {
+								label: t('starterScopeLabel'),
+								value: scope,
+								disabled: busy,
+								options: [
+									{ value: 'user', label: t('starterScopeUser') },
+									{ value: 'workspace', label: t('starterScopeWorkspace'), disabled: !workspaceAvailable, reason: t('starterScopeUnavailable') },
+								],
+								onChange: setScope,
+							}),
+						),
+						h(Field, { label: t('starterEffortLabel'), hint: t('starterEffortHint') },
+							h('div', { className: 'af-starter-switch' },
+								h(Switch, {
+									checked: inheritEffort,
+									disabled: busy,
+									label: t('starterEffortLabel'),
+									onChange: () => setInheritEffort((v) => !v),
+								}),
+								h('span', null, inheritEffort ? t('starterEffortInherit') : t('starterEffortKeep')),
+							),
+						),
+						h(Field, { label: t('starterConflictLabel') },
+							h(StarterChoice, {
+								label: t('starterConflictLabel'),
+								value: conflictMode,
+								disabled: busy,
+								options: [
+									{ value: 'skip', label: t('starterConflictSkip') },
+									{ value: 'rename', label: t('starterConflictCopy') },
+								],
+								onChange: setConflictMode,
+							}),
+						),
+					),
+					diluted
+						? h('div', { className: 'af-starter-note' },
+							h(Icon, { name: 'info', size: 14 }),
+							h('span', null, t('starterDilutionHint', { total: enabledCount + selectedIds.length })),
+						)
+						: null,
+				),
+			)
+		}
+
 		function triggerDownload(content, filename) {
 			if (typeof Blob === 'undefined' || typeof URL === 'undefined') return
 			const blob = new Blob([content], { type: 'application/json;charset=utf-8' })
@@ -4409,6 +5112,7 @@ window.__ModuleLoader__.load({
 				availableModels: [], platform: '', capabilities: { mcpServers: [] },
 				storageMode: 'config', presetMeta: {}, trashCount: 0, workspaceAvailable: false,
 				teams: [], teamMeta: {}, teamHealth: {}, presetTeamRefs: {}, availableSkills: [],
+				startersByLang: { zh: [], en: [] },
 			})
 			const [activeTab, setActiveTab] = useState('presets')
 			const [editingPreset, setEditingPreset] = useState(null)
@@ -4421,6 +5125,7 @@ window.__ModuleLoader__.load({
 			const [orchBusy, setOrchBusy] = useState(false)
 			const [packOpen, setPackOpen] = useState(false)
 			const [trashOpen, setTrashOpen] = useState(false)
+			const [starterOpen, setStarterOpen] = useState(false)
 			const [deleteDialog, setDeleteDialog] = useState(null)
 			const [toast, setToast] = useState(null)
 			const toastSeq = useRef(0)
@@ -4457,6 +5162,7 @@ window.__ModuleLoader__.load({
 						teamHealth: data.teamHealth || {},
 						presetTeamRefs: data.presetTeamRefs || {},
 						availableSkills: data.availableSkills || [],
+						startersByLang: data.startersByLang || { zh: data.starters || [], en: data.starters || [] },
 					})
 				} catch (err) {
 					setState((old) => ({ ...old, loading: false, error: String(err.message || err) }))
@@ -4467,7 +5173,7 @@ window.__ModuleLoader__.load({
 
 			useEffect(() => {
 				const onKey = (e) => {
-					if (editingPreset || editingTeam || packOpen || trashOpen || deleteDialog) return
+					if (editingPreset || editingTeam || packOpen || trashOpen || starterOpen || deleteDialog) return
 					const activeEl = document.activeElement
 					const tag = activeEl && activeEl.tagName
 					if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return
@@ -4484,7 +5190,7 @@ window.__ModuleLoader__.load({
 				}
 				window.addEventListener('keydown', onKey)
 				return () => window.removeEventListener('keydown', onKey)
-			}, [editingPreset, editingTeam, packOpen, trashOpen, deleteDialog])
+			}, [editingPreset, editingTeam, packOpen, trashOpen, starterOpen, deleteDialog])
 
 			const toggleOrchestration = useCallback(async () => {
 				if (orchBusy || state.loading || state.error) return
@@ -4718,6 +5424,15 @@ window.__ModuleLoader__.load({
 					onToast: showToast,
 					onClose: () => setTrashOpen(false),
 				}) : null,
+				starterOpen ? h(StarterGalleryDialog, {
+					startersByLang: state.startersByLang,
+					existingIds: state.presets.map((p) => p.id),
+					enabledCount: state.presets.filter((p) => p.enabled !== false).length,
+					workspaceAvailable: state.workspaceAvailable,
+					onImported: reload,
+					onToast: showToast,
+					onClose: () => setStarterOpen(false),
+				}) : null,
 				h('div', { className: 'af-container' },
 					h('div', { className: 'af-header' },
 						h('div', { className: 'af-header-left' },
@@ -4732,6 +5447,11 @@ window.__ModuleLoader__.load({
 								label: t('trashBtn', { n: state.trashCount }),
 								onClick: () => setTrashOpen(true),
 							}) : null,
+							h(Button, {
+								outline: true,
+								disabled: state.loading || Boolean(state.error),
+								onClick: () => setStarterOpen(true),
+							}, h(Icon, { name: 'sparkles', size: 14 }), t('starterBtn')),
 							h(IconButton, {
 								icon: 'pack',
 								pressed: packOpen,
@@ -4808,7 +5528,10 @@ window.__ModuleLoader__.load({
 											: (state.presets.length === 0 ? t('emptyTeamsNeedPresets') : t('emptyTeams'))),
 									h('div', { className: 'af-empty-actions' },
 										activeTab === 'presets'
-											? h(Button, { primary: true, onClick: openNewPreset }, h(Icon, { name: 'plus', size: 14 }), t('newPreset'))
+											? h(React.Fragment, null,
+												h(Button, { primary: true, onClick: openNewPreset }, h(Icon, { name: 'plus', size: 14 }), t('newPreset')),
+												h(Button, { outline: true, onClick: () => setStarterOpen(true) }, h(Icon, { name: 'sparkles', size: 14 }), t('starterOpenBtn')),
+											)
 											: (state.presets.length === 0
 												? h(Button, { primary: true, onClick: () => { setActiveTab('presets'); openNewPreset() } },
 													h(Icon, { name: 'plus', size: 14 }), t('goCreatePreset'))

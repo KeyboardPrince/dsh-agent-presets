@@ -327,12 +327,22 @@ function createPanelHandler(deps) {
 				const missing = ids.filter((id) => !catalog.has(id))
 				if (missing.length > 0) throw new Error(`未知模板 ID：${missing.join(', ')}`)
 				const imported = []
+				const skipped = []
+				const inheritReasoningEffort = body.inheritReasoningEffort === true
+				const conflictMode = body.conflictMode === 'skip' ? 'skip' : 'rename'
+				const scope = body.scope === 'workspace' || body.scope === 'user' ? body.scope : ''
+				// scopeOverrides 必须是提前建好的对象引用：写入走串行事务，回调真正执行时才算得出最终 ID。
+				// 若在调用 writePresets 前按长度求值，这里永远拿到空对象，scope 会静默失效。
 				const scopeOverrides = {}
 				await deps.writePresets((current) => {
 					const existingIds = new Set(current.map((p) => p.id))
 					const next = current.slice()
 					for (const starterId of ids) {
 						const tpl = catalog.get(starterId)
+						if (conflictMode === 'skip' && existingIds.has(tpl.id)) {
+							skipped.push(tpl.id)
+							continue
+						}
 						let finalId = tpl.id
 						let suffix = 2
 						while (existingIds.has(finalId)) {
@@ -346,7 +356,7 @@ function createPanelHandler(deps) {
 							systemPrompt: tpl.systemPrompt,
 							enabled: true,
 						}
-						if (tpl.reasoningEffort) candidate.reasoningEffort = tpl.reasoningEffort
+						if (tpl.reasoningEffort && !inheritReasoningEffort) candidate.reasoningEffort = tpl.reasoningEffort
 						if (tpl.runtimeContext) candidate.runtimeContext = tpl.runtimeContext
 						if (Array.isArray(tpl.tools) && tpl.tools.length > 0) candidate.tools = tpl.tools
 						if (Array.isArray(tpl.tags) && tpl.tags.length > 0) candidate.tags = tpl.tags
@@ -355,13 +365,11 @@ function createPanelHandler(deps) {
 						if (checked.issues) throw new Error(checked.issues.map((i) => i.message).join('；'))
 						next.push(checked.value)
 						imported.push(finalId)
-						if (body.scope === 'workspace' || body.scope === 'user') {
-							scopeOverrides[finalId] = body.scope
-						}
+						if (scope) scopeOverrides[finalId] = scope
 					}
 					return next
-				}, Object.keys(scopeOverrides).length > 0 ? { scopeOverrides } : undefined)
-				return Response.json({ ok: true, imported })
+				}, scope ? { scopeOverrides } : undefined)
+				return Response.json({ ok: true, imported, skipped })
 			}
 			if (body?.action === 'getHistory') {
 				if (typeof deps.listHistory !== 'function') {
