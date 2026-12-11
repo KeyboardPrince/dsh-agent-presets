@@ -373,4 +373,26 @@ const rStarterEn = await sEn.post({ action: 'importStarters', ids: ['unit-tester
 assert('lang=en 导入英文模板并按 linux 适配 bash',
 	rStarterEn.data.ok && sEn.presets[0].name === 'Unit Test Engineer' && sEn.presets[0].tools.includes('bash') && !sEn.presets[0].tools.includes('pwsh'))
 
+// ── 状态码分流：客户端参数错 400，依赖内部故障 500 ──────────────────
+let errHandler
+registerPanel(
+	{ connection: { fetch: { register: (r) => { errHandler = r.fetch; return () => {} } } } },
+	{
+		getPresets: () => [],
+		writePresets: async () => { throw new Error('磁盘写盘失败') },
+	},
+)
+const sendErr = async (body) => {
+	const r = await errHandler(new Request(url, { method: 'POST', body: JSON.stringify(body) }))
+	return { status: r.status, data: await r.json() }
+}
+const r500 = await sendErr({ action: 'importStarters', ids: ['coder'] })
+assert('依赖内部故障返回 500', r500.status === 500 && !r500.data.ok && r500.data.message.includes('磁盘写盘失败'))
+const r400 = await sendErr({ action: 'importStarters', ids: ['nope'] })
+assert('客户端参数错仍返回 400', r400.status === 400 && !r400.data.ok)
+const rBadJson = await errHandler(new Request(url, { method: 'POST', body: '{oops' }))
+assert('非法 JSON 请求体返回 400', rBadJson.status === 400 && (await rBadJson.json()).ok === false)
+const rProto = await sendErr({ action: 'constructor' })
+assert('原型链上的 action 名不被当成合法动作', rProto.status === 400 && !rProto.data.ok)
+
 console.log('done')

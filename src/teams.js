@@ -210,26 +210,6 @@ export function buildPresetTeamRefsMap(teams) {
 	return map
 }
 
-/** 当子智能体预设重命名（oldId -> newId）时，自动级联更新所有团队的成员引用。 */
-export function cascadePresetRenameInTeams(teams, oldId, newId) {
-	if (!Array.isArray(teams) || !oldId || !newId || oldId === newId) {
-		return { teams: Array.isArray(teams) ? teams : [], updatedTeamIds: [] }
-	}
-	const updatedTeamIds = []
-	const nextTeams = teams.map((team) => {
-		let touched = false
-		const nextMembers = (team.members || []).map((m) => {
-			if (m.presetId !== oldId) return m
-			touched = true
-			return { ...m, presetId: newId }
-		})
-		if (!touched) return team
-		updatedTeamIds.push(team.id)
-		return { ...team, members: nextMembers }
-	})
-	return { teams: nextTeams, updatedTeamIds }
-}
-
 /**
  * 将团队编译为按波次（阶段）分组的派发计划，并为每位成员注入队友边界感知上下文。
  *

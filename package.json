@@ -32,6 +32,7 @@
     "index.js",
     "client.js",
     "src/*.js",
+    "src/tools/*.js",
     "cordis.patch.yml",
     "locale/*.json",
     "icon.svg",

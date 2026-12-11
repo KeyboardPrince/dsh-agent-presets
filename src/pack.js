@@ -28,6 +28,16 @@ const WRITE_TOOLS = new Set(['write', 'edit'])
 export function exportPresetPack(presets, options = {}) {
 	const list = Array.isArray(presets) ? presets.slice() : []
 	const teams = Array.isArray(options.teams) ? options.teams.slice() : []
+	// 单团队 Markdown 导出必须放在下面「自动收集成员预设」之前判定：
+	// 否则成员一旦被补进 list，list.length === 0 永远不成立，这个分支就成了死代码，
+	// 用户导出单团队只会拿到 JSON 包而不是 .team.md。
+	if (options.format === 'markdown' && list.length === 0 && teams.length === 1) {
+		return {
+			format: 'markdown',
+			filename: `${teams[0].id}.team.md`,
+			content: serializeMarkdownTeam(teams[0]),
+		}
+	}
 	const allPresetMap = new Map(
 		(Array.isArray(options.allPresets) ? options.allPresets : list).map((p) => [p.id, p]),
 	)
@@ -47,13 +57,6 @@ export function exportPresetPack(presets, options = {}) {
 			format: 'markdown',
 			filename: `${list[0].id}.md`,
 			content: serializeMarkdownPreset(list[0]),
-		}
-	}
-	if (options.format === 'markdown' && list.length === 0 && teams.length === 1) {
-		return {
-			format: 'markdown',
-			filename: `${teams[0].id}.team.md`,
-			content: serializeMarkdownTeam(teams[0]),
 		}
 	}
 	const hasTeams = teams.length > 0
