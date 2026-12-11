@@ -264,7 +264,7 @@ export function compileTeamDispatchPlan(team, allPresets, options = {}) {
 	}
 
 	// 只渲染团队自身的静态字段（notes / 成员分工）；调用方当次传入的 goal / customTask 原样透传，
-	// 避免二次渲染与误伤用户文本里的同名占位符。vars 仅用于成员预设自身的 systemPrompt / outputContract。
+	// 避免二次渲染与误伤用户文本里的同名占位符。vars 仅用于成员预设自身的 systemPrompt。
 	const renderedNotes = team.notes ? renderTemplate(team.notes, vars).text : ''
 	const totalWaves = stageNumbers.length
 

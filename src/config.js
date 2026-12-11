@@ -60,11 +60,13 @@ export function validatePreset(raw, seen) {
 		'id', 'name', 'description', 'systemPrompt',
 		'model', 'reasoningEffort', 'tools', 'enabled',
 		'runtimeContext', 'personaMode', 'tags',
-		'mcp', 'skills', 'extraPlugins', 'outputContract', 'pinned',
+		'mcp', 'skills', 'extraPlugins', 'pinned',
 	]
+	// 已下线的历史字段：读取时一次性并入系统提示词，不再校验、也不再写回。
+	const legacyFields = ['outputContract']
 	const issues = []
 	for (const key of Object.keys(raw)) {
-		if (!allowed.includes(key)) {
+		if (!allowed.includes(key) && !legacyFields.includes(key)) {
 			issues.push({ message: `预设不认识字段 ${JSON.stringify(key)}，只接受 ${allowed.join(', ')}` })
 		}
 	}
@@ -267,16 +269,6 @@ export function validatePreset(raw, seen) {
 		}
 	}
 
-	// outputContract：可选，固定附加在派发任务尾部的交付契约 / 验收格式要求。
-	let outputContract
-	if (raw.outputContract !== undefined && raw.outputContract !== null && raw.outputContract !== '') {
-		if (typeof raw.outputContract !== 'string' || raw.outputContract.trim() === '') {
-			issues.push({ message: '预设 outputContract 必须是非空字符串' })
-		} else {
-			outputContract = raw.outputContract.trim()
-		}
-	}
-
 	// pinned：可选布尔，置顶核心预设（在 50+ 预设渐进式发现中优先常驻主会话清单）。
 	let pinned
 	if (raw.pinned !== undefined && raw.pinned !== null) {
@@ -301,7 +293,15 @@ export function validatePreset(raw, seen) {
 	// 未提供的字段必须整个省略，不能留 key: undefined——configEditor 写回
 	// YAML 时 undefined 落成 null，它再合成对比就会发现"写的不等于生效的"，
 	// 误判为被更高层覆盖而拒绝保存（delete 空数组没事，upsert 全踩中）。
-	const value = { id, name, description, systemPrompt, enabled }
+	// 历史交付契约并入系统提示词：验收要求本来就该直接写在提示词里。
+	const legacyContract = typeof raw.outputContract === 'string' ? raw.outputContract.trim() : ''
+	const value = {
+		id,
+		name,
+		description,
+		systemPrompt: legacyContract === '' ? systemPrompt : `${systemPrompt}\n\n${legacyContract}`,
+		enabled,
+	}
 	if (model !== undefined) value.model = model
 	if (reasoningEffort !== undefined) value.reasoningEffort = reasoningEffort
 	if (tools !== undefined) value.tools = tools
@@ -311,7 +311,6 @@ export function validatePreset(raw, seen) {
 	if (mcp !== undefined) value.mcp = mcp
 	if (skills !== undefined) value.skills = skills
 	if (extraPlugins !== undefined) value.extraPlugins = extraPlugins
-	if (outputContract !== undefined) value.outputContract = outputContract
 	if (pinned === true) value.pinned = true
 	return { value }
 }

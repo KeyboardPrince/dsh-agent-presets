@@ -252,7 +252,6 @@ window.__ModuleLoader__.load({
 				starterRuntimeAuto: '自动注入',
 				starterRuntimeAlways: '始终注入',
 				starterRuntimeNever: '不注入',
-				starterContractLabel: '交付契约',
 				starterEffortCleared: '导入时清空',
 				starterSelectOne: '选择模板「{name}」',
 				starterScopeLabel: '落盘位置',
@@ -487,7 +486,6 @@ window.__ModuleLoader__.load({
 				starterRuntimeAuto: 'Auto',
 				starterRuntimeAlways: 'Always',
 				starterRuntimeNever: 'Never',
-				starterContractLabel: 'Output contract',
 				starterEffortCleared: 'cleared on import',
 				starterSelectOne: 'Select template "{name}"',
 				starterScopeLabel: 'Save to',
@@ -2413,7 +2411,6 @@ window.__ModuleLoader__.load({
 			if (preset.runtimeContext) legacy.runtimeContext = preset.runtimeContext
 			if (preset.personaMode) legacy.personaMode = preset.personaMode
 			if (Array.isArray(preset.tags) && preset.tags.length > 0) legacy.tags = preset.tags.slice()
-			if (preset.outputContract) legacy.outputContract = preset.outputContract
 			if (Array.isArray(preset.extraPlugins) && preset.extraPlugins.length > 0) legacy.extraPlugins = preset.extraPlugins
 			if (preset.pinned === true) legacy.pinned = true
 			return {
@@ -3385,7 +3382,6 @@ window.__ModuleLoader__.load({
 					if (legacy.runtimeContext) preset.runtimeContext = legacy.runtimeContext
 					if (legacy.personaMode) preset.personaMode = legacy.personaMode
 					if (Array.isArray(legacy.tags) && legacy.tags.length > 0) preset.tags = legacy.tags
-					if (legacy.outputContract) preset.outputContract = legacy.outputContract
 					if (Array.isArray(legacy.extraPlugins) && legacy.extraPlugins.length > 0) preset.extraPlugins = legacy.extraPlugins
 					if (legacy.pinned === true) preset.pinned = true
 
@@ -4920,12 +4916,6 @@ window.__ModuleLoader__.load({
 					),
 					h('div', { className: 'af-field-label' }, t('fieldPrompt')),
 					h('pre', { className: 'af-starter-pre' }, s.systemPrompt || ''),
-					s.outputContract
-						? h(React.Fragment, null,
-							h('div', { className: 'af-field-label' }, t('starterContractLabel')),
-							h('pre', { className: 'af-starter-pre' }, s.outputContract),
-						)
-						: null,
 				)
 			}
 

@@ -179,7 +179,7 @@ const assert = (name, cond) => {
 	assert('中英文全部 Starter 模板均通过 validatePreset 严格校验', allValid)
 }
 
-// ── 5. MCP / extraPlugins / outputContract 校验、编解码与插件装配 ─────
+// ── 5. MCP / extraPlugins 校验、编解码与插件装配 + 历史交付契约迁移 ─────
 {
 	const advanced = {
 		id: 'mcp-agent',
@@ -189,24 +189,31 @@ const assert = (name, cond) => {
 		tools: ['read'],
 		mcp: ['github', 'context7'],
 		extraPlugins: [{ id: 'custom-skill', name: '@local/my-skill', config: { strict: true } }],
-		outputContract: '必须返回 {{format|Markdown}} 格式结论。',
 		enabled: true,
 	}
 	const checked = validateConfig({ presets: [advanced] })
-	assert('validateConfig 接受 mcp / extraPlugins / outputContract', !checked.issues)
+	assert('validateConfig 接受 mcp / extraPlugins', !checked.issues)
 
 	const md = serializeMarkdownPreset(checked.value.presets[0])
 	const reparsed = parseMarkdownPreset(md)
-	assert('Markdown 编解码无损往返 mcp / extraPlugins / outputContract',
+	assert('Markdown 编解码无损往返 mcp / extraPlugins',
 		JSON.stringify(reparsed.mcp) === JSON.stringify(['github', 'context7']) &&
-		reparsed.outputContract === advanced.outputContract &&
 		reparsed.extraPlugins?.[0]?.id === 'custom-skill' &&
 		reparsed.extraPlugins?.[0]?.config?.strict === true)
 
+	// 交付契约已整条下线：历史预设里的 outputContract 读取时一次性并入系统提示词，
+	// 既不丢用户写的验收要求，也不再作为字段写回。
+	const legacyChecked = validateConfig({ presets: [{ ...advanced, outputContract: '必须给出结论。' }] })
+	assert('历史 outputContract 并入系统提示词且不再写回',
+		!legacyChecked.issues &&
+		legacyChecked.value.presets[0].systemPrompt === advanced.systemPrompt + '\n\n必须给出结论。' &&
+		!Object.keys(legacyChecked.value.presets[0]).includes('outputContract'))
+	assert('序列化不再写出 outputContract',
+		!serializeMarkdownPreset(legacyChecked.value.presets[0]).includes('outputContract'))
+
 	const plugins = buildPresetPlugins(checked.value.presets[0])
-	assert('buildPresetPlugins 注入 MCP 策略并挂载 extraPlugins，模板交付契约不再重复注入 persona',
+	assert('buildPresetPlugins 注入 MCP 策略并挂载 extraPlugins',
 		plugins[0].config.prefix.includes('github, context7') &&
-		!plugins[0].config.prefix.includes('必须返回 {{format|Markdown}} 格式结论') &&
 		plugins.some((r) => r.id === 'custom-skill' && r.name === '@local/my-skill'))
 	assert('classifyToolCapabilities 包含 MCP 能力标签',
 		classifyToolCapabilities(['read'], ['github']).includes('MCP'))
@@ -219,7 +226,6 @@ const assert = (name, cond) => {
 		name: '参数化助手',
 		description: '支持模板变量',
 		systemPrompt: '你是 {{domain}} 专家，使用 {{lang|中文}} 输出。',
-		outputContract: '交付必须满足 {{format|列表}} 规范。',
 		tools: ['read', 'write', 'pwsh'],
 		enabled: true,
 	}
@@ -231,12 +237,11 @@ const assert = (name, cond) => {
 		task_scope: '检查 {{domain}} 架构',
 		vars: { domain: '支付结算' },
 	})
-	assert('预设自身模板变量渲染并自动注入模板参数与交付契约（task_scope 原样透传）',
+	assert('预设自身模板变量渲染并自动注入模板参数（task_scope 原样透传）',
 		compiled.ok === true &&
 		compiled.promptText.includes('- domain = 支付结算') &&
 		compiled.promptText.includes('- lang = 中文') &&
-		compiled.promptText.includes('检查 {{domain}} 架构') &&
-		compiled.promptText.includes('交付必须满足 列表 规范'))
+		compiled.promptText.includes('检查 {{domain}} 架构'))
 
 	const rawScope = compileDispatchTask({ ...presetWithVars, systemPrompt: '你好 {{name}}' }, {
 		task_scope: '请修改 {{ user.name }} 与 {{name}}',
@@ -250,14 +255,15 @@ const assert = (name, cond) => {
 		rawScope.promptText.includes('- name = 张三') &&
 		rawScope.resolvedVars.name === '张三')
 
-	// 交付契约单一权威来源：静态契约只在 persona，模板契约只在任务侧渲染
-	const staticPreset = { ...presetWithVars, outputContract: '必须给出结论。' }
-	const staticCompiled = compileDispatchTask(staticPreset, { task_scope: '干活', vars: { domain: '支付' } })
-	const staticPlugins = buildPresetPlugins(staticPreset)
-	assert('静态交付契约只注入 persona，任务侧不重复拼接',
-		staticCompiled.ok === true &&
-		staticPlugins[0].config.prefix.includes('必须给出结论。') &&
-		!staticCompiled.promptText.includes('必须给出结论。'))
+	// 交付要求直接写进系统提示词即可：随提示词渲染，任务侧不再拼接任何契约区块。
+	const inlinePreset = { ...presetWithVars, systemPrompt: '你是 {{domain}} 专家。\n\n## 交付要求\n必须给出结论。' }
+	const inlineCompiled = compileDispatchTask(inlinePreset, { task_scope: '干活', vars: { domain: '支付' } })
+	const inlinePlugins = buildPresetPlugins(inlinePreset)
+	assert('交付要求写进系统提示词即生效，任务侧不拼接契约区块',
+		inlineCompiled.ok === true &&
+		inlinePlugins[0].config.prefix.includes('必须给出结论。') &&
+		!inlineCompiled.promptText.includes('必须给出结论。') &&
+		!inlineCompiled.promptText.includes('交付契约'))
 
 	// save_preset_agent 附带非阻塞 lint_warnings
 	let store = []

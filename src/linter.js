@@ -78,7 +78,6 @@ export function lintPreset(preset, options = {}) {
 	const mcp = Array.isArray(preset?.mcp) ? preset.mcp : []
 	const prompt = typeof preset?.systemPrompt === 'string' ? preset.systemPrompt : ''
 	const description = typeof preset?.description === 'string' ? preset.description.trim() : ''
-	const outputContract = typeof preset?.outputContract === 'string' ? preset.outputContract : ''
 	const platform = options.platform || process.platform
 	const has = (name) => tools.includes(name)
 
@@ -158,7 +157,7 @@ export function lintPreset(preset, options = {}) {
 	}
 
 	// 4. Token 规模估算
-	const promptTokens = estimateTokens(prompt + (outputContract ? '\n' + outputContract : ''))
+	const promptTokens = estimateTokens(prompt)
 	const catalogLine = `- ${preset?.id || 'id'}｜${preset?.name || 'name'}：${description}（工具：${tools.join(', ') || '无'}）`
 	const catalogTokens = estimateTokens(catalogLine)
 	if (promptTokens > 4000) {
@@ -175,7 +174,7 @@ export function lintPreset(preset, options = {}) {
 	if (has('write') || has('edit')) highRisk.push('文件写入')
 	if (mcp.length > 0) highRisk.push(`外部 MCP（${mcp.join(', ')}）`)
 
-	const variables = extractTemplateVars(prompt + '\n' + outputContract)
+	const variables = extractTemplateVars(prompt)
 
 	return {
 		findings,

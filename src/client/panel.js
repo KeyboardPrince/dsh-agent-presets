@@ -474,12 +474,6 @@ function StarterGalleryDialog(props) {
 			),
 			h('div', { className: 'af-field-label' }, t('fieldPrompt')),
 			h('pre', { className: 'af-starter-pre' }, s.systemPrompt || ''),
-			s.outputContract
-				? h(React.Fragment, null,
-					h('div', { className: 'af-field-label' }, t('starterContractLabel')),
-					h('pre', { className: 'af-starter-pre' }, s.outputContract),
-				)
-				: null,
 		)
 	}
 

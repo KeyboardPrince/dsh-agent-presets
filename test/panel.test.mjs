@@ -292,10 +292,10 @@ for (const combo of STARTER_COMBOS) {
 		if (tpl.runtimeContext) candidate.runtimeContext = tpl.runtimeContext
 		if (Array.isArray(tpl.tools) && tpl.tools.length > 0) candidate.tools = tpl.tools
 		if (Array.isArray(tpl.tags) && tpl.tags.length > 0) candidate.tags = tpl.tags
-		if (tpl.outputContract) candidate.outputContract = tpl.outputContract
 		const checked = validatePreset(candidate, new Set())
 		if (checked.issues) starterIssues.push(combo.platform + '/' + combo.lang + '/' + tpl.id + '：' + checked.issues.map((i) => i.message).join('；'))
 		if (typeof tpl.category !== 'string' || tpl.category.trim() === '') starterIssues.push(tpl.id + ' 缺 category')
+		if ('outputContract' in tpl) starterIssues.push(tpl.id + ' 模板不应再带交付契约')
 		const terminals = (tpl.tools || []).filter((name) => name === 'pwsh' || name === 'bash')
 		if (terminals.length > 0 && (terminals.length > 1 || terminals[0] !== shell)) {
 			starterIssues.push(combo.platform + '/' + tpl.id + ' 终端工具未按平台适配：' + terminals.join(','))
@@ -336,9 +336,9 @@ const rStarterAll = await sAll.post({ action: 'importStarters', ids: allStarterI
 assert('importStarters 一次导入全部 16 套模板',
 	rStarterAll.data.ok && rStarterAll.data.imported.length === 16 && sAll.presets.length === 16 && rStarterAll.data.skipped.length === 0)
 assert('未传 scope 时不传 scopeOverrides', sAll.optionsPassed === undefined && sAll.resolvedScopes === null)
-assert('模板推理档位与交付契约随模板落盘',
+assert('模板推理档位随模板落盘且不再写交付契约',
 	sAll.presets.find((p) => p.id === 'coder').reasoningEffort === 'high' &&
-	typeof sAll.presets.find((p) => p.id === 'researcher').outputContract === 'string')
+	!Object.keys(sAll.presets.find((p) => p.id === 'researcher')).includes('outputContract'))
 
 const rStarterSkip = await sAll.post({ action: 'importStarters', ids: allStarterIds, lang: 'zh', conflictMode: 'skip' })
 assert('conflictMode=skip 跳过已存在模板且不新增',

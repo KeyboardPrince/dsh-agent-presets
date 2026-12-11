@@ -30,7 +30,6 @@ function presetToDraft(preset, meta) {
 	if (preset.runtimeContext) legacy.runtimeContext = preset.runtimeContext
 	if (preset.personaMode) legacy.personaMode = preset.personaMode
 	if (Array.isArray(preset.tags) && preset.tags.length > 0) legacy.tags = preset.tags.slice()
-	if (preset.outputContract) legacy.outputContract = preset.outputContract
 	if (Array.isArray(preset.extraPlugins) && preset.extraPlugins.length > 0) legacy.extraPlugins = preset.extraPlugins
 	if (preset.pinned === true) legacy.pinned = true
 	return {

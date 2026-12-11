@@ -11,7 +11,7 @@ const VAR_PATTERN = /\{\{\s*([A-Za-z_][A-Za-z0-9_.-]*)(?:\|([^}]*))?\s*\}\}/g
 /**
  * 从文本中提取所有模板变量声明（按首次出现去重）。
  *
- * @param text - 系统提示词、任务范围或交付契约文本。
+ * @param text - 系统提示词或任务范围文本。
  * @returns `Array<{ name: string, defaultValue?: string, required: boolean }>`
  */
 export function extractTemplateVars(text) {

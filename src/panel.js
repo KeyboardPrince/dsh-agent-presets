@@ -439,7 +439,6 @@ const ACTION_HANDLERS = {
 				if (tpl.runtimeContext) candidate.runtimeContext = tpl.runtimeContext
 				if (Array.isArray(tpl.tools) && tpl.tools.length > 0) candidate.tools = tpl.tools
 				if (Array.isArray(tpl.tags) && tpl.tags.length > 0) candidate.tags = tpl.tags
-				if (tpl.outputContract) candidate.outputContract = tpl.outputContract
 				const checked = validatePreset(candidate, new Set())
 				if (checked.issues) throw badRequest(checked.issues.map((i) => i.message).join('；'))
 				next.push(checked.value)

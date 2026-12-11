@@ -44,7 +44,7 @@ export function formatPresetCatalogLine(preset) {
 	const tagsText = Array.isArray(preset.tags) && preset.tags.length > 0
 		? ` ${preset.tags.map((t) => `#${t}`).join(' ')}`
 		: ''
-	const vars = extractTemplateVars((preset.systemPrompt || '') + '\n' + (preset.outputContract || ''))
+	const vars = extractTemplateVars(preset.systemPrompt || '')
 	const varsText = vars.length > 0
 		? ` {vars: ${vars.map((v) => (v.required ? v.name : `${v.name}?`)).join(', ')}}`
 		: ''

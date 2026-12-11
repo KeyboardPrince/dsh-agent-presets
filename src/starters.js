@@ -32,9 +32,6 @@ export function getStarterTemplates(options = {}) {
 			tags: ['research', 'readonly'],
 			reasoningEffort: 'low',
 			runtimeContext: 'never',
-			outputContract: isEn
-				? 'Deliver 3-5 verified takeaways with source links, followed by any unresolved gaps.'
-				: '交付需包含：3-5 条带出处的验证结论 + 未确认缺口清单。',
 		},
 		{
 			id: 'coder',
@@ -50,9 +47,6 @@ export function getStarterTemplates(options = {}) {
 			tags: ['coding', 'engineering'],
 			reasoningEffort: 'high',
 			runtimeContext: 'auto',
-			outputContract: isEn
-				? 'Include: 1. Summary of changes 2. Modified file paths 3. Verification command & outcome 4. Remaining risks.'
-				: '交付需包含：1. 改动摘要 2. 修改文件清单 3. 验证命令与结果 4. 遗留风险。',
 		},
 		{
 			id: 'reviewer',
@@ -68,9 +62,6 @@ export function getStarterTemplates(options = {}) {
 			tags: ['review', 'readonly', 'quality'],
 			reasoningEffort: 'high',
 			runtimeContext: 'auto',
-			outputContract: isEn
-				? 'Output severity-ranked findings with file:line citations and a clear Approve / Needs Changes verdict.'
-				: '按 [阻断]/[重要]/[建议] 分级附文件行号，末尾给出明确结论（通过 / 需修改）。',
 		},
 		{
 			id: 'unit-tester',
@@ -161,9 +152,6 @@ export function getStarterTemplates(options = {}) {
 			tags: ['security', 'owasp', 'audit', 'read-only'],
 			reasoningEffort: 'high',
 			runtimeContext: 'auto',
-			outputContract: isEn
-				? '## Security Audit Summary\n- Overall risk posture and audited scope (list inspected directories/files)\n\n## Findings (Ordered by Severity)\n| Severity | Category / CWE | Location (File:Line) | Exploit Path & Impact | Recommended Remediation |\n\n## Manual Verification Needed\n- Items that cannot be confirmed statically (e.g., runtime secrets, IAM policies, deployment headers)'
-				: '## 安全审计结论\n- 总体风险评级与审计范围说明（列出已检查的关键目录/文件）\n\n## 漏洞与隐患清单（按严重度降序）\n| 严重度 | 类别/CWE | 位置（文件:行号） | 触发路径与影响 | 修复建议（含安全写法） |\n\n## 待人工核验项\n- 列出因缺少运行时环境变量或外部基础设施配置而无法静态判定的事项',
 		},
 		{
 			id: 'refactor-specialist',
@@ -179,9 +167,6 @@ export function getStarterTemplates(options = {}) {
 			tags: ['refactoring', 'clean-code', 'tech-debt', 'modularity'],
 			reasoningEffort: 'high',
 			runtimeContext: 'auto',
-			outputContract: isEn
-				? '## Baseline & Verification Status\n- Before/after test, typecheck, and build command results\n\n## Structural Changes\n- Per-file summary of extractions, simplifications, or dead-code removals and rationale\n\n## Deferred Tech Debt\n- Coupled issues outside safe refactoring scope recommended for follow-up'
-				: '## 基线与验收状态\n- 重构前/后测试、类型检查与构建命令的实测结果对比\n\n## 结构调整明细\n- 按文件列出拆分、合并或清理死代码的变更摘要与动机\n\n## 遗留技术债\n- 超出本次安全重构边界、建议后续专项处理的问题',
 		},
 		{
 			id: 'perf-profiler',
@@ -197,9 +182,6 @@ export function getStarterTemplates(options = {}) {
 			tags: ['performance', 'profiling', 'benchmark', 'optimization'],
 			reasoningEffort: 'high',
 			runtimeContext: 'auto',
-			outputContract: isEn
-				? '## Benchmark Comparison\n| Metric | Before | After | Delta | Measurement Command / Conditions |\n\n## Root Cause & Applied Changes\n- Bottleneck locations (file:line), resource cause, and concise summary of edits\n\n## Trade-offs & Regression Check\n- Memory, cache-invalidation, or complexity trade-offs plus correctness test results'
-				: '## 基准对比表\n| 指标项 | 优化前基线 | 优化后实测 | 变化幅度 | 测量命令/条件 |\n\n## 瓶颈根因与改动说明\n- 热点位置（文件:行号）、复杂度或资源占用原因及核心 Diff 说明\n\n## 权衡与回归验证\n- 内存/复杂度/缓存失效等副作用评估与测试通过记录',
 		},
 		{
 			id: 'frontend-ui',
@@ -215,9 +197,6 @@ export function getStarterTemplates(options = {}) {
 			tags: ['frontend', 'ui-ux', 'accessibility', 'responsive'],
 			reasoningEffort: 'medium',
 			runtimeContext: 'auto',
-			outputContract: isEn
-				? '## UI Implementation & Token Reuse\n- Reused components/tokens and state coverage (default/loading/empty/error)\n\n## Modified Files & UX Checklist\n- Changed files plus responsive and accessibility (keyboard/ARIA/contrast) checks\n\n## Build & Check Output\n- Summary of typecheck, lint, or build results'
-				: '## 界面方案与规范复用\n- 复用的组件/Token 清单与核心交互状态说明（正常/加载/空态/异常）\n\n## 变更文件与走查清单\n- 改动文件列表 + 响应式断点与无障碍（键盘/ARIA/对比度）自查项\n\n## 校验结果\n- 类型检查、Lint 或构建命令输出摘要',
 		},
 		{
 			id: 'sql-dba',
@@ -233,9 +212,6 @@ export function getStarterTemplates(options = {}) {
 			tags: ['sql', 'database', 'migration', 'indexing'],
 			reasoningEffort: 'high',
 			runtimeContext: 'auto',
-			outputContract: isEn
-				? '## Schema & Query Diagnosis\n- Identified bottlenecks, index recommendations, and lock/compatibility risks\n\n## Migration & Script Artifacts\n- Created/updated migration paths and zero-downtime rollout sequence\n\n## Verification Queries for User Execution\n- Safe EXPLAIN and rollback check statements to run in a staging environment'
-				: '## 结构与查询诊断\n- 涉及表/查询的问题点、索引建议及锁表/兼容性风险等级\n\n## 迁移与脚本清单\n- 生成或修改的迁移/查询文件路径与零停机执行顺序说明\n\n## 待用户执行的校验命令\n- 供人工在测试库验证的 EXPLAIN 与回滚验证 SQL（只读诊断建议）',
 		},
 		{
 			id: 'git-pr-curator',
@@ -251,9 +227,6 @@ export function getStarterTemplates(options = {}) {
 			tags: ['git', 'pr', 'conventional-commits', 'release-notes'],
 			reasoningEffort: 'low',
 			runtimeContext: 'always',
-			outputContract: isEn
-				? '## Diff Hygiene Check\n- Warnings for debug leftovers, potential secrets, or unrelated file changes\n\n## Atomic Commit Plan\n- Grouped commits (message, file list, and optional git commands)\n\n## PR Title & Description\n- Ready-to-paste summary covering motivation, key changes, and verification steps'
-				: '## 变更卫生检查\n- 疑似调试残留、敏感信息或无关文件的告警（无则注明通过）\n\n## 原子提交方案\n- 拆分后的 Commit 列表（Commit Message + 包含文件 + 可选执行命令）\n\n## PR 标题与正文模板\n- 含“变更摘要 / 影响范围 / 测试与验证方式”的可直接粘贴文本',
 		},
 		{
 			id: 'dep-migrator',
@@ -269,9 +242,6 @@ export function getStarterTemplates(options = {}) {
 			tags: ['dependencies', 'migration', 'upgrade', 'supply-chain'],
 			reasoningEffort: 'medium',
 			runtimeContext: 'auto',
-			outputContract: isEn
-				? '## Dependency & Breaking-Change Matrix\n| Package | From -> To | Bump Type | Official Migration Notes / Advisories |\n\n## Execution & Verification Log\n- Batched file adaptations and test/build outputs per step\n\n## Rollback & Follow-up Notes\n- Remaining peer-dependency conflicts or deferred major upgrades'
-				: '## 依赖变更与破坏性影响矩阵\n| 包名 | 原版本 -> 目标版本 | 变更级别 | 官方迁移要点 / 安全通告 |\n\n## 迁移执行记录\n- 分阶段改动文件清单与每轮测试/构建实测输出\n\n## 回滚与后续建议\n- 需人工关注的 Peer Dependency 冲突或延后升级项',
 		},
 		{
 			id: 'bilingual-translator',
@@ -287,9 +257,6 @@ export function getStarterTemplates(options = {}) {
 			tags: ['translation', 'bilingual', 'localization', 'structuring'],
 			reasoningEffort: 'medium',
 			runtimeContext: 'never',
-			outputContract: isEn
-				? '## Terminology Alignment (When Applicable)\n- Source term -> Standardized translation (plus preserved identifiers)\n\n## Executive Structure (For Long Inputs)\n- 3-5 bullet structural takeaways\n\n## Polished Translation\n- Complete, well-formatted translation in the target language\n\n## Ambiguity & Reviewer Notes\n- Notes on unclear source phrasing and alternative interpretations (omit if none)'
-				: '## 术语对齐表（如有专有名词）\n- 原文术语 -> 译文约定（含保留不译的标识符）\n\n## 结构化导读（长文本适用）\n- 3-5 条核心脉络摘要\n\n## 精译正文\n- 完整、排版规范的目标语言译文\n\n## 歧义与校对注记\n- 原文含糊处及备选译法说明（若无则省略）',
 		},
 	]
 }

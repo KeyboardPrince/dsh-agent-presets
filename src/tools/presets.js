@@ -34,9 +34,8 @@ export function summarizePreset(preset, meta, stats) {
 	if (Array.isArray(preset.tags) && preset.tags.length > 0) summary.tags = preset.tags
 	if (Array.isArray(preset.mcp) && preset.mcp.length > 0) summary.mcp = preset.mcp
 	if (Array.isArray(preset.skills) && preset.skills.length > 0) summary.skills = preset.skills
-	if (preset.outputContract) summary.output_contract = preset.outputContract
 	if (Array.isArray(preset.extraPlugins) && preset.extraPlugins.length > 0) summary.extra_plugins = preset.extraPlugins
-	const vars = extractTemplateVars((preset.systemPrompt || '') + '\n' + (preset.outputContract || ''))
+	const vars = extractTemplateVars(preset.systemPrompt || '')
 	if (vars.length > 0) summary.variables = vars
 	if (meta?.scope) summary.scope = meta.scope
 	if (meta?.overridesUser) summary.overrides_user = true
@@ -133,7 +132,7 @@ export function buildGetPresetTool(presetsOrGetter, readMeta, telemetry) {
 	return {
 		name: 'get_preset_agent',
 		description:
-			'读取单个预设子智能体的完整配置（含完整 system_prompt、model、reasoning_effort、tools、mcp、output_contract、tags 与最近调用统计）。' +
+			'读取单个预设子智能体的完整配置（含完整 system_prompt、model、reasoning_effort、tools、mcp、tags 与最近调用统计）。' +
 			'当用户要求审查、优化、复制或排错某个预设时，先调用本工具再修改，避免盲猜覆盖。',
 		parameters: {
 			id: {
@@ -235,10 +234,6 @@ export function buildSavePresetTool(writePresets) {
 				items: { type: 'string' },
 				description: '可选挂载的本地技能 ID 数组（仅扫描 .dsh/skills/<id>/SKILL.md，启动时自动注入正文）；传空数组 [] 可清空。',
 			},
-			output_contract: {
-				type: 'string',
-				description: '可选默认交付契约/输出验收要求（每次派发时自动附加，支持 {{var|default}}）；传空字符串 "" 可清除。',
-			},
 			extra_plugins: {
 				type: 'array',
 				items: {
@@ -330,10 +325,6 @@ export function buildSavePresetTool(writePresets) {
 					const nextSkills = args.skills !== undefined ? args.skills : base.skills
 					if (Array.isArray(nextSkills) && nextSkills.length > 0) {
 						candidate.skills = nextSkills
-					}
-					const nextContract = args.output_contract !== undefined ? args.output_contract.trim() : base.outputContract
-					if (typeof nextContract === 'string' && nextContract !== '') {
-						candidate.outputContract = nextContract
 					}
 					const nextExtra = args.extra_plugins !== undefined ? args.extra_plugins : base.extraPlugins
 					if (Array.isArray(nextExtra) && nextExtra.length > 0) {
@@ -467,8 +458,6 @@ export function buildSavePresetsTool(writePresets) {
 						personaMode: { type: 'string', enum: PERSONA_MODES, description: 'persona_mode 的兼容别名。' },
 						tags: { type: 'array', items: { type: 'string' }, description: '可选分类标签数组。' },
 						mcp: { type: 'array', items: { type: 'string' }, description: '可选 MCP Server 白名单数组。' },
-						output_contract: { type: 'string', description: '可选默认交付契约。' },
-						outputContract: { type: 'string', description: 'output_contract 的兼容别名。' },
 						skills: { type: 'array', items: { type: 'string' }, description: '可选挂载的本地技能 ID 数组（仅扫描 .dsh/skills/<id>/SKILL.md，启动时自动注入正文）；传空数组 [] 可清空。' },
 						extra_plugins: {
 							type: 'array',
@@ -534,7 +523,6 @@ export function buildSavePresetsTool(writePresets) {
 						const reasoningEffort = raw.reasoning_effort !== undefined ? raw.reasoning_effort : raw.reasoningEffort
 						const runtimeContext = raw.runtime_context !== undefined ? raw.runtime_context : raw.runtimeContext
 						const personaMode = raw.persona_mode !== undefined ? raw.persona_mode : raw.personaMode
-						const outputContract = raw.output_contract !== undefined ? raw.output_contract : raw.outputContract
 						// overwrite 时以同 ID 旧预设为基底：未提供的可选字段沿用原值，
 						// 传空字符串 "" / 空数组 [] / false 表示显式清除（与 save_preset_agent 契约一致）。
 						const base = existed >= 0 ? next[existed] : {}
@@ -568,10 +556,6 @@ export function buildSavePresetsTool(writePresets) {
 						if (Array.isArray(nextMcp) && nextMcp.length > 0) candidate.mcp = nextMcp
 						const nextSkills = pick(raw.skills, base.skills)
 						if (Array.isArray(nextSkills) && nextSkills.length > 0) candidate.skills = nextSkills
-						const nextContract = pick(outputContract, base.outputContract)
-						if (typeof nextContract === 'string' && nextContract.trim() !== '') {
-							candidate.outputContract = nextContract.trim()
-						}
 						const nextExtra = pick(raw.extra_plugins, base.extraPlugins)
 						if (Array.isArray(nextExtra) && nextExtra.length > 0) candidate.extraPlugins = nextExtra
 						if (pick(raw.pinned, base.pinned) === true) candidate.pinned = true

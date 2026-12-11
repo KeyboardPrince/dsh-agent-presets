@@ -67,9 +67,6 @@ export function serializeMarkdownPreset(preset) {
 			lines.push(`  - ${JSON.stringify(row)}`)
 		}
 	}
-	if (typeof preset.outputContract === 'string' && preset.outputContract !== '') {
-		lines.push(`outputContract: ${formatScalar(preset.outputContract)}`)
-	}
 	if (preset.pinned === true) {
 		lines.push('pinned: true')
 	}

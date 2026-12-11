@@ -5,7 +5,6 @@
  */
 
 import { renderTemplate } from '../template.js'
-import { isStaticOutputContract } from '../tools-map.js'
 import { dispatchSingleActivation } from '../utils.js'
 import { agentOptionsOf } from '../models.js'
 import { asPresetReader } from './presets.js'
@@ -66,7 +65,7 @@ export function buildDispatchTool(ctx, presetsOrGetter, telemetry) {
 			vars: {
 				type: 'object',
 				additionalProperties: { type: 'string' },
-				description: '可选模板变量表（如 { "language": "TypeScript", "target_dir": "src/api" }），只用于替换预设自身的系统提示词与交付契约里的 {{var}} 占位符；本次传入的 task_scope / context 原样透传，不做替换。',
+				description: '可选模板变量表（如 { "language": "TypeScript", "target_dir": "src/api" }），只用于替换预设自身系统提示词里的 {{var}} 占位符；本次传入的 task_scope / context 原样透传，不做替换。',
 			},
 		},
 		output: {
@@ -109,7 +108,7 @@ export function buildDispatchTool(ctx, presetsOrGetter, telemetry) {
  * 统一编译派发任务（预设自身模板变量替换、按次模型/思考强度覆盖、文件与验收标准拼接），
  * 供 dispatch_preset_agent 与编辑器 Playground 试跑复用同一套逻辑。
  *
- * 变量渲染只作用于 `preset.systemPrompt` 与 `preset.outputContract`；
+ * 变量渲染只作用于 `preset.systemPrompt`；
  * 调用方本次传入的 `task_scope` / `context` 原样透传，不做替换。
  */
 export function compileDispatchTask(preset, args) {
@@ -135,14 +134,13 @@ export function compileDispatchTask(preset, args) {
 	}
 
 	const varsInput = args.vars && typeof args.vars === 'object' ? args.vars : {}
-	// 只对预设自身模板（systemPrompt / outputContract）做变量渲染与必填校验；
+	// 只对预设自身的 systemPrompt 做变量渲染与必填校验；
 	// 调用方本次传入的 task_scope / context 原样透传，避免误伤 Mustache / Vue / GitHub Actions
 	// 等同名占位符，或静默改写用户贴进来的代码片段。
 	const sysRender = renderTemplate(preset.systemPrompt || '', varsInput)
-	const contractRender = renderTemplate(preset.outputContract || '', varsInput)
 	const scopeText = typeof args.task_scope === 'string' ? args.task_scope : ''
 	const ctxText = typeof args.context === 'string' ? args.context : ''
-	const missing = [...new Set([...sysRender.missing, ...contractRender.missing])]
+	const missing = [...new Set(sysRender.missing)]
 	if (missing.length > 0) {
 		return {
 			ok: false,
@@ -181,16 +179,12 @@ export function compileDispatchTask(preset, args) {
 	if (criteria.length > 0) {
 		promptParts.push('', '# 验收标准', ...criteria.map((c, idx) => `${idx + 1}. ${c}`))
 	}
-	// 静态契约已由 persona 注入，任务侧不再重复拼接；模板契约只在这里渲染后出现一次。
-	if (contractRender.text.trim() !== '' && !isStaticOutputContract(preset.outputContract)) {
-		promptParts.push('', '# 交付契约', contractRender.text.trim())
-	}
 
 	return {
 		ok: true,
 		label,
 		promptText: promptParts.join('\n'),
 		agentOptions: agentOptionsOf(effectiveModel, effectiveEffort),
-		resolvedVars: { ...sysRender.resolved, ...contractRender.resolved },
+		resolvedVars: { ...sysRender.resolved },
 	}
 }

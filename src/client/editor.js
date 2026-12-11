@@ -159,7 +159,6 @@ function Editor(props) {
 			if (legacy.runtimeContext) preset.runtimeContext = legacy.runtimeContext
 			if (legacy.personaMode) preset.personaMode = legacy.personaMode
 			if (Array.isArray(legacy.tags) && legacy.tags.length > 0) preset.tags = legacy.tags
-			if (legacy.outputContract) preset.outputContract = legacy.outputContract
 			if (Array.isArray(legacy.extraPlugins) && legacy.extraPlugins.length > 0) preset.extraPlugins = legacy.extraPlugins
 			if (legacy.pinned === true) preset.pinned = true
 
