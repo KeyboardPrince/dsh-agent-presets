@@ -319,7 +319,7 @@ export function apply(ctx, config) {
 			const id = key.slice(PRESET_KEY_PREFIX.length)
 			const preset = readPresets().find((item) => item.id === id)
 			const whitelist = Array.isArray(preset?.mcp) ? preset.mcp : []
-			// 留空 = 不限制全局 MCP（保持既有语义与 16 套内置模板行为不变）。
+			// 留空 = 不限制全局 MCP（保持既有语义与 24 套内置模板行为不变）。
 			if (whitelist.length === 0) return null
 			return { whitelist }
 		}

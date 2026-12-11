@@ -8,11 +8,26 @@
   - **子智能体预设**：把系统提示词、指定模型、思考强度、工具白名单、MCP 白名单与 `.dsh/skills/*/SKILL.md` 本地技能封装成模板；
   - **预设智能体团队（Preset Teams）**：可视化双栏点选已有子智能体入队，支持同预设多开、队内分工、**同时并行**（最搭 DSH 原生智能体团队）与 **分阶段 1-2-3**，自动注入队友边界防止多智能体重复劳动或互相覆盖文件；
   - **引用完整性保护**：删除子智能体前提醒正在引用它的团队；修改预设 ID 自动级联同步全部团队，零断链；成员缺失或停用即时标黄提示。
+- **官方模板库（24 套子智能体 + 8 套精选团队）**：按分类浏览、搜索、多选批量导入，可选落盘到全局或当前项目；导入团队时自动补齐缺失的成员预设、已有预设直接复用，导入后团队健康状态 100% 为 healthy。
+- **预设 MCP 白名单是运行时硬锁**：填写 `mcp` 后，白名单外的 `mcp__*` 工具在绑定该预设的 Agent 作用域里被 `tools.restrict` 从工具清单隐藏、被 `tools.guard` 在执行前拦截（看不见也调不动）；留空则不限制全局 MCP。
+- **编辑器内置 Playground 试跑**：默认零 Token 输出编译后的精确执行计划（plugins / agentOptions / 渲染后提示词 / 体检结果）；可选实跑，默认只读沙箱会剥离写文件与终端工具并整段禁用 MCP。
 - **严格 `.dsh/skills/*/SKILL.md` 技能挂载**：仅扫描项目级 `<workspace>/.dsh/skills/*/SKILL.md`（优先）与全局 `~/.dsh/skills/*/SKILL.md`（兜底），勾选后直接将 `SKILL.md` 正文与目录路径注入子智能体，改本地文件热同步生效。
 - **极简编排模式开关**：放在双 Tab 栏最右侧；开启后主会话按 5 条高信号规则自动分流（小事直做、复杂事优先整队拉起或并行派单、划清写文件边界、原人 `send_message` 返工、自动协同原生共享任务板）。
 - **对话输入框快捷点将**：在聊天框左侧挂载一颗克制图标按钮，点选任意子智能体或预设团队自动填入召唤指令并聚焦（写框不可用时自动兜底复制到剪贴板）。
 - **零重启分层 Markdown 热存储**：全局 Profile + 项目级 `.dsh/presets/*.md` & `.dsh/teams/*.md`（可直接 Git 共享），原子写盘、增量热注册、回收站一键恢复、自包含团队 Pack 导入导出（导出团队自动打包成员预设，含安全权限审计与本机模型重映射）。
 - **零第三方运行时依赖 & 全新安装 0 预装**：纯 Node.js 内置模块 + 宿主 React，不预装污染用户配置。
+
+## 界面速览
+
+| 子智能体列表 | 子智能体编辑器 |
+| --- | --- |
+| ![子智能体列表](docs/ui-list.png) | ![子智能体编辑器](docs/ui-editor.png) |
+
+| 模板库 · 子智能体 | 模板库 · 预设团队 |
+| --- | --- |
+| ![模板库子智能体](docs/ui-gallery.png) | ![模板库预设团队](docs/ui-gallery-teams.png) |
+
+![预设团队编辑器](docs/ui-team-editor.png)
 
 ## 主会话可用工具（仅挂根 Agent，子 Agent 不挂）
 
@@ -38,7 +53,7 @@ node scripts/build-client.mjs --check
 # 启动本地浅/深双主题预览壳（默认 http://127.0.0.1:4173）
 node scripts/preview-panel.mjs
 
-# 运行全部 8 个回归与 DSH UI 规范门禁测试套件
+# 运行全部 9 个回归与 DSH UI 规范门禁测试套件
 node test/panel.test.mjs
 node test/host.test.mjs
 node test/store.test.mjs
@@ -46,5 +61,6 @@ node test/phase2.test.mjs
 node test/phase3.test.mjs
 node test/teams-skills.test.mjs
 node test/hooks.test.mjs
+node test/mcp-guard.test.mjs
 node test/ui-spec.test.mjs
 ```

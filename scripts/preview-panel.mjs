@@ -9,10 +9,23 @@
 import { readFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { dirname, join } from 'node:path'
+import { getStarterTeams, getStarterTemplates } from '../src/starters.js'
 import { fileURLToPath } from 'node:url'
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..')
 const port = Number(process.env.PORT || 4173)
+
+/** 预览壳直接用真实模板库数据，保证模板库弹窗与线上一致。 */
+const STARTER_DATA = {
+	zh: {
+		starters: getStarterTemplates({ platform: 'win32', lang: 'zh' }),
+		teams: getStarterTeams({ lang: 'zh' }),
+	},
+	en: {
+		starters: getStarterTemplates({ platform: 'win32', lang: 'en' }),
+		teams: getStarterTeams({ lang: 'en' }),
+	},
+}
 
 const HTML = `<!doctype html>
 <html lang="zh">
@@ -90,6 +103,7 @@ const HTML = `<!doctype html>
   <script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
   <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
   <script>
+    const STARTER_DATA = ${JSON.stringify(STARTER_DATA)};
     const mockState = {
       orchestration: true,
       storageMode: 'files',
@@ -114,6 +128,10 @@ const HTML = `<!doctype html>
         { id: 'release-review', name: '发版评审团', description: '发版前并行排查代码逻辑、安全漏洞与测试缺口', enabled: true, mode: 'parallel', members: [{ memberId: 'm1', presetId: 'reviewer', roleInTeam: '只读审逻辑', stage: 1 }, { memberId: 'm2', presetId: 'coder', roleInTeam: '补充上下文', stage: 1 }] },
         { id: 'feature-delivery', name: '标准研发交付队', description: '需求实现与独立审查分阶段推进', enabled: true, mode: 'staged', members: [{ memberId: 'm1', presetId: 'coder', roleInTeam: '完成实现', stage: 1 }, { memberId: 'm2', presetId: 'reviewer', roleInTeam: '独立验收', stage: 2 }] },
       ],
+      starters: STARTER_DATA.zh.starters,
+      startersByLang: { zh: STARTER_DATA.zh.starters, en: STARTER_DATA.en.starters },
+      starterTeams: STARTER_DATA.zh.teams,
+      starterTeamsByLang: { zh: STARTER_DATA.zh.teams, en: STARTER_DATA.en.teams },
       trash: [],
     };
     window.fetch = async (url, init) => {
@@ -128,6 +146,44 @@ const HTML = `<!doctype html>
       if (body.action === 'setOrchestration') mockState.orchestration = body.enabled;
       if (body.action === 'setEnabled') mockState.presets = mockState.presets.map((p) => body.ids.includes(p.id) ? { ...p, enabled: body.enabled } : p);
       if (body.action === 'setTeamEnabled') mockState.teams = mockState.teams.map((tm) => tm.id === body.id ? { ...tm, enabled: body.enabled } : tm);
+      if (body.action === 'importStarters') {
+        const list = body.lang === 'en' ? STARTER_DATA.en.starters : STARTER_DATA.zh.starters;
+        const catalog = new Map(list.map((t) => [t.id, t]));
+        const imported = []; const skipped = [];
+        for (const id of body.ids || []) {
+          const tpl = catalog.get(id); if (!tpl) continue;
+          if (mockState.presets.some((p) => p.id === tpl.id)) {
+            if (body.conflictMode === 'skip') { skipped.push(tpl.id); continue; }
+            let finalId = tpl.id; let seq = 2;
+            while (mockState.presets.some((p) => p.id === finalId)) finalId = tpl.id + '-' + (seq++);
+            mockState.presets.push({ ...tpl, id: finalId, enabled: true }); imported.push(finalId); continue;
+          }
+          mockState.presets.push({ ...tpl, enabled: true }); imported.push(tpl.id);
+        }
+        return new Response(JSON.stringify({ ok: true, imported, skipped }), { status: 200, headers: { 'content-type': 'application/json' } });
+      }
+      if (body.action === 'importStarterTeams') {
+        const teamList = body.lang === 'en' ? STARTER_DATA.en.teams : STARTER_DATA.zh.teams;
+        const presetList = body.lang === 'en' ? STARTER_DATA.en.starters : STARTER_DATA.zh.starters;
+        const catalog = new Map(teamList.map((t) => [t.id, t]));
+        const importedTeams = []; const skippedTeams = []; const autoImportedPresets = [];
+        for (const id of body.ids || []) {
+          const tpl = catalog.get(id); if (!tpl) continue;
+          for (const pid of [...new Set(tpl.members.map((m) => m.presetId))]) {
+            if (mockState.presets.some((p) => p.id === pid)) continue;
+            const presetTpl = presetList.find((t) => t.id === pid); if (!presetTpl) continue;
+            mockState.presets.push({ ...presetTpl, enabled: true }); autoImportedPresets.push(pid);
+          }
+          if (mockState.teams.some((t) => t.id === tpl.id)) {
+            if (body.conflictMode === 'skip') { skippedTeams.push(tpl.id); continue; }
+            let finalId = tpl.id + '-imported'; let seq = 2;
+            while (mockState.teams.some((t) => t.id === finalId)) finalId = tpl.id + '-imported-' + (seq++);
+            mockState.teams.push({ ...tpl, id: finalId }); importedTeams.push({ id: finalId, action: 'renamed', from: tpl.id }); continue;
+          }
+          mockState.teams.push({ ...tpl }); importedTeams.push({ id: tpl.id, action: 'created' });
+        }
+        return new Response(JSON.stringify({ ok: true, importedTeams, skippedTeams, autoImportedPresets }), { status: 200, headers: { 'content-type': 'application/json' } });
+      }
       if (body.action === 'upsert') { const i = mockState.presets.findIndex((p) => p.id === (body.originalId || body.preset.id)); if (i >= 0) mockState.presets[i] = body.preset; else mockState.presets.push(body.preset); }
       if (body.action === 'upsertTeam') { const i = mockState.teams.findIndex((tm) => tm.id === (body.originalId || body.team.id)); if (i >= 0) mockState.teams[i] = body.team; else mockState.teams.push(body.team); }
       return new Response(JSON.stringify({ ok: true, items: mockState.trash }), { status: 200, headers: { 'content-type': 'application/json' } });
