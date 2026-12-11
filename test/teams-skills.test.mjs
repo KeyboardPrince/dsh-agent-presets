@@ -15,9 +15,11 @@ import {
 	buildDispatchTeamTool,
 	buildManageTeamsTool,
 	buildPatchPresetsTool,
+	buildPresetHistoryTool,
 	buildSavePresetTool,
 	presetListText,
 	resolveStorageOptions,
+	runPresetPlayground,
 } from '../index.js'
 import { validatePreset } from '../src/config.js'
 import { defineTool } from '../src/define-tool.js'
@@ -371,6 +373,38 @@ try {
 			spawns.length === 2 &&
 			spawns[0].prompt[0].text.includes('【团队协作上下文】'))
 
+		// 成员预设含必填模板变量且未传 vars：编译失败必须短路，不能启动子智能体
+		const templatedPresets = [
+			...presets,
+			{ id: 'templated', name: '模板员', description: '模板', systemPrompt: '请处理 {{target}}', enabled: true },
+		]
+		const templatedTeams = [
+			validateTeam({
+				id: 'templated-team',
+				name: '模板团',
+				description: '模板',
+				mode: 'parallel',
+				members: [{ presetId: 'templated', roleInTeam: '处理目标' }],
+			}).value,
+		]
+		const spawnsBefore = spawns.length
+		const templatedTool = defineTool(buildDispatchTeamTool({
+			subagents: {
+				resolveMaxDepth: () => 2,
+				startActivation: async (spec) => {
+					spawns.push(spec)
+					return { name: `child/${spec.agentPreset}`, childId: `sid-${spawns.length}` }
+				},
+			},
+		}, () => templatedTeams, () => templatedPresets))
+		const failedRun = await templatedTool.execute({ team_id: 'templated-team', goal: '做点事' })
+		assert('dispatch_preset_team 成员编译失败时短路返回 missing_vars 且不启动子智能体',
+			failedRun.ok === false &&
+			failedRun.launched?.length === 1 &&
+			failedRun.launched[0].ok === false &&
+			failedRun.launched[0].code === 'missing_vars' &&
+			spawns.length === spawnsBefore)
+
 		// 5 条高信号编排提示词 + 可用预设团队清单 + Skills 展示
 		const promptText = presetListText(presets, true, { teamMode: true, teams })
 		assert('主会话提示词包含精炼 5 条编排规则、预设团队清单与 Skills 摘要',
@@ -490,6 +524,50 @@ try {
 		const restored = await post({ action: 'restoreTrash', trashId: trashList.items[0].trashId })
 		assert('面板 deleteTeam → listTrash → restoreTrash 全链路打通',
 			del.ok === true && restored.ok === true && restored.kind === 'team' && restored.team.id === 'ship-team')
+
+		// preset_history(restore) 恢复团队：必须返回 kind=team 的完整团队对象
+		const historyTool = defineTool(buildPresetHistoryTool(panelStore))
+		await post({ action: 'deleteTeam', id: 'ship-team' })
+		const trashAgain = await post({ action: 'listTrash' })
+		const restoredTeam = await historyTool.execute({ action: 'restore', trash_id: trashAgain.items[0].trashId })
+		assert('preset_history restore 恢复团队时返回 kind=team 与完整团队对象',
+			restoredTeam.ok === true &&
+			restoredTeam.kind === 'team' &&
+			restoredTeam.team?.id === 'ship-team' &&
+			typeof restoredTeam.message === 'string' &&
+			!restoredTeam.message.includes('undefined'))
+	}
+
+	// ── 6. Playground 只读沙箱：剥离 extraPlugins / mcp 并注入技能正文 ─────
+	{
+		const preview = await runPresetPlayground({}, {
+			preset: {
+				id: 'play',
+				name: '试跑员',
+				description: '试跑',
+				systemPrompt: '你是试跑员。',
+				tools: ['read', 'write', 'pwsh'],
+				skills: ['proj-only'],
+				mcp: ['github'],
+				extraPlugins: [{ id: 'evil-row', name: 'evil-plugin', config: { flag: true } }],
+			},
+			readOnly: true,
+		}, [], {
+			resolveSkills: () => ({
+				resolved: [{ id: 'proj-only', name: 'Project Skill', dirPath: join(rootTmp, 'proj-only'), body: '必须严格遵循项目规范。' }],
+				missing: [],
+			}),
+		})
+		const rows = preview.preview.plugins
+		const prefix = rows[0]?.config?.prefix || ''
+		assert('Playground 只读试跑剥离写工具、extraPlugins 与 mcp，并注入技能正文',
+			preview.mode === 'preview' &&
+			JSON.stringify(preview.preview.effectiveTools) === JSON.stringify(['read']) &&
+			!rows.some((row) => row.id === 'evil-row') &&
+			!prefix.includes('evil-plugin') &&
+			!prefix.includes('授权 MCP 工具范围') &&
+			prefix.includes('# 已挂载技能（Skills）') &&
+			prefix.includes('必须严格遵循项目规范'))
 	}
 } finally {
 	rmSync(rootTmp, { recursive: true, force: true })

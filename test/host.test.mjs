@@ -462,13 +462,59 @@ assert('无启用预设时仍提示可用 save_preset_agent 创建预设', empty
 	const overwrite = await batchTool.execute({
 		presets: [{ id: 'a', name: '甲二', description: 'x', system_prompt: '你是甲二。', reasoning_effort: 'high', tags: ['core'], overwrite: true }],
 	})
-	assert('save_preset_agents 支持统一 snake_case 与 overwrite 替换',
+	assert('save_preset_agents 支持统一 snake_case 与 overwrite 合并（未传字段沿用原值）',
 		overwrite.ok === true &&
 		store.length === 3 &&
 		store[1].name === '甲二' &&
 		store[1].reasoningEffort === 'high' &&
 		store[1].tags?.[0] === 'core' &&
-		!Object.keys(store[1]).includes('tools'))
+		store[1].tools?.[0] === 'read')
+
+	const withExtras = await batchTool.execute({
+		presets: [{
+			id: 'f',
+			name: '己',
+			description: 'x',
+			system_prompt: '你是己。',
+			skills: ['doc-style'],
+			pinned: true,
+			extra_plugins: [{ id: 'extra-row', name: 'demo-plugin' }],
+		}],
+	})
+	const savedF = store.find((p) => p.id === 'f')
+	assert('save_preset_agents 支持 skills / pinned / extra_plugins 且不被参数校验拦截',
+		withExtras.ok === true &&
+		JSON.stringify(savedF?.skills) === JSON.stringify(['doc-style']) &&
+		savedF?.pinned === true &&
+		savedF?.extraPlugins?.[0]?.id === 'extra-row')
+
+	const keepSkills = await batchTool.execute({
+		presets: [{ id: 'f', name: '己二', description: 'x', system_prompt: '你是己二。', overwrite: true }],
+	})
+	assert('save_preset_agents overwrite 未传 skills / pinned / extra_plugins 时沿用原值',
+		keepSkills.ok === true &&
+		JSON.stringify(store.find((p) => p.id === 'f')?.skills) === JSON.stringify(['doc-style']) &&
+		store.find((p) => p.id === 'f')?.pinned === true &&
+		store.find((p) => p.id === 'f')?.extraPlugins?.[0]?.id === 'extra-row')
+
+	const clearSkills = await batchTool.execute({
+		presets: [{
+			id: 'f',
+			name: '己三',
+			description: 'x',
+			system_prompt: '你是己三。',
+			skills: [],
+			pinned: false,
+			extra_plugins: [],
+			overwrite: true,
+		}],
+	})
+	const clearedF = store.find((p) => p.id === 'f')
+	assert('save_preset_agents overwrite 传空数组 / false 时显式清除',
+		clearSkills.ok === true &&
+		clearedF?.skills === undefined &&
+		clearedF?.extraPlugins === undefined &&
+		clearedF?.pinned === undefined)
 
 	assert('save_preset_agents 拒绝空数组不触发写操作', await rejects(() => batchTool.execute({ presets: [] })))
 	assert('save_preset_agents 拒绝数组内非对象项', await rejects(() => batchTool.execute({ presets: [null] })))

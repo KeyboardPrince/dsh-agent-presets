@@ -335,7 +335,7 @@ export function apply(ctx, config) {
 				writeTeams,
 				listSkills,
 				isWorkspaceAvailable: () => Boolean(store?.workspaceDir),
-				testRun: (req) => runPresetPlayground(ctx, req, readPresets()),
+				testRun: (req) => runPresetPlayground(ctx, req, readPresets(), { resolveSkills }),
 				writePresets,
 				writeOrchestration,
 				...(store ? {
@@ -1222,12 +1222,27 @@ export function buildSavePresetsTool(writePresets) {
 						mcp: { type: 'array', items: { type: 'string' }, description: '可选 MCP Server 白名单数组。' },
 						output_contract: { type: 'string', description: '可选默认交付契约。' },
 						outputContract: { type: 'string', description: 'output_contract 的兼容别名。' },
+						skills: { type: 'array', items: { type: 'string' }, description: '可选挂载的本地技能 ID 数组（仅扫描 .dsh/skills/<id>/SKILL.md，启动时自动注入正文）；传空数组 [] 可清空。' },
+						extra_plugins: {
+							type: 'array',
+							items: {
+								type: 'object',
+								properties: {
+									id: { type: 'string' },
+									name: { type: 'string' },
+									config: { type: 'object', additionalProperties: true },
+								},
+								required: ['id', 'name'],
+							},
+							description: '可选高级透传的额外 DSH 插件行数组。',
+						},
 						enabled: { type: 'boolean', description: '是否启用，默认 true。' },
+						pinned: { type: 'boolean', description: '是否置顶（在 50+ 预设渐进式发现中优先常驻主会话清单）。' },
 						overwrite: { type: 'boolean', description: '同 ID 已存在时是否覆盖，默认 false。' },
 					},
 					required: ['id', 'name', 'description'],
 				},
-				description: '要保存的预设列表（至少 1 份）。overwrite 为 true 时整批替换同 ID 的预设（不保留未提供的字段）。',
+				description: '要保存的预设列表（至少 1 份）。overwrite 为 true 时在同 ID 预设基础上合并：未提供的可选字段沿用原值；传空字符串 ""、空数组 [] 或 false 表示显式清除。',
 			},
 		},
 		output: {
@@ -1272,31 +1287,47 @@ export function buildSavePresetsTool(writePresets) {
 						const reasoningEffort = raw.reasoning_effort !== undefined ? raw.reasoning_effort : raw.reasoningEffort
 						const runtimeContext = raw.runtime_context !== undefined ? raw.runtime_context : raw.runtimeContext
 						const personaMode = raw.persona_mode !== undefined ? raw.persona_mode : raw.personaMode
+						const outputContract = raw.output_contract !== undefined ? raw.output_contract : raw.outputContract
+						// overwrite 时以同 ID 旧预设为基底：未提供的可选字段沿用原值，
+						// 传空字符串 "" / 空数组 [] / false 表示显式清除（与 save_preset_agent 契约一致）。
+						const base = existed >= 0 ? next[existed] : {}
+						const pick = (incomingValue, baseValue) => (incomingValue !== undefined ? incomingValue : baseValue)
 						const candidate = {
 							id,
-							name: raw.name,
-							description: raw.description,
-							systemPrompt,
+							name: pick(raw.name, base.name),
+							description: pick(raw.description, base.description),
+							systemPrompt: pick(systemPrompt, base.systemPrompt),
+							enabled: pick(raw.enabled, base.enabled !== false),
 						}
-						if (raw.enabled !== undefined) candidate.enabled = raw.enabled
-						if (typeof raw.model === 'string' && raw.model.trim() !== '') candidate.model = raw.model.trim()
-						if (typeof reasoningEffort === 'string' && reasoningEffort.trim() !== '') {
-							candidate.reasoningEffort = reasoningEffort.trim()
+						const nextModel = pick(raw.model, base.model)
+						if (typeof nextModel === 'string' && nextModel.trim() !== '') candidate.model = nextModel.trim()
+						const nextEffort = pick(reasoningEffort, base.reasoningEffort)
+						if (typeof nextEffort === 'string' && nextEffort.trim() !== '') {
+							candidate.reasoningEffort = nextEffort.trim()
 						}
-						if (typeof runtimeContext === 'string' && runtimeContext !== '') {
-							candidate.runtimeContext = runtimeContext
+						const nextRuntimeContext = pick(runtimeContext, base.runtimeContext)
+						if (typeof nextRuntimeContext === 'string' && nextRuntimeContext !== '') {
+							candidate.runtimeContext = nextRuntimeContext
 						}
-						if (typeof personaMode === 'string' && personaMode !== '') {
-							candidate.personaMode = personaMode
+						const nextPersonaMode = pick(personaMode, base.personaMode)
+						if (typeof nextPersonaMode === 'string' && nextPersonaMode !== '') {
+							candidate.personaMode = nextPersonaMode
 						}
-						if (Array.isArray(raw.tools) && raw.tools.length > 0) candidate.tools = raw.tools
-						if (Array.isArray(raw.tags) && raw.tags.length > 0) candidate.tags = raw.tags
-						if (Array.isArray(raw.mcp) && raw.mcp.length > 0) candidate.mcp = raw.mcp
-						if (Array.isArray(raw.skills) && raw.skills.length > 0) candidate.skills = raw.skills
-						const outputContract = raw.output_contract !== undefined ? raw.output_contract : raw.outputContract
-						if (typeof outputContract === 'string' && outputContract.trim() !== '') {
-							candidate.outputContract = outputContract.trim()
+						const nextTools = pick(raw.tools, base.tools)
+						if (Array.isArray(nextTools) && nextTools.length > 0) candidate.tools = nextTools
+						const nextTags = pick(raw.tags, base.tags)
+						if (Array.isArray(nextTags) && nextTags.length > 0) candidate.tags = nextTags
+						const nextMcp = pick(raw.mcp, base.mcp)
+						if (Array.isArray(nextMcp) && nextMcp.length > 0) candidate.mcp = nextMcp
+						const nextSkills = pick(raw.skills, base.skills)
+						if (Array.isArray(nextSkills) && nextSkills.length > 0) candidate.skills = nextSkills
+						const nextContract = pick(outputContract, base.outputContract)
+						if (typeof nextContract === 'string' && nextContract.trim() !== '') {
+							candidate.outputContract = nextContract.trim()
 						}
+						const nextExtra = pick(raw.extra_plugins, base.extraPlugins)
+						if (Array.isArray(nextExtra) && nextExtra.length > 0) candidate.extraPlugins = nextExtra
+						if (pick(raw.pinned, base.pinned) === true) candidate.pinned = true
 						if (existed >= 0) next[existed] = candidate
 						else next.push(candidate)
 						summary.push({ id, action: existed >= 0 ? 'updated' : 'created' })
@@ -1596,9 +1627,19 @@ export function buildPresetHistoryTool(store) {
 					const trashId = typeof args.trash_id === 'string' ? args.trash_id.trim() : ''
 					if (trashId === '') return { ok: false, code: 'invalid_args', message: 'restore 需要提供 trash_id。' }
 					const restored = await store.restoreTrash(trashId, { overwrite: args.overwrite === true })
+					if (restored && restored.kind === 'team') {
+						return {
+							ok: true,
+							action: 'restored',
+							kind: 'team',
+							team: restored.team,
+							message: `已从回收站恢复预设团队「${restored.team.name}」（${restored.team.id}），已热生效。`,
+						}
+					}
 					return {
 						ok: true,
 						action: 'restored',
+						kind: 'preset',
 						preset: summarizePreset(restored, store.getMeta(restored.id)),
 						message: `已从回收站恢复预设「${restored.name}」（${restored.id}），已热生效。`,
 					}
@@ -1888,6 +1929,15 @@ export function buildDispatchTeamTool(ctx, teamsOrGetter, presetsOrGetter, telem
 					acceptance_criteria: item.acceptance_criteria,
 					vars: item.vars,
 				})
+				if (!compiled.ok) {
+					return {
+						memberId: item.memberId,
+						preset_id: item.preset_id,
+						ok: false,
+						code: compiled.code,
+						message: compiled.message,
+					}
+				}
 				const startedAt = Date.now()
 				try {
 					const activation = await ctx.subagents.startActivation({
@@ -2354,8 +2404,10 @@ export function compileDispatchTask(preset, args) {
  * 编辑器内置 Playground 试跑：
  * - 默认 `live: false`：零 Token 消耗输出编译后的精确执行计划（plugins / agentOptions / 渲染后 prompt / 体检结果）；
  * - 可选 `live: true`：注册一次性临时预设并调用原生 subagents 试跑（默认 readOnly 自动剥离写文件与终端工具保障安全）。
+ *
+ * @param options - `{ resolveSkills?: (ids: string[]) => { resolved: Array<object> } }`，技能正文解析器；缺省则不注入技能正文。
  */
-export async function runPresetPlayground(ctx, req, allPresets = []) {
+export async function runPresetPlayground(ctx, req, allPresets = [], options = {}) {
 	const validated = validatePreset(req.preset, new Set())
 	if (validated.issues) {
 		throw new Error(validated.issues.map((i) => i.message).join('；'))
@@ -2364,8 +2416,15 @@ export async function runPresetPlayground(ctx, req, allPresets = []) {
 	const taskScope = typeof req.taskScope === 'string' && req.taskScope.trim() !== ''
 		? req.taskScope.trim()
 		: '请简要说明你的职责、可用工具范围，并按你的输出格式给出一份示例交付。'
+	// 只读沙箱：除剥离写文件/终端工具外，同步清空 extraPlugins（任意插件行会逃逸沙箱）
+	// 与 mcp（避免试跑提示词声称拥有实际未授权的外部工具）。
 	const effectiveDraft = req.readOnly !== false
-		? { ...draft, tools: (draft.tools ?? []).filter((t) => !['write', 'edit', 'pwsh', 'bash'].includes(t)) }
+		? {
+			...draft,
+			tools: (draft.tools ?? []).filter((t) => !['write', 'edit', 'pwsh', 'bash'].includes(t)),
+			extraPlugins: undefined,
+			mcp: undefined,
+		}
 		: draft
 	const compiled = compileDispatchTask(effectiveDraft, {
 		task_scope: taskScope,
@@ -2374,7 +2433,7 @@ export async function runPresetPlayground(ctx, req, allPresets = []) {
 		task_label: `${draft.name}（Playground 试跑）`,
 	})
 	if (!compiled.ok) throw new Error(compiled.message)
-	const plugins = buildPresetPlugins(effectiveDraft)
+	const plugins = buildPresetPlugins(effectiveDraft, { resolveSkills: options.resolveSkills })
 	const lint = lintPreset(draft, { allPresets })
 	const preview = {
 		label: compiled.label,
