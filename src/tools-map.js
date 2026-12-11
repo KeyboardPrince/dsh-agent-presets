@@ -119,7 +119,8 @@ export function buildPresetPlugins(preset, options = {}) {
 			`仅允许使用以下已授权的 MCP Server / 工具前缀：${preset.mcp.join(', ')}。未列入的外部工具禁止调用。`,
 		)
 	}
-	if (typeof preset.outputContract === 'string' && preset.outputContract.trim() !== '') {
+	// 交付契约单一权威来源：静态契约只注入 persona，模板契约只在派发任务侧渲染后拼接。
+	if (isStaticOutputContract(preset.outputContract)) {
 		prefixParts.push('', '# 默认交付契约', preset.outputContract.trim())
 	}
 	const rows = [
@@ -214,4 +215,16 @@ const PRESET_KEY_PREFIX = 'agent-presets-'
  */
 export function presetKey(id) {
 	return PRESET_KEY_PREFIX + id
+}
+
+/**
+ * 交付契约是否为静态文本（不含 `{{var}}` 占位符）。
+ *
+ * 静态契约只注入 persona（系统提示词），模板契约只在派发任务侧渲染后拼接，
+ * 两处只保留单一权威来源，避免重复注入与未渲染占位符泄漏到系统提示词。
+ *
+ * @param contract - 预设的 `outputContract`。
+ */
+export function isStaticOutputContract(contract) {
+	return typeof contract === 'string' && contract.trim() !== '' && !contract.includes('{{')
 }

@@ -204,9 +204,9 @@ const assert = (name, cond) => {
 		reparsed.extraPlugins?.[0]?.config?.strict === true)
 
 	const plugins = buildPresetPlugins(checked.value.presets[0])
-	assert('buildPresetPlugins 注入 MCP 策略、交付契约并挂载 extraPlugins',
+	assert('buildPresetPlugins 注入 MCP 策略并挂载 extraPlugins，模板交付契约不再重复注入 persona',
 		plugins[0].config.prefix.includes('github, context7') &&
-		plugins[0].config.prefix.includes('必须返回 {{format|Markdown}} 格式结论') &&
+		!plugins[0].config.prefix.includes('必须返回 {{format|Markdown}} 格式结论') &&
 		plugins.some((r) => r.id === 'custom-skill' && r.name === '@local/my-skill'))
 	assert('classifyToolCapabilities 包含 MCP 能力标签',
 		classifyToolCapabilities(['read'], ['github']).includes('MCP'))
@@ -249,6 +249,15 @@ const assert = (name, cond) => {
 		rawScope.promptText.includes('背景：{{ user.name }}') &&
 		rawScope.promptText.includes('- name = 张三') &&
 		rawScope.resolvedVars.name === '张三')
+
+	// 交付契约单一权威来源：静态契约只在 persona，模板契约只在任务侧渲染
+	const staticPreset = { ...presetWithVars, outputContract: '必须给出结论。' }
+	const staticCompiled = compileDispatchTask(staticPreset, { task_scope: '干活', vars: { domain: '支付' } })
+	const staticPlugins = buildPresetPlugins(staticPreset)
+	assert('静态交付契约只注入 persona，任务侧不重复拼接',
+		staticCompiled.ok === true &&
+		staticPlugins[0].config.prefix.includes('必须给出结论。') &&
+		!staticCompiled.promptText.includes('必须给出结论。'))
 
 	// save_preset_agent 附带非阻塞 lint_warnings
 	let store = []

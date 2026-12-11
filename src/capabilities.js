@@ -386,6 +386,30 @@ function scanLocalMcpConfigs(mcpMap, options = {}) {
 	}
 }
 
+/** 本地配置文件扫描结果的短 TTL 缓存，避免每次面板 GET 都在主线程同步遍历所有 profile。 */
+const LOCAL_SCAN_TTL_MS = 20_000
+/** @type {{ key: string, at: number, servers: Array<object> } | null} */
+let localScanCache = null
+
+/** 显式清空本地扫描缓存（需要立即反映磁盘改动时使用）。 */
+export function invalidateCapabilitiesCache() {
+	localScanCache = null
+}
+
+/** 带短 TTL 缓存的本地扫描：同一组扫描根在 TTL 内只读盘一次。 */
+function scanLocalMcpConfigsCached(options = {}) {
+	const key = `${typeof options.dshHome === 'string' ? options.dshHome : ''}|${typeof options.workspaceRoot === 'string' ? options.workspaceRoot : ''}`
+	const now = Date.now()
+	if (options.forceRefresh !== true && localScanCache && localScanCache.key === key && now - localScanCache.at < LOCAL_SCAN_TTL_MS) {
+		return localScanCache.servers
+	}
+	const scanMap = new Map()
+	scanLocalMcpConfigs(scanMap, options)
+	const servers = [...scanMap.values()]
+	localScanCache = { key, at: now, servers }
+	return servers
+}
+
 /**
  * 从宿主上下文动态探测可用能力（全部可选服务安全兜底，永不抛错）。
  *
@@ -482,7 +506,9 @@ export async function discoverCapabilities(ctx, options = {}) {
 		|| Boolean(options.dshHome)
 		|| (options.scanLocalFiles !== false && isLiveHost)
 	if (shouldScanLocal) {
-		scanLocalMcpConfigs(mcpMap, options)
+		for (const server of scanLocalMcpConfigsCached(options)) {
+			mergeMcpServer(mcpMap, server)
+		}
 	}
 
 	return {

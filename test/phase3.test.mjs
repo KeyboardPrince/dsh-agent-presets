@@ -9,6 +9,7 @@ import { buildDispatchTool, buildWorkflowTool, presetListText } from '../index.j
 import { defineTool } from '../src/define-tool.js'
 import { applyImportPayload, auditPresetSecurity, exportPresetPack, inspectImportPayload, PACK_SCHEMA } from '../src/pack.js'
 import { registerPanel } from '../src/panel.js'
+import { discoverCapabilities, invalidateCapabilitiesCache } from '../src/capabilities.js'
 import { createTelemetry } from '../src/telemetry.js'
 import { buildWorkflowExecutionPlan, createWorkflowStore, validateWorkflow } from '../src/workflows.js'
 
@@ -73,6 +74,34 @@ try {
 		const hystTel = createTelemetry({ dir: join(rootTmp, 'telemetry-hysteresis'), maxRecords: 1000, now: () => Date.UTC(2026, 0, 3) })
 		for (let i = 0; i < 1050; i++) hystTel.record({ presetId: 'bulk', status: 'ok', durationMs: 1 })
 		assert('遥测滞回压缩：未达 1.2 倍上限前不触发全量重写', hystTel.count() === 1050)
+	}
+
+	// ── 1c. 能力发现本地扫描短 TTL 缓存 ───────────────────────────────
+	{
+		const fakeHome = join(rootTmp, 'dsh-home')
+		const profileDir = join(fakeHome, 'profiles', 'desktop')
+		mkdirSync(profileDir, { recursive: true })
+		const patchPath = join(profileDir, 'cordis.patch.yml')
+		const writePatch = (serverName) => writeFileSync(patchPath, [
+			'plugins:',
+			'  - id: mcp-' + serverName,
+			'    name: "@deepseek-ai/dsh-mcp-client"',
+			'    config:',
+			'      serverName: ' + serverName,
+			'',
+		].join('\n'), 'utf8')
+		writePatch('alpha')
+		invalidateCapabilitiesCache()
+		const first = await discoverCapabilities({}, { dshHome: fakeHome, scanLocalFiles: true })
+		writePatch('beta')
+		const cached = await discoverCapabilities({}, { dshHome: fakeHome, scanLocalFiles: true })
+		invalidateCapabilitiesCache()
+		const refreshed = await discoverCapabilities({}, { dshHome: fakeHome, scanLocalFiles: true })
+		assert('能力发现本地扫描短 TTL 缓存命中，显式失效后重新读盘',
+			first.mcpServers.some((s) => s.id === 'alpha') &&
+			cached.mcpServers.some((s) => s.id === 'alpha') &&
+			!cached.mcpServers.some((s) => s.id === 'beta') &&
+			refreshed.mcpServers.some((s) => s.id === 'beta'))
 	}
 
 	// ── 2. 多智能体编排剧本（Workflow DAG）与拓扑波次规划 ───────────────

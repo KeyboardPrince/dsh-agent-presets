@@ -12,15 +12,7 @@
  */
 
 import { buildPresetPlugins, presetKey } from './tools-map.js'
-
-/** 键序无关稳定序列化，用于精准比对预设注册定义是否发生变化。 */
-function stableStringify(value) {
-	if (Array.isArray(value)) return `[${value.map(stableStringify).join(',')}]`
-	if (value !== null && typeof value === 'object') {
-		return `{${Object.keys(value).sort().map((key) => `${JSON.stringify(key)}:${stableStringify(value[key])}`).join(',')}}`
-	}
-	return JSON.stringify(value)
-}
+import { stableStringify } from './utils.js'
 
 /** 生成用于宿主注册的完整定义对象与内容签名。 */
 function buildDefinition(preset, resolveSkills) {
@@ -73,15 +65,57 @@ export function createHotRegistrar(ctx, options = {}) {
 	}
 
 	/**
+	 * 把逐预设的技能解析收敛为「每次 sync 只扫一次盘」：
+	 * 先用本轮全部技能 ID 一次性解析并缓存，再按预设取子集，消除 N+1 磁盘扫描。
+	 *
+	 * @param enabledPresets - 本轮需要注册的预设。
+	 * @returns 与 `resolveSkills` 同形的解析函数；未配置解析器时返回 undefined。
+	 */
+	const createBatchSkillResolver = (enabledPresets) => {
+		if (typeof resolveSkills !== 'function') return undefined
+		let cache = null
+		let prefetchFailed = false
+		return (ids) => {
+			const wanted = Array.isArray(ids) ? ids : []
+			if (prefetchFailed) return resolveSkills(wanted)
+			if (!cache) {
+				const allIds = [...new Set(enabledPresets.flatMap((p) => (Array.isArray(p?.skills) ? p.skills : [])))]
+				try {
+					const res = resolveSkills(allIds)
+					const list = Array.isArray(res?.resolved) ? res.resolved : (Array.isArray(res) ? res : [])
+					cache = new Map()
+					for (const item of list) {
+						if (item && typeof item.id === 'string') cache.set(item.id, item)
+					}
+				} catch {
+					// 预取失败时退化为逐预设解析，行为与旧版一致
+					prefetchFailed = true
+					return resolveSkills(wanted)
+				}
+			}
+			const resolved = []
+			const missing = []
+			for (const id of wanted) {
+				const hit = cache.get(id)
+				if (hit) resolved.push(hit)
+				else missing.push(id)
+			}
+			return { resolved, missing }
+		}
+	}
+
+	/**
 	 * 把宿主注册表同步到最新预设清单（按 ID 增量 Diff）。
 	 *
 	 * @param presets - 最新完整预设数组（含停用项，内部自动过滤 enabled !== false）。
 	 */
 	function sync(presets) {
 		const enabled = (Array.isArray(presets) ? presets : []).filter((p) => p && p.enabled !== false)
+		// 单次同步周期内一次性预解析全部技能，消除逐预设重复扫盘的 N+1。
+		const resolveSkillsOnce = createBatchSkillResolver(enabled)
 		const desired = new Map()
 		for (const preset of enabled) {
-			desired.set(preset.id, buildDefinition(preset, resolveSkills))
+			desired.set(preset.id, buildDefinition(preset, resolveSkillsOnce))
 		}
 
 		// 仅在「首次引导」且没有任何进行中的增量步骤时，才直接同步发起首次注册，

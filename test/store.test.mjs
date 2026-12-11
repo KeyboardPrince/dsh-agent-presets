@@ -219,6 +219,27 @@ try {
 		await raceRegistrar.disposeAll()
 	}
 
+	// ── 3b2. HotPresetRegistrar 单次 sync 批量预解析技能（消除 N+1 扫盘）──
+	{
+		const calls = []
+		const batchRegistrar = createHotRegistrar({
+			agentPresets: { register: async () => async () => {} },
+			logger: { warn: () => {} },
+		}, {
+			resolveSkills: (ids) => {
+				calls.push(ids.slice())
+				return { resolved: ids.map((id) => ({ id, name: id, dirPath: '/tmp/' + id, body: '正文-' + id })), missing: [] }
+			},
+		})
+		await batchRegistrar.sync([
+			{ id: 's1', name: 'S1', description: 's', systemPrompt: 'S1', skills: ['a', 'b'], enabled: true },
+			{ id: 's2', name: 'S2', description: 's', systemPrompt: 'S2', skills: ['b', 'c'], enabled: true },
+		])
+		assert('HotPresetRegistrar 单次 sync 只解析一次全部技能（消除 N+1 扫盘）',
+			calls.length === 1 && calls[0].length === 3)
+		await batchRegistrar.disposeAll()
+	}
+
 	// ── 3c. 文件监听加固：钩子异常不产生未捕获拒绝 + 新建目录按需补挂监听 ──
 	{
 		const hookDir = join(rootTmp, 'watch-hook')

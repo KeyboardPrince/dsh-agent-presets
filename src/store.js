@@ -34,8 +34,12 @@ const TEAM_TRASH_PREFIX = 'team__'
 const SAFE_SEGMENT = /^[A-Za-z0-9._-]+$/
 const ID_PATTERN = /^[a-z][a-z0-9-]*$/
 
-/** 原子写盘并做写后读回对账，Windows 上对瞬态 EPERM/EBUSY 自动短暂重试。 */
-function atomicWriteVerified(filePath, content) {
+/**
+ * 原子写盘并做写后读回对账，Windows 上对瞬态 EPERM/EBUSY 自动短暂重试。
+ *
+ * 重试等待用定时器让出事件循环，不再同步忙等自旋占满主线程。
+ */
+async function atomicWriteVerified(filePath, content) {
 	const tmp = `${filePath}.${process.pid}.${Math.random().toString(36).slice(2, 8)}.tmp`
 	writeFileSync(tmp, content, 'utf8')
 	try {
@@ -49,7 +53,38 @@ function atomicWriteVerified(filePath, content) {
 			} catch (err) {
 				lastErr = err
 				if (err?.code !== 'EPERM' && err?.code !== 'EBUSY') throw err
-				// 极短自旋等待，避免把同步原子写入拆散
+				await new Promise((resolve) => setTimeout(resolve, 15 * (i + 1)))
+			}
+		}
+		if (!renamed) throw lastErr
+	} catch (err) {
+		try { unlinkSync(tmp) } catch { /* ignore */ }
+		throw err
+	}
+	const landed = readFileSync(filePath, 'utf8')
+	if (landed !== content) {
+		throw new Error(`写入后对账失败：磁盘文件内容与意图写入内容不一致（${basename(filePath)}）`)
+	}
+}
+
+/**
+ * 同步版原子写盘，仅供 `createPresetStore` 启动期的一次性迁移使用：
+ * 迁移必须在实例创建返回前同步完成，无法等待异步重试。
+ */
+function atomicWriteVerifiedSync(filePath, content) {
+	const tmp = `${filePath}.${process.pid}.${Math.random().toString(36).slice(2, 8)}.tmp`
+	writeFileSync(tmp, content, 'utf8')
+	try {
+		let renamed = false
+		let lastErr
+		for (let i = 0; i < 4; i++) {
+			try {
+				renameSync(tmp, filePath)
+				renamed = true
+				break
+			} catch (err) {
+				lastErr = err
+				if (err?.code !== 'EPERM' && err?.code !== 'EBUSY') throw err
 				const until = Date.now() + 15 * (i + 1)
 				while (Date.now() < until) { /* wait */ }
 			}
@@ -191,12 +226,12 @@ function countHistoryFiles(baseDir, id) {
 	}
 }
 
-function writeSnapshot(baseDir, id, rawContent) {
+async function writeSnapshot(baseDir, id, rawContent) {
 	const dir = join(baseDir, HISTORY_DIR, id)
 	ensureDir(dir)
 	const seq = Math.random().toString(36).slice(2, 6)
 	const versionId = `${formatTimestamp()}-${seq}`
-	atomicWriteVerified(join(dir, `${versionId}.md`), rawContent)
+	await atomicWriteVerified(join(dir, `${versionId}.md`), rawContent)
 	// 仅保留最近 MAX_HISTORY_PER_PRESET 个版本
 	try {
 		const files = readdirSync(dir).filter((f) => f.endsWith('.md')).sort()
@@ -210,12 +245,12 @@ function writeSnapshot(baseDir, id, rawContent) {
 	return versionId
 }
 
-function writeTrashEntry(baseDir, id, rawContent, prefix = '') {
+async function writeTrashEntry(baseDir, id, rawContent, prefix = '') {
 	const dir = join(baseDir, TRASH_DIR)
 	ensureDir(dir)
 	const seq = Math.random().toString(36).slice(2, 6)
 	const trashId = `${prefix}${id}__${formatTimestamp()}-${seq}`
-	atomicWriteVerified(join(dir, `${trashId}.md`), rawContent)
+	await atomicWriteVerified(join(dir, `${trashId}.md`), rawContent)
 	// 仅保留最近 MAX_TRASH_ITEMS 份回收站记录
 	try {
 		const files = readdirSync(dir)
@@ -297,11 +332,11 @@ export function createPresetStore(options) {
 			if (!team) continue
 			const target = join(userTeamsDir, `${team.id}.md`)
 			if (!existsSync(target)) {
-				atomicWriteVerified(target, serializeMarkdownTeam(team))
+				atomicWriteVerifiedSync(target, serializeMarkdownTeam(team))
 				migratedIds.push(team.id)
 			}
 		}
-		atomicWriteVerified(
+		atomicWriteVerifiedSync(
 			markerPath,
 			JSON.stringify({ migratedAt: new Date().toISOString(), ids: migratedIds }, null, 2) + '\n',
 		)
@@ -316,13 +351,13 @@ export function createPresetStore(options) {
 				if (!preset?.id || !ID_PATTERN.test(preset.id)) continue
 				const target = join(userDir, `${preset.id}.md`)
 				if (!existsSync(target)) {
-					atomicWriteVerified(target, serializeMarkdownPreset(preset))
+					atomicWriteVerifiedSync(target, serializeMarkdownPreset(preset))
 					migratedIds.push(preset.id)
 				}
 			}
 			const orderPath = join(userDir, ORDER_FILE)
 			if (!existsSync(orderPath)) {
-				atomicWriteVerified(orderPath, JSON.stringify(legacyPresets.map((p) => p.id), null, 2) + '\n')
+				atomicWriteVerifiedSync(orderPath, JSON.stringify(legacyPresets.map((p) => p.id), null, 2) + '\n')
 			}
 			atomicWriteVerified(
 				markerPath,
@@ -331,7 +366,7 @@ export function createPresetStore(options) {
 		}
 		const settingsPath = join(userDir, SETTINGS_FILE)
 		if (!existsSync(settingsPath) && typeof options.legacyOrchestration === 'boolean') {
-			atomicWriteVerified(settingsPath, JSON.stringify({ orchestration: options.legacyOrchestration }, null, 2) + '\n')
+			atomicWriteVerifiedSync(settingsPath, JSON.stringify({ orchestration: options.legacyOrchestration }, null, 2) + '\n')
 		}
 	}
 
@@ -489,7 +524,7 @@ export function createPresetStore(options) {
 					// 若本次属于原地改名，把旧版本留在 history 而不是进回收站
 					const isRenamed = Object.values(renamedFrom).includes(oldId)
 					if (!isRenamed) {
-						writeTrashEntry(dir, oldId, rawBefore)
+						await writeTrashEntry(dir, oldId, rawBefore)
 					}
 					unlinkSync(filePath)
 				}
@@ -513,7 +548,7 @@ export function createPresetStore(options) {
 					const oldDir = prevScope === 'workspace' && workspaceDir ? workspaceDir : userDir
 					const oldPath = join(oldDir, `${nextPreset.id}.md`)
 					if (existsSync(oldPath)) {
-						writeSnapshot(oldDir, nextPreset.id, readFileSync(oldPath, 'utf8'))
+						await writeSnapshot(oldDir, nextPreset.id, readFileSync(oldPath, 'utf8'))
 						unlinkSync(oldPath)
 					}
 				}
@@ -521,11 +556,11 @@ export function createPresetStore(options) {
 				const alreadyOnDisk = existsSync(targetPath) ? readFileSync(targetPath, 'utf8') : null
 				if (alreadyOnDisk !== serialized) {
 					if (alreadyOnDisk !== null) {
-						writeSnapshot(targetDir, nextPreset.id, alreadyOnDisk)
+						await writeSnapshot(targetDir, nextPreset.id, alreadyOnDisk)
 					} else if (oldPreset && prevScope === targetScope) {
-						writeSnapshot(targetDir, nextPreset.id, serializeMarkdownPreset(oldPreset))
+						await writeSnapshot(targetDir, nextPreset.id, serializeMarkdownPreset(oldPreset))
 					}
-					atomicWriteVerified(targetPath, serialized)
+					await atomicWriteVerified(targetPath, serialized)
 				}
 			}
 
@@ -533,7 +568,7 @@ export function createPresetStore(options) {
 			const renameEntries = Object.entries(renamedFrom).filter(([newId, oldId]) => newId && oldId && newId !== oldId)
 			if (renameEntries.length > 0) {
 				const oldToNew = new Map(renameEntries.map(([newId, oldId]) => [oldId, newId]))
-				const cascadeInMap = (entriesMap) => {
+				const cascadeInMap = async (entriesMap) => {
 					for (const entry of entriesMap.values()) {
 						let touched = false
 						const nextMembers = (entry.team.members || []).map((m) => {
@@ -543,17 +578,17 @@ export function createPresetStore(options) {
 							return { ...m, presetId: mapped }
 						})
 						if (touched) {
-							atomicWriteVerified(entry.filePath, serializeMarkdownTeam({ ...entry.team, members: nextMembers }))
+							await atomicWriteVerified(entry.filePath, serializeMarkdownTeam({ ...entry.team, members: nextMembers }))
 						}
 					}
 				}
-				cascadeInMap(userTeamEntries)
-				cascadeInMap(workspaceTeamEntries)
+				await cascadeInMap(userTeamEntries)
+				await cascadeInMap(workspaceTeamEntries)
 			}
 
 			// 4. 写顺序索引
 			const nextOrder = nextList.map((p) => p.id)
-			atomicWriteVerified(join(userDir, ORDER_FILE), JSON.stringify(nextOrder, null, 2) + '\n')
+			await atomicWriteVerified(join(userDir, ORDER_FILE), JSON.stringify(nextOrder, null, 2) + '\n')
 
 			loadFromDisk()
 			suppressWatchUntil = Date.now() + 250
@@ -615,7 +650,7 @@ export function createPresetStore(options) {
 					const rawBefore = readFileSync(filePath, 'utf8')
 					const isRenamed = Object.values(renamedFrom).includes(oldId)
 					if (!isRenamed) {
-						writeTrashEntry(trashRoot, oldId, rawBefore, TEAM_TRASH_PREFIX)
+						await writeTrashEntry(trashRoot, oldId, rawBefore, TEAM_TRASH_PREFIX)
 					}
 					unlinkSync(filePath)
 				}
@@ -641,11 +676,11 @@ export function createPresetStore(options) {
 
 				const alreadyOnDisk = existsSync(targetPath) ? readFileSync(targetPath, 'utf8') : null
 				if (alreadyOnDisk !== serialized) {
-					atomicWriteVerified(targetPath, serialized)
+					await atomicWriteVerified(targetPath, serialized)
 				}
 			}
 
-			atomicWriteVerified(join(userDir, TEAMS_ORDER_FILE), JSON.stringify(nextList.map((t) => t.id), null, 2) + '\n')
+			await atomicWriteVerified(join(userDir, TEAMS_ORDER_FILE), JSON.stringify(nextList.map((t) => t.id), null, 2) + '\n')
 
 			loadFromDisk()
 			suppressWatchUntil = Date.now() + 250
@@ -668,7 +703,7 @@ export function createPresetStore(options) {
 			if (typeof policyOptions.customPrompt === 'string') {
 				next.customOrchestrationPrompt = policyOptions.customPrompt.trim()
 			}
-			atomicWriteVerified(settingsPath, JSON.stringify(next, null, 2) + '\n')
+			await atomicWriteVerified(settingsPath, JSON.stringify(next, null, 2) + '\n')
 			orchestration = enabled
 			if (typeof next.orchestrationPolicy === 'string') orchestrationPolicy = next.orchestrationPolicy
 			if (typeof next.customOrchestrationPrompt === 'string') customOrchestrationPrompt = next.customOrchestrationPrompt
@@ -764,9 +799,9 @@ export function createPresetStore(options) {
 			const targetPath = join(found.dir, `${id}.md`)
 			suppressWatchUntil = Date.now() + 400
 			if (existsSync(targetPath)) {
-				writeSnapshot(found.dir, id, readFileSync(targetPath, 'utf8'))
+				await writeSnapshot(found.dir, id, readFileSync(targetPath, 'utf8'))
 			}
-			atomicWriteVerified(targetPath, serializeMarkdownPreset(validated.value))
+			await atomicWriteVerified(targetPath, serializeMarkdownPreset(validated.value))
 			loadFromDisk()
 			suppressWatchUntil = Date.now() + 250
 			await onChangeHook?.(presets)
@@ -864,7 +899,7 @@ export function createPresetStore(options) {
 					throw new Error(`预设团队 ${team.id} 已存在；如需覆盖恢复请传 overwrite: true。`)
 				}
 				suppressWatchUntil = Date.now() + 400
-				atomicWriteVerified(targetPath, serializeMarkdownTeam(team))
+				await atomicWriteVerified(targetPath, serializeMarkdownTeam(team))
 				try { unlinkSync(found.trashPath) } catch { /* ignore */ }
 				loadFromDisk()
 				suppressWatchUntil = Date.now() + 250
@@ -884,9 +919,9 @@ export function createPresetStore(options) {
 			}
 			suppressWatchUntil = Date.now() + 400
 			if (existsSync(targetPath)) {
-				writeSnapshot(found.dir, preset.id, readFileSync(targetPath, 'utf8'))
+				await writeSnapshot(found.dir, preset.id, readFileSync(targetPath, 'utf8'))
 			}
-			atomicWriteVerified(targetPath, serializeMarkdownPreset(preset))
+			await atomicWriteVerified(targetPath, serializeMarkdownPreset(preset))
 			try { unlinkSync(found.trashPath) } catch { /* ignore */ }
 			loadFromDisk()
 			suppressWatchUntil = Date.now() + 250

@@ -29,7 +29,8 @@ import { createPresetStore } from './src/store.js'
 import { buildPresetTeamRefsMap, compileTeamDispatchPlan, diagnoseTeamHealth, formatTeamCatalogLine, TEAM_MODES, validateTeam } from './src/teams.js'
 import { createTelemetry } from './src/telemetry.js'
 import { extractTemplateVars, renderTemplate } from './src/template.js'
-import { buildPresetPlugins, classifyToolCapabilities, presetKey } from './src/tools-map.js'
+import { buildPresetPlugins, classifyToolCapabilities, isStaticOutputContract } from './src/tools-map.js'
+import { dispatchSingleActivation, stableStringify } from './src/utils.js'
 import { buildWorkflowExecutionPlan, createWorkflowStore } from './src/workflows.js'
 
 export { Config }
@@ -428,15 +429,6 @@ export function verifyLandedPresets(intended, landed) {
 	if (stableStringify(intended) === stableStringify(landed)) return null
 	const ids = (list) => list.map((item) => item?.id).join(', ')
 	return `配置写入后对账失败：磁盘上实际是 ${landed.length} 份预设（${ids(landed)}），本次意图是 ${intended.length} 份（${ids(intended)}）。写入可能丢失，请重试一次。`
-}
-
-/** 键序无关的稳定序列化，避免 YAML 往返后键顺序不同造成误报。 */
-function stableStringify(value) {
-	if (Array.isArray(value)) return `[${value.map(stableStringify).join(',')}]`
-	if (value !== null && typeof value === 'object') {
-		return `{${Object.keys(value).sort().map((key) => `${JSON.stringify(key)}:${stableStringify(value[key])}`).join(',')}}`
-	}
-	return JSON.stringify(value)
 }
 
 /** 带自动清理定时器的异步超时包装，避免慢 Provider 挂死事件循环或阻塞面板首屏。 */
@@ -1776,39 +1768,11 @@ export function buildWorkflowTool(ctx, workflowStore, presetsOrGetter, telemetry
 							vars: args.vars,
 						})
 						if (!compiled.ok) return { preset_id: item.preset_id, ok: false, message: compiled.message }
-						const startedAt = Date.now()
-						try {
-							const activation = await ctx.subagents.startActivation({
-								provider: 'spawn',
-								label: compiled.label,
-								prompt: [{ type: 'text', text: compiled.promptText }],
-								parent: exec?.agent,
-								signal: exec?.signal,
-								delivery: 'parent',
-								maxDepth: ctx.subagents.resolveMaxDepth(),
-								agentPreset: presetKey(preset.id),
-								agentOptions: compiled.agentOptions,
-							})
-							telemetry?.record({
-								presetId: preset.id,
-								status: 'ok',
-								durationMs: Date.now() - startedAt,
-								label: compiled.label,
-								model: preset.model,
-								taskPreview: item.task_scope,
-							})
-							return { preset_id: item.preset_id, ok: true, name: activation.name, sessionId: activation.childId }
-						} catch (error) {
-							telemetry?.record({
-								presetId: preset.id,
-								status: 'failed',
-								durationMs: Date.now() - startedAt,
-								label: compiled.label,
-								errorCode: 'dispatch_failed',
-								taskPreview: item.task_scope,
-							})
-							return { preset_id: item.preset_id, ok: false, message: String(error?.message ?? error) }
-						}
+						const result = await dispatchSingleActivation(ctx, telemetry, preset, compiled, {
+							exec,
+							taskPreview: item.task_scope,
+						})
+						return { preset_id: item.preset_id, ...result }
 					}))
 					return {
 						...plan,
@@ -1938,51 +1902,15 @@ export function buildDispatchTeamTool(ctx, teamsOrGetter, presetsOrGetter, telem
 						message: compiled.message,
 					}
 				}
-				const startedAt = Date.now()
-				try {
-					const activation = await ctx.subagents.startActivation({
-						provider: 'spawn',
-						label: compiled.label,
-						prompt: [{ type: 'text', text: compiled.promptText }],
-						parent: exec?.agent,
-						signal: exec?.signal,
-						delivery: 'parent',
-						maxDepth: ctx.subagents.resolveMaxDepth(),
-						agentPreset: presetKey(preset.id),
-						agentOptions: compiled.agentOptions,
-					})
-					telemetry?.record({
-						presetId: preset.id,
-						status: 'ok',
-						durationMs: Date.now() - startedAt,
-						label: compiled.label,
-						model: preset.model,
-						taskPreview: item.task_scope,
-					})
-					return {
-						memberId: item.memberId,
-						preset_id: item.preset_id,
-						label: compiled.label,
-						ok: true,
-						name: activation.name,
-						sessionId: activation.childId,
-					}
-				} catch (error) {
-					telemetry?.record({
-						presetId: preset.id,
-						status: 'failed',
-						durationMs: Date.now() - startedAt,
-						label: compiled.label,
-						errorCode: 'dispatch_failed',
-						taskPreview: item.task_scope,
-					})
-					return {
-						memberId: item.memberId,
-						preset_id: item.preset_id,
-						label: compiled.label,
-						ok: false,
-						message: String(error?.message ?? error),
-					}
+				const result = await dispatchSingleActivation(ctx, telemetry, preset, compiled, {
+					exec,
+					taskPreview: item.task_scope,
+				})
+				return {
+					memberId: item.memberId,
+					preset_id: item.preset_id,
+					label: compiled.label,
+					...result,
 				}
 			}))
 
@@ -2273,45 +2201,18 @@ export function buildDispatchTool(ctx, presetsOrGetter, telemetry) {
 			}
 			const compiled = compileDispatchTask(preset, args)
 			if (!compiled.ok) return compiled
-			const startedAt = Date.now()
-			try {
-				const activation = await ctx.subagents.startActivation({
-					provider: 'spawn', // 空白上下文子智能体；fork 不支持挂预设，已砍
-					label: compiled.label,
-					prompt: [{ type: 'text', text: compiled.promptText }],
-					parent: exec?.agent,
-					signal: exec?.signal,
-					delivery: 'parent', // 完成通知发给主会话
-					maxDepth: ctx.subagents.resolveMaxDepth(), // 跟随 Host 当前设置，不绕过 0 / 1 限制
-					agentPreset: presetKey(preset.id),
-					agentOptions: compiled.agentOptions,
-				})
-				telemetry?.record({
-					presetId: preset.id,
-					status: 'ok',
-					durationMs: Date.now() - startedAt,
-					label: compiled.label,
-					model: args.model_override || preset.model,
-					taskPreview: args.task_scope,
-				})
-				return {
-					ok: true,
-					name: activation.name,
-					label: compiled.label,
-					sessionId: activation.childId,
-					message: '子智能体已开始工作。完成后会自动收到通知；可用 send_message 按名称或 Session ID 沟通。',
-				}
-			} catch (error) {
-				telemetry?.record({
-					presetId: preset.id,
-					status: 'failed',
-					durationMs: Date.now() - startedAt,
-					label: compiled.label,
-					model: args.model_override || preset.model,
-					errorCode: 'dispatch_failed',
-					taskPreview: args.task_scope,
-				})
-				return { ok: false, code: 'dispatch_failed', message: String(error?.message ?? error) }
+			const result = await dispatchSingleActivation(ctx, telemetry, preset, compiled, {
+				exec,
+				taskPreview: args.task_scope,
+				model: args.model_override || preset.model,
+			})
+			if (!result.ok) return result
+			return {
+				ok: true,
+				name: result.name,
+				label: compiled.label,
+				sessionId: result.sessionId,
+				message: '子智能体已开始工作。完成后会自动收到通知；可用 send_message 按名称或 Session ID 沟通。',
 			}
 		},
 	}
@@ -2393,7 +2294,8 @@ export function compileDispatchTask(preset, args) {
 	if (criteria.length > 0) {
 		promptParts.push('', '# 验收标准', ...criteria.map((c, idx) => `${idx + 1}. ${c}`))
 	}
-	if (contractRender.text.trim() !== '') {
+	// 静态契约已由 persona 注入，任务侧不再重复拼接；模板契约只在这里渲染后出现一次。
+	if (contractRender.text.trim() !== '' && !isStaticOutputContract(preset.outputContract)) {
 		promptParts.push('', '# 交付契约', contractRender.text.trim())
 	}
 
