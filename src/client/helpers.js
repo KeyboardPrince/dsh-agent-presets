@@ -277,3 +277,27 @@ function formatTeamFlowLine(team, presets, health, meta) {
 	}
 	return parts.join(' · ')
 }
+
+/** 模板库界面偏好：跨弹窗开关、跨重启保留；localStorage 不可用时静默降级为内存态。 */
+const STARTER_PREF_KEY = 'dsh-agent-presets:starter-prefs'
+
+function readStarterPrefs() {
+	try {
+		if (typeof window === 'undefined' || !window.localStorage) return {}
+		const raw = window.localStorage.getItem(STARTER_PREF_KEY)
+		const parsed = raw ? JSON.parse(raw) : null
+		return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : {}
+	} catch {
+		return {}
+	}
+}
+
+function writeStarterPrefs(next) {
+	try {
+		if (typeof window === 'undefined' || !window.localStorage) return false
+		window.localStorage.setItem(STARTER_PREF_KEY, JSON.stringify(next))
+		return true
+	} catch {
+		return false
+	}
+}

@@ -75,4 +75,10 @@ assert('规范 5.3/5.7/6.1：包含原生分段控件、28px 对话框与主页�
 assert('文案洁癖：i18n 中英文文案不含 em-dash（—）', !i18nSrc.includes('—'))
 assert('规范 0.4：client.js 不引入 react-dom', !/require\(['"]react-dom['"]\)/.test(clientSrc))
 
+// 10. 模板库两处 UI 缺陷的回归哨兵（真实行为由浏览器沙箱回路验证，这里只防回退）
+assert('模板库「隐藏已导入」不得退回弹窗局部 state（否则重开必复位）',
+	!/const \[hideImported, setHideImported\] = useState/.test(clientSrc))
+assert('下拉菜单限高常量仍在生效（防长列表顶满视口盖住对话框页脚）',
+	/MENU_MAX_HEIGHT = \d+/.test(clientSrc) && /Math\.min\(vh - 96, MENU_MAX_HEIGHT\)/.test(clientSrc))
+
 console.log('done')

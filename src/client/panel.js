@@ -367,7 +367,9 @@ function StarterGalleryDialog(props) {
 	const [tab, setTab] = useState(props.initialTab === 'teams' ? 'teams' : 'presets')
 	const [query, setQuery] = useState('')
 	const [category, setCategory] = useState(STARTER_CATEGORY_ALL)
-	const [hideImported, setHideImported] = useState(false)
+	// 「隐藏已导入」由主面板持有并持久化：弹窗是条件挂载，局部 state 每次重开都会复位。
+	const hideImported = props.hideImported === true
+	const setHideImported = typeof props.onChangeHideImported === 'function' ? props.onChangeHideImported : () => {}
 	const [activeId, setActiveId] = useState('')
 	const [selected, setSelected] = useState(() => new Set())
 	const [selectedTeams, setSelectedTeams] = useState(() => new Set())
@@ -633,7 +635,7 @@ function StarterGalleryDialog(props) {
 						checked: hideImported,
 						disabled: busy,
 						label: t('starterHideImported'),
-						onChange: () => setHideImported((v) => !v),
+						onChange: () => setHideImported(!hideImported),
 					}),
 					h('span', null, t('starterHideImported')),
 				),
@@ -792,6 +794,14 @@ function Panel() {
 	const [trashOpen, setTrashOpen] = useState(false)
 	const [starterOpen, setStarterOpen] = useState(false)
 	const [starterTab, setStarterTab] = useState('presets')
+	const [starterPrefs, setStarterPrefs] = useState(readStarterPrefs)
+	const setHideImported = useCallback((value) => {
+		setStarterPrefs((old) => {
+			const next = { ...old, hideImported: value === true }
+			writeStarterPrefs(next)
+			return next
+		})
+	}, [])
 	const [deleteDialog, setDeleteDialog] = useState(null)
 	const [toast, setToast] = useState(null)
 	const toastSeq = useRef(0)
@@ -1095,6 +1105,8 @@ function Panel() {
 			startersByLang: state.startersByLang,
 			starterTeamsByLang: state.starterTeamsByLang,
 			initialTab: starterTab,
+			hideImported: starterPrefs.hideImported === true,
+			onChangeHideImported: setHideImported,
 			existingIds: state.presets.map((p) => p.id),
 			existingTeamIds: state.teams.map((x) => x.id),
 			enabledCount: state.presets.filter((p) => p.enabled !== false).length,

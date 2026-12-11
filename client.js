@@ -2740,6 +2740,30 @@ window.__ModuleLoader__.load({
 			return parts.join(' · ')
 		}
 
+		/** 模板库界面偏好：跨弹窗开关、跨重启保留；localStorage 不可用时静默降级为内存态。 */
+		const STARTER_PREF_KEY = 'dsh-agent-presets:starter-prefs'
+
+		function readStarterPrefs() {
+			try {
+				if (typeof window === 'undefined' || !window.localStorage) return {}
+				const raw = window.localStorage.getItem(STARTER_PREF_KEY)
+				const parsed = raw ? JSON.parse(raw) : null
+				return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : {}
+			} catch {
+				return {}
+			}
+		}
+
+		function writeStarterPrefs(next) {
+			try {
+				if (typeof window === 'undefined' || !window.localStorage) return false
+				window.localStorage.setItem(STARTER_PREF_KEY, JSON.stringify(next))
+				return true
+			} catch {
+				return false
+			}
+		}
+
 		// ── components.js ─────────────────────────────────────────────
 		/** 统一线条图标集（1.75 线宽，chevron / menuCheck 对齐宿主 5.5 规格）。 */
 		function Icon(props) {
@@ -3073,6 +3097,9 @@ window.__ModuleLoader__.load({
 			)
 		}
 
+		/** 下拉菜单高度上限（px）：超出即内部滚动，避免长列表顶满视口、盖住对话框页脚。 */
+		const MENU_MAX_HEIGHT = 320
+
 		/** 自绘下拉菜单（5.5，z-index 100，视口 12px 夹取 + 内置搜索框）。 */
 		function OptionSelect(props) {
 			const [open, setOpen] = useState(false)
@@ -3119,7 +3146,7 @@ window.__ModuleLoader__.load({
 				const vh = window.innerHeight
 				const tRect = trigger.getBoundingClientRect()
 				const minWidth = Math.min(tRect.width, Math.max(144, vw - margin * 2))
-				const maxHeight = Math.max(140, vh - 96)
+				const maxHeight = Math.max(140, Math.min(vh - 96, MENU_MAX_HEIGHT))
 				const mRect = menu.getBoundingClientRect()
 				const menuW = Math.max(mRect.width || minWidth, minWidth)
 				const menuH = Math.min(mRect.height || 260, maxHeight)
@@ -4890,7 +4917,9 @@ window.__ModuleLoader__.load({
 			const [tab, setTab] = useState(props.initialTab === 'teams' ? 'teams' : 'presets')
 			const [query, setQuery] = useState('')
 			const [category, setCategory] = useState(STARTER_CATEGORY_ALL)
-			const [hideImported, setHideImported] = useState(false)
+			// 「隐藏已导入」由主面板持有并持久化：弹窗是条件挂载，局部 state 每次重开都会复位。
+			const hideImported = props.hideImported === true
+			const setHideImported = typeof props.onChangeHideImported === 'function' ? props.onChangeHideImported : () => {}
 			const [activeId, setActiveId] = useState('')
 			const [selected, setSelected] = useState(() => new Set())
 			const [selectedTeams, setSelectedTeams] = useState(() => new Set())
@@ -5156,7 +5185,7 @@ window.__ModuleLoader__.load({
 								checked: hideImported,
 								disabled: busy,
 								label: t('starterHideImported'),
-								onChange: () => setHideImported((v) => !v),
+								onChange: () => setHideImported(!hideImported),
 							}),
 							h('span', null, t('starterHideImported')),
 						),
@@ -5315,6 +5344,14 @@ window.__ModuleLoader__.load({
 			const [trashOpen, setTrashOpen] = useState(false)
 			const [starterOpen, setStarterOpen] = useState(false)
 			const [starterTab, setStarterTab] = useState('presets')
+			const [starterPrefs, setStarterPrefs] = useState(readStarterPrefs)
+			const setHideImported = useCallback((value) => {
+				setStarterPrefs((old) => {
+					const next = { ...old, hideImported: value === true }
+					writeStarterPrefs(next)
+					return next
+				})
+			}, [])
 			const [deleteDialog, setDeleteDialog] = useState(null)
 			const [toast, setToast] = useState(null)
 			const toastSeq = useRef(0)
@@ -5618,6 +5655,8 @@ window.__ModuleLoader__.load({
 					startersByLang: state.startersByLang,
 					starterTeamsByLang: state.starterTeamsByLang,
 					initialTab: starterTab,
+					hideImported: starterPrefs.hideImported === true,
+					onChangeHideImported: setHideImported,
 					existingIds: state.presets.map((p) => p.id),
 					existingTeamIds: state.teams.map((x) => x.id),
 					enabledCount: state.presets.filter((p) => p.enabled !== false).length,

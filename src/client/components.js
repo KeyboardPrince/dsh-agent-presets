@@ -330,6 +330,9 @@ function ModalDialog(props) {
 	)
 }
 
+/** 下拉菜单高度上限（px）：超出即内部滚动，避免长列表顶满视口、盖住对话框页脚。 */
+const MENU_MAX_HEIGHT = 320
+
 /** 自绘下拉菜单（5.5，z-index 100，视口 12px 夹取 + 内置搜索框）。 */
 function OptionSelect(props) {
 	const [open, setOpen] = useState(false)
@@ -376,7 +379,7 @@ function OptionSelect(props) {
 		const vh = window.innerHeight
 		const tRect = trigger.getBoundingClientRect()
 		const minWidth = Math.min(tRect.width, Math.max(144, vw - margin * 2))
-		const maxHeight = Math.max(140, vh - 96)
+		const maxHeight = Math.max(140, Math.min(vh - 96, MENU_MAX_HEIGHT))
 		const mRect = menu.getBoundingClientRect()
 		const menuW = Math.max(mRect.width || minWidth, minWidth)
 		const menuH = Math.min(mRect.height || 260, maxHeight)
