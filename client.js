@@ -3810,7 +3810,7 @@ window.__ModuleLoader__.load({
 		 * - 点选后优先调用宿主传入的插字回调，其次写入当前对话框 textarea/contenteditable 并聚焦，
 		 *   最后兜底复制到剪贴板并弹轻提示，绝不侵入宿主发送流程。
 		 */
-		function insertIntoComposer(text, slotProps) {
+		async function insertIntoComposer(text, slotProps) {
 			if (slotProps) {
 				for (const fnName of ['insertText', 'appendText', 'onInsertText', 'setInputValue']) {
 					if (typeof slotProps[fnName] === 'function') {
@@ -3857,7 +3857,8 @@ window.__ModuleLoader__.load({
 			}
 			if (typeof navigator !== 'undefined' && navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
 				try {
-					void navigator.clipboard.writeText(text)
+					// 必须 await：写入是异步的，失败会 reject，不能误报为已复制。
+					await navigator.clipboard.writeText(text)
 					return 'copied'
 				} catch { /* ignore */ }
 			}
@@ -3972,17 +3973,17 @@ window.__ModuleLoader__.load({
 				!kw ? teams : teams.filter((tm) => tm.id.toLowerCase().includes(kw) || tm.name.toLowerCase().includes(kw) || (tm.description || '').toLowerCase().includes(kw))
 			), [teams, kw])
 
-			const pickPreset = (p) => {
+			const pickPreset = async (p) => {
 				const text = t('composerPresetPrefix', { name: p.name, id: p.id })
-				const res = insertIntoComposer(text, props)
+				const res = await insertIntoComposer(text, props)
 				setOpen(false)
 				if (res === 'copied') showToast(t('composerCopiedToast', { name: p.name }))
 				else if (res === 'inserted') showToast(t('composerInsertedToast', { name: p.name }))
 			}
 
-			const pickTeam = (tm) => {
+			const pickTeam = async (tm) => {
 				const text = t('composerTeamPrefix', { name: tm.name, id: tm.id })
-				const res = insertIntoComposer(text, props)
+				const res = await insertIntoComposer(text, props)
 				setOpen(false)
 				if (res === 'copied') showToast(t('composerCopiedToast', { name: tm.name }))
 				else if (res === 'inserted') showToast(t('composerInsertedToast', { name: tm.name }))
@@ -4171,6 +4172,8 @@ window.__ModuleLoader__.load({
 					const defaults = {}
 					for (const m of res.inspection.unavailableModels || []) defaults[m] = ''
 					setModelMap(defaults)
+					// 含高危项（如任意 extraPlugins 插件行）时默认勾选剥离，防止无意导入越权插件
+					setStripHighRisk(res.inspection?.hasHighRisk === true)
 				} catch (err) {
 					setError(String(err.message || err))
 				} finally {
@@ -4465,8 +4468,11 @@ window.__ModuleLoader__.load({
 			useEffect(() => {
 				const onKey = (e) => {
 					if (editingPreset || editingTeam || packOpen || trashOpen || deleteDialog) return
-					const tag = document.activeElement && document.activeElement.tagName
+					const activeEl = document.activeElement
+					const tag = activeEl && activeEl.tagName
 					if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return
+					// 富文本输入框（contenteditable）里敲 / 1 2 属于正常输入，不能劫持
+					if (activeEl && activeEl.isContentEditable) return
 					if (e.key === '/' && !e.ctrlKey && !e.metaKey && !e.altKey) {
 						e.preventDefault()
 						searchInputRef.current?.focus()

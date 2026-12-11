@@ -240,6 +240,11 @@ try {
 		assert('存在停用或缺失成员的波次拒绝派发并给出清晰提示',
 			wave3.ok === false && wave3.code === 'team_members_unavailable')
 
+		// 调用方当次传入的 goal 原样透传，不做模板渲染（团队静态字段仍渲染）
+		const rawGoalPlan = compileTeamDispatchPlan(staged, allPresets, { goal: '请修改 {{ user.name }} 的登录' })
+		assert('团队 goal 原样透传，不对调用方文本做模板渲染',
+			rawGoalPlan.ok === true && rawGoalPlan.targetDispatches[0].task_scope.includes('{{ user.name }}'))
+
 		// 旧版 _workflows.json 无损转换
 		const converted = convertWorkflowToTeam({
 			id: 'legacy-wf',

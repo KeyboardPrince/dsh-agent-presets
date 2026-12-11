@@ -44,6 +44,10 @@ export function createHotRegistrar(ctx, options = {}) {
 	/** @type {Map<string, { signature: string, pending: Promise<(() => unknown) | undefined> }>} */
 	const active = new Map()
 	let disposed = false
+	/** 是否已经走过一次「首次同步注册」快速路径。 */
+	let bootstrapped = false
+	/** 正在执行中的增量步骤数（含排队中尚未开始的由队列顺序保证）。 */
+	let pendingSteps = 0
 	let queue = Promise.resolve()
 
 	const disposeEntry = async (id, entry) => {
@@ -80,9 +84,12 @@ export function createHotRegistrar(ctx, options = {}) {
 			desired.set(preset.id, buildDefinition(preset, resolveSkills))
 		}
 
-		// 若尚未有任何活跃注册且没有队列积压，直接同步发起首次注册，
+		// 仅在「首次引导」且没有任何进行中的增量步骤时，才直接同步发起首次注册，
 		// 保持与旧版 apply() 首次注册完全一致的同步占坑行为。
-		if (!disposed && active.size === 0 && desired.size > 0) {
+		// 一旦出现过排队步骤（哪怕它正在异步注销旧实例、此时 active 恰好为空），
+		// 后续一律走串行队列，避免新版本注册与旧实例注销重叠。
+		if (!disposed && !bootstrapped && pendingSteps === 0 && active.size === 0 && desired.size > 0) {
+			bootstrapped = true
 			const initialEntries = []
 			for (const [id, { definition, signature }] of desired.entries()) {
 				const pending = startRegister(id, definition)
@@ -94,7 +101,7 @@ export function createHotRegistrar(ctx, options = {}) {
 			return queue
 		}
 
-		const step = async () => {
+		const runStep = async () => {
 			if (disposed) return
 			// 1. 先移除已删除或已停用的预设
 			const toRemove = []
@@ -124,6 +131,15 @@ export function createHotRegistrar(ctx, options = {}) {
 				})())
 			}
 			if (tasks.length > 0) await Promise.all(tasks)
+		}
+
+		const step = async () => {
+			pendingSteps += 1
+			try {
+				await runStep()
+			} finally {
+				pendingSteps -= 1
+			}
 		}
 
 		queue = queue.then(step, step)

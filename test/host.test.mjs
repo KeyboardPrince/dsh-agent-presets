@@ -103,6 +103,20 @@ function dispatchHarness() {
 		clearedEffort.ok === true && calls[2]?.agentOptions?.reasoningEffort === undefined)
 }
 
+// 宿主未提供 exec 上下文时不能因 exec.agent / exec.signal 抛错。
+{
+	const { tool, calls } = dispatchHarness()
+	let noExec
+	let noExecThrew = false
+	try {
+		noExec = await tool.execute({ preset_id: 'p', task_scope: '无 exec 上下文' })
+	} catch {
+		noExecThrew = true
+	}
+	assert('dispatch_preset_agent 缺少 exec 上下文时可选链降级不抛错',
+		!noExecThrew && noExec?.ok === true && calls.length === 1 && calls[0].parent === undefined && calls[0].signal === undefined)
+}
+
 function fakeAgent(id, origin) {
 	const state = { count: 0 }
 	const ctx = {

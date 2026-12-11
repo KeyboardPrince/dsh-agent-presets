@@ -2250,7 +2250,7 @@ export function buildDispatchTool(ctx, presetsOrGetter, telemetry) {
 			vars: {
 				type: 'object',
 				additionalProperties: { type: 'string' },
-				description: '可选模板变量表（如 { "language": "TypeScript", "target_dir": "src/api" }），用于替换提示词/任务/交付契约里的 {{var}} 占位符。',
+				description: '可选模板变量表（如 { "language": "TypeScript", "target_dir": "src/api" }），只用于替换预设自身的系统提示词与交付契约里的 {{var}} 占位符；本次传入的 task_scope / context 原样透传，不做替换。',
 			},
 		},
 		output: {
@@ -2279,8 +2279,8 @@ export function buildDispatchTool(ctx, presetsOrGetter, telemetry) {
 					provider: 'spawn', // 空白上下文子智能体；fork 不支持挂预设，已砍
 					label: compiled.label,
 					prompt: [{ type: 'text', text: compiled.promptText }],
-					parent: exec.agent,
-					signal: exec.signal,
+					parent: exec?.agent,
+					signal: exec?.signal,
 					delivery: 'parent', // 完成通知发给主会话
 					maxDepth: ctx.subagents.resolveMaxDepth(), // 跟随 Host 当前设置，不绕过 0 / 1 限制
 					agentPreset: presetKey(preset.id),
@@ -2318,8 +2318,11 @@ export function buildDispatchTool(ctx, presetsOrGetter, telemetry) {
 }
 
 /**
- * 统一编译派发任务（模板变量替换、按次模型/思考强度覆盖、文件与验收标准拼接），
+ * 统一编译派发任务（预设自身模板变量替换、按次模型/思考强度覆盖、文件与验收标准拼接），
  * 供 dispatch_preset_agent 与编辑器 Playground 试跑复用同一套逻辑。
+ *
+ * 变量渲染只作用于 `preset.systemPrompt` 与 `preset.outputContract`；
+ * 调用方本次传入的 `task_scope` / `context` 原样透传，不做替换。
  */
 export function compileDispatchTask(preset, args) {
 	let effectiveModel = preset.model
@@ -2344,10 +2347,13 @@ export function compileDispatchTask(preset, args) {
 	}
 
 	const varsInput = args.vars && typeof args.vars === 'object' ? args.vars : {}
+	// 只对预设自身模板（systemPrompt / outputContract）做变量渲染与必填校验；
+	// 调用方本次传入的 task_scope / context 原样透传，避免误伤 Mustache / Vue / GitHub Actions
+	// 等同名占位符，或静默改写用户贴进来的代码片段。
 	const sysRender = renderTemplate(preset.systemPrompt || '', varsInput)
 	const contractRender = renderTemplate(preset.outputContract || '', varsInput)
-	const scopeRender = renderTemplate(args.task_scope || '', varsInput)
-	const ctxRender = renderTemplate(args.context || '', varsInput)
+	const scopeText = typeof args.task_scope === 'string' ? args.task_scope : ''
+	const ctxText = typeof args.context === 'string' ? args.context : ''
 	const missing = [...new Set([...sysRender.missing, ...contractRender.missing])]
 	if (missing.length > 0) {
 		return {
@@ -2377,9 +2383,9 @@ export function compileDispatchTask(preset, args) {
 			'',
 		)
 	}
-	promptParts.push('# 本次任务', scopeRender.text)
-	if (ctxRender.text.trim() !== '') {
-		promptParts.push('', '# 背景信息', ctxRender.text)
+	promptParts.push('# 本次任务', scopeText)
+	if (ctxText.trim() !== '') {
+		promptParts.push('', '# 背景信息', ctxText)
 	}
 	if (files.length > 0) {
 		promptParts.push('', '# 重点关注文件', ...files.map((f) => `- ${f}`))

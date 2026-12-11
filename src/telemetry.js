@@ -15,6 +15,11 @@ const TELEMETRY_FILE = '_telemetry.jsonl'
 const MAX_RECORDS = 1000
 const STALE_DAYS_MS = 30 * 24 * 60 * 60 * 1000
 
+/** 时间戳必须是有限数且能被 Date 解析，否则统计阶段 `toISOString()` 会抛 RangeError。 */
+function isValidTs(ts) {
+	return Number.isFinite(ts) && !Number.isNaN(new Date(ts).getTime())
+}
+
 /**
  * 创建本地遥测记录器。
  *
@@ -43,7 +48,8 @@ export function createTelemetry(options = {}) {
 				if (!trimmed) continue
 				try {
 					const item = JSON.parse(trimmed)
-					if (item && typeof item.presetId === 'string') parsed.push(item)
+					// 跳过脏时间戳行，避免统计时 new Date(...).toISOString() 抛 RangeError
+					if (item && typeof item.presetId === 'string' && isValidTs(item.ts)) parsed.push(item)
 				} catch { /* skip malformed line */ }
 			}
 			records = parsed.slice(-maxRecords)
@@ -65,7 +71,7 @@ export function createTelemetry(options = {}) {
 	function record(event) {
 		if (!event || typeof event.presetId !== 'string' || event.presetId === '') return
 		const entry = {
-			ts: typeof event.ts === 'number' ? event.ts : now(),
+			ts: isValidTs(event.ts) ? event.ts : now(),
 			presetId: event.presetId,
 			status: event.status === 'failed' ? 'failed' : 'ok',
 			durationMs: Number.isFinite(event.durationMs) ? Math.max(0, Math.round(event.durationMs)) : 0,
@@ -75,7 +81,8 @@ export function createTelemetry(options = {}) {
 			...(typeof event.taskPreview === 'string' && event.taskPreview ? { taskPreview: event.taskPreview.slice(0, 140) } : {}),
 		}
 		records.push(entry)
-		if (records.length > maxRecords) {
+		// 滞回压缩：超过上限 20% 才整体重写一次，避免满载后每次派发都全量写盘。
+		if (records.length >= Math.ceil(maxRecords * 1.2)) {
 			records = records.slice(-maxRecords)
 			compactOnDisk()
 			return

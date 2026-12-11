@@ -105,6 +105,8 @@ function PackDialog(props) {
 			const defaults = {}
 			for (const m of res.inspection.unavailableModels || []) defaults[m] = ''
 			setModelMap(defaults)
+			// 含高危项（如任意 extraPlugins 插件行）时默认勾选剥离，防止无意导入越权插件
+			setStripHighRisk(res.inspection?.hasHighRisk === true)
 		} catch (err) {
 			setError(String(err.message || err))
 		} finally {
@@ -399,8 +401,11 @@ function Panel() {
 	useEffect(() => {
 		const onKey = (e) => {
 			if (editingPreset || editingTeam || packOpen || trashOpen || deleteDialog) return
-			const tag = document.activeElement && document.activeElement.tagName
+			const activeEl = document.activeElement
+			const tag = activeEl && activeEl.tagName
 			if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return
+			// 富文本输入框（contenteditable）里敲 / 1 2 属于正常输入，不能劫持
+			if (activeEl && activeEl.isContentEditable) return
 			if (e.key === '/' && !e.ctrlKey && !e.metaKey && !e.altKey) {
 				e.preventDefault()
 				searchInputRef.current?.focus()

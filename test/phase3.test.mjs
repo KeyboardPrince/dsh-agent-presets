@@ -2,7 +2,7 @@
  * Phase 3 编排剧本（Workflow DAG）、本地遥测、50+ 渐进式发现、编排策略与 Preset Pack 导入导出回归测试。
  * 用法：node test/phase3.test.mjs
  */
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { buildDispatchTool, buildWorkflowTool, presetListText } from '../index.js'
@@ -46,6 +46,33 @@ try {
 		// 环形上限截断
 		for (let i = 0; i < 6; i++) telReloaded.record({ presetId: 'cap', status: 'ok', durationMs: 10 })
 		assert('遥测超出 maxRecords 自动截断不无限膨胀', telReloaded.count() === 5)
+	}
+
+	// ── 1b. 遥测脏时间戳容错与滞回压缩 ────────────────────────────────
+	{
+		const dirtyDir = join(rootTmp, 'telemetry-dirty')
+		mkdirSync(dirtyDir, { recursive: true })
+		const goodTs = Date.UTC(2026, 0, 2)
+		writeFileSync(join(dirtyDir, '_telemetry.jsonl'), [
+			JSON.stringify({ ts: 1e20, presetId: 'coder', status: 'ok', durationMs: 1 }),
+			JSON.stringify({ ts: null, presetId: 'coder', status: 'ok', durationMs: 1 }),
+			JSON.stringify({ ts: goodTs, presetId: 'coder', status: 'ok', durationMs: 100 }),
+			'{ not json',
+		].join('\n') + '\n', 'utf8')
+		const dirtyTel = createTelemetry({ dir: dirtyDir, maxRecords: 1000, now: () => Date.UTC(2026, 0, 3) })
+		let threw = false
+		let stats
+		try {
+			stats = dirtyTel.getStatsMap(['coder'])
+		} catch {
+			threw = true
+		}
+		assert('遥测跳过脏时间戳行，统计不抛 RangeError',
+			!threw && stats.coder.dispatches === 1 && stats.coder.lastUsedAt === new Date(goodTs).toISOString())
+
+		const hystTel = createTelemetry({ dir: join(rootTmp, 'telemetry-hysteresis'), maxRecords: 1000, now: () => Date.UTC(2026, 0, 3) })
+		for (let i = 0; i < 1050; i++) hystTel.record({ presetId: 'bulk', status: 'ok', durationMs: 1 })
+		assert('遥测滞回压缩：未达 1.2 倍上限前不触发全量重写', hystTel.count() === 1050)
 	}
 
 	// ── 2. 多智能体编排剧本（Workflow DAG）与拓扑波次规划 ───────────────

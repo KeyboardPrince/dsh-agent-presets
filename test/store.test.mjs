@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { apply } from '../index.js'
 import { createHotRegistrar } from '../src/hot-registrar.js'
-import { parseMarkdownPreset, serializeMarkdownPreset } from '../src/markdown-codec.js'
+import { parseMarkdownPreset, serializeMarkdownPreset, serializeMarkdownTeam } from '../src/markdown-codec.js'
 import { createPresetStore } from '../src/store.js'
 
 const assert = (name, cond) => {
@@ -190,6 +190,87 @@ try {
 		activeDefs.size === 3)
 	await registrar.disposeAll()
 	assert('disposeAll 彻底注销所有预设', activeDefs.size === 0)
+
+	// ── 3b. HotPresetRegistrar 慢注销并发竞态 ───────────────────────────
+	{
+		const order = []
+		const key = 'agent-presets-racer'
+		const raceRegistrar = createHotRegistrar({
+			agentPresets: {
+				register: async (def) => {
+					order.push('register:' + def.id)
+					return async () => {
+						order.push('dispose-start:' + def.id)
+						await new Promise((r) => setTimeout(r, 40))
+						order.push('dispose-done:' + def.id)
+					}
+				},
+			},
+			logger: { warn: () => {} },
+		})
+		await raceRegistrar.sync([{ id: 'racer', name: '竞态', description: 'r', systemPrompt: 'v1', enabled: true }])
+		const removing = raceRegistrar.sync([])
+		const readding = raceRegistrar.sync([{ id: 'racer', name: '竞态', description: 'r', systemPrompt: 'v2', enabled: true }])
+		await Promise.all([removing, readding])
+		assert('HotPresetRegistrar 慢注销期间不并发注册同 ID 新版本（先彻底注销再注册）',
+			order[0] === 'register:' + key &&
+			order.indexOf('dispose-done:' + key) >= 0 &&
+			order.lastIndexOf('register:' + key) > order.indexOf('dispose-done:' + key))
+		await raceRegistrar.disposeAll()
+	}
+
+	// ── 3c. 文件监听加固：钩子异常不产生未捕获拒绝 + 新建目录按需补挂监听 ──
+	{
+		const hookDir = join(rootTmp, 'watch-hook')
+		const warnings = []
+		const rejections = []
+		const onRejection = (err) => rejections.push(err)
+		process.on('unhandledRejection', onRejection)
+		const hookStore = createPresetStore({
+			userDir: hookDir,
+			userSkillsDir: null,
+			logger: { warn: (msg) => warnings.push(String(msg)) },
+		})
+		hookStore.setOnChange(() => { throw new Error('onChange boom') })
+		const stopHookWatch = hookStore.startWatching()
+		writeFileSync(join(hookDir, 'ext-hook.md'), serializeMarkdownPreset({ id: 'ext-hook', name: '外部', description: 'x', systemPrompt: 'x', enabled: true }), 'utf8')
+		await new Promise((r) => setTimeout(r, 800))
+		stopHookWatch()
+		process.off('unhandledRejection', onRejection)
+		assert('startWatching 外部变更钩子抛错只记告警，不产生未捕获 Promise 拒绝',
+			rejections.length === 0 && warnings.some((m) => m.includes('外部变更重载失败')))
+	}
+	{
+		const teamDir = join(rootTmp, 'watch-teams')
+		let changes = 0
+		const teamStore = createPresetStore({
+			userDir: teamDir,
+			userSkillsDir: null,
+			onChange: () => { changes += 1 },
+		})
+		const stopTeamWatch = teamStore.startWatching()
+		// 启动时 teams/ 尚不存在；本次写入创建目录并按需补挂监听
+		await teamStore.mutateTeams((cur) => [...cur, {
+			id: 'seed-team',
+			name: '种子团',
+			description: '种子',
+			mode: 'parallel',
+			members: [{ presetId: 'ghost', stage: 1 }],
+		}])
+		await new Promise((r) => setTimeout(r, 500))
+		const before = changes
+		writeFileSync(join(teamDir, 'teams', 'ext-team.md'), serializeMarkdownTeam({
+			id: 'ext-team',
+			name: '外部团',
+			description: '外部写入',
+			mode: 'parallel',
+			members: [{ memberId: 'm1', presetId: 'ghost', stage: 1 }],
+		}), 'utf8')
+		await new Promise((r) => setTimeout(r, 900))
+		stopTeamWatch()
+		assert('监听启动后新建的 teams 目录自动补挂监听，外部写入触发重载',
+			changes > before && Boolean(teamStore.getTeamById('ext-team')))
+	}
 
 	// ── 4. 零重启端到端集成测试（同一实例同一步骤：新建 → 派发 → 修改 → 回滚 → 删除 → 恢复）
 	const e2eDir = join(rootTmp, 'e2e')

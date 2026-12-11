@@ -231,12 +231,24 @@ const assert = (name, cond) => {
 		task_scope: '检查 {{domain}} 架构',
 		vars: { domain: '支付结算' },
 	})
-	assert('模板变量渲染并自动注入模板参数与交付契约',
+	assert('预设自身模板变量渲染并自动注入模板参数与交付契约（task_scope 原样透传）',
 		compiled.ok === true &&
 		compiled.promptText.includes('- domain = 支付结算') &&
 		compiled.promptText.includes('- lang = 中文') &&
-		compiled.promptText.includes('检查 支付结算 架构') &&
+		compiled.promptText.includes('检查 {{domain}} 架构') &&
 		compiled.promptText.includes('交付必须满足 列表 规范'))
+
+	const rawScope = compileDispatchTask({ ...presetWithVars, systemPrompt: '你好 {{name}}' }, {
+		task_scope: '请修改 {{ user.name }} 与 {{name}}',
+		context: '背景：{{ user.name }}',
+		vars: { name: '张三' },
+	})
+	assert('调用方传入的 task_scope / context 原样保留，仅预设自身模板做替换',
+		rawScope.ok === true &&
+		rawScope.promptText.includes('请修改 {{ user.name }} 与 {{name}}') &&
+		rawScope.promptText.includes('背景：{{ user.name }}') &&
+		rawScope.promptText.includes('- name = 张三') &&
+		rawScope.resolvedVars.name === '张三')
 
 	// save_preset_agent 附带非阻塞 lint_warnings
 	let store = []

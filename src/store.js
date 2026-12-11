@@ -274,6 +274,10 @@ export function createPresetStore(options) {
 	let suppressWatchUntil = 0
 	const watchers = []
 	let watchDebounceTimer = null
+	/** 监听是否已启动（未启动时 resolveTargetDir 等不补挂监听）。 */
+	let watchingActive = false
+	/** @type {Set<string>} */
+	const watchedDirs = new Set()
 
 	ensureDir(userDir)
 	migrateLegacyIfNeeded()
@@ -440,9 +444,11 @@ export function createPresetStore(options) {
 		if (scope === 'workspace') {
 			if (!workspaceDir) throw new Error('当前环境未配置项目级预设目录，无法保存到 workspace 作用域。')
 			ensureDir(workspaceDir)
+			watchDirIfNeeded(workspaceDir)
 			return workspaceDir
 		}
 		ensureDir(userDir)
+		watchDirIfNeeded(userDir)
 		return userDir
 	}
 
@@ -560,9 +566,11 @@ export function createPresetStore(options) {
 		if (scope === 'workspace') {
 			if (!workspaceTeamsDir) throw new Error('当前环境未配置项目级团队目录，无法保存到 workspace 作用域。')
 			ensureDir(workspaceTeamsDir)
+			watchDirIfNeeded(workspaceTeamsDir)
 			return workspaceTeamsDir
 		}
 		ensureDir(userTeamsDir)
+		watchDirIfNeeded(userTeamsDir)
 		return userTeamsDir
 	}
 
@@ -921,41 +929,52 @@ export function createPresetStore(options) {
 		})
 	}
 
+	/** 防抖触发一次外部变更重载；钩子异常只记告警，绝不产生未捕获的 Promise 拒绝。 */
+	function triggerReload() {
+		if (Date.now() < suppressWatchUntil) return
+		if (watchDebounceTimer) clearTimeout(watchDebounceTimer)
+		watchDebounceTimer = setTimeout(() => {
+			watchDebounceTimer = null
+			if (Date.now() < suppressWatchUntil) return
+			enqueue(async () => {
+				loadFromDisk()
+				await onChangeHook?.(presets)
+			}).catch((error) => {
+				logger?.warn?.(`agent-presets: 外部变更重载失败（已忽略）：${String(error?.message ?? error)}`)
+			})
+		}, 150)
+	}
+
+	/** 监听已启动时，按需为目录补挂 `fs.watch`（含首次创建的新目录），幂等不重复挂。 */
+	function watchDirIfNeeded(dir) {
+		if (!watchingActive || !dir || watchedDirs.has(dir) || !existsSync(dir)) return
+		try {
+			const watcher = fsWatch(dir, { persistent: false }, (_eventType, filename) => {
+				if (filename && (filename.endsWith('.tmp') || filename.startsWith('.'))) return
+				triggerReload()
+			})
+			watcher.on?.('error', () => {})
+			watchers.push(watcher)
+			watchedDirs.add(dir)
+		} catch (error) {
+			logger?.warn?.(`agent-presets: 监听目录 ${dir} 失败（已忽略）：${String(error?.message ?? error)}`)
+		}
+	}
+
 	/** 启动对外部磁盘变更（IDE 手改 / Git pull）的防抖监听，返回注销函数。 */
 	function startWatching() {
-		const triggerReload = () => {
-			if (Date.now() < suppressWatchUntil) return
-			if (watchDebounceTimer) clearTimeout(watchDebounceTimer)
-			watchDebounceTimer = setTimeout(() => {
-				watchDebounceTimer = null
-				if (Date.now() < suppressWatchUntil) return
-				void enqueue(async () => {
-					loadFromDisk()
-					await onChangeHook?.(presets)
-				})
-			}, 150)
-		}
-
+		watchingActive = true
 		const dirsToWatch = [userDir]
 		if (workspaceDir && existsSync(workspaceDir)) dirsToWatch.push(workspaceDir)
 		if (existsSync(userTeamsDir)) dirsToWatch.push(userTeamsDir)
 		if (workspaceTeamsDir && existsSync(workspaceTeamsDir)) dirsToWatch.push(workspaceTeamsDir)
 		if (skillDirs.workspaceSkillsDir && existsSync(skillDirs.workspaceSkillsDir)) dirsToWatch.push(skillDirs.workspaceSkillsDir)
 		if (skillDirs.userSkillsDir && existsSync(skillDirs.userSkillsDir)) dirsToWatch.push(skillDirs.userSkillsDir)
-		for (const dir of dirsToWatch) {
-			try {
-				const watcher = fsWatch(dir, { persistent: false }, (_eventType, filename) => {
-					if (filename && (filename.endsWith('.tmp') || filename.startsWith('.'))) return
-					triggerReload()
-				})
-				watcher.on?.('error', () => {})
-				watchers.push(watcher)
-			} catch (error) {
-				logger?.warn?.(`agent-presets: 监听目录 ${dir} 失败（已忽略）：${String(error?.message ?? error)}`)
-			}
-		}
+		for (const dir of dirsToWatch) watchDirIfNeeded(dir)
 
 		return () => {
+			watchingActive = false
+			watchedDirs.clear()
 			if (watchDebounceTimer) {
 				clearTimeout(watchDebounceTimer)
 				watchDebounceTimer = null

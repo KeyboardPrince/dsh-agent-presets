@@ -6,7 +6,7 @@
  * - 点选后优先调用宿主传入的插字回调，其次写入当前对话框 textarea/contenteditable 并聚焦，
  *   最后兜底复制到剪贴板并弹轻提示，绝不侵入宿主发送流程。
  */
-function insertIntoComposer(text, slotProps) {
+async function insertIntoComposer(text, slotProps) {
 	if (slotProps) {
 		for (const fnName of ['insertText', 'appendText', 'onInsertText', 'setInputValue']) {
 			if (typeof slotProps[fnName] === 'function') {
@@ -53,7 +53,8 @@ function insertIntoComposer(text, slotProps) {
 	}
 	if (typeof navigator !== 'undefined' && navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
 		try {
-			void navigator.clipboard.writeText(text)
+			// 必须 await：写入是异步的，失败会 reject，不能误报为已复制。
+			await navigator.clipboard.writeText(text)
 			return 'copied'
 		} catch { /* ignore */ }
 	}
@@ -168,17 +169,17 @@ function ComposerPicker(props) {
 		!kw ? teams : teams.filter((tm) => tm.id.toLowerCase().includes(kw) || tm.name.toLowerCase().includes(kw) || (tm.description || '').toLowerCase().includes(kw))
 	), [teams, kw])
 
-	const pickPreset = (p) => {
+	const pickPreset = async (p) => {
 		const text = t('composerPresetPrefix', { name: p.name, id: p.id })
-		const res = insertIntoComposer(text, props)
+		const res = await insertIntoComposer(text, props)
 		setOpen(false)
 		if (res === 'copied') showToast(t('composerCopiedToast', { name: p.name }))
 		else if (res === 'inserted') showToast(t('composerInsertedToast', { name: p.name }))
 	}
 
-	const pickTeam = (tm) => {
+	const pickTeam = async (tm) => {
 		const text = t('composerTeamPrefix', { name: tm.name, id: tm.id })
-		const res = insertIntoComposer(text, props)
+		const res = await insertIntoComposer(text, props)
 		setOpen(false)
 		if (res === 'copied') showToast(t('composerCopiedToast', { name: tm.name }))
 		else if (res === 'inserted') showToast(t('composerInsertedToast', { name: tm.name }))

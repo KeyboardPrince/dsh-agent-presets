@@ -283,7 +283,8 @@ export function compileTeamDispatchPlan(team, allPresets, options = {}) {
 		}
 	}
 
-	const renderedGoal = goal ? renderTemplate(goal, vars).text : ''
+	// 只渲染团队自身的静态字段（notes / 成员分工）；调用方当次传入的 goal / customTask 原样透传，
+	// 避免二次渲染与误伤用户文本里的同名占位符。vars 仅用于成员预设自身的 systemPrompt / outputContract。
 	const renderedNotes = team.notes ? renderTemplate(team.notes, vars).text : ''
 	const totalWaves = stageNumbers.length
 
@@ -346,8 +347,8 @@ export function compileTeamDispatchPlan(team, allPresets, options = {}) {
 				: '')
 
 		const scopeParts = []
-		if (renderedGoal) scopeParts.push(`团队总目标：${renderedGoal}`)
-		if (customTask) scopeParts.push(`本成员具体任务：${renderTemplate(customTask, vars).text}`)
+		if (goal) scopeParts.push(`团队总目标：${goal}`)
+		if (customTask) scopeParts.push(`本成员具体任务：${customTask}`)
 		else if (m.roleInTeam) scopeParts.push(`本成员聚焦职责：${renderTemplate(m.roleInTeam, vars).text}`)
 		if (scopeParts.length === 0) {
 			scopeParts.push(`按照团队「${team.name}」分工完成你的职责。`)
