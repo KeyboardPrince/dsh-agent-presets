@@ -202,7 +202,7 @@ function toolRows(tools) {
 }
 
 /** 注册到全局预设表时的 ID 前缀，避免和部署预设撞名。 */
-const PRESET_KEY_PREFIX = 'agent-presets-'
+export const PRESET_KEY_PREFIX = 'agent-presets-'
 
 /**
  * 预设 ID → 全局 agent preset key。

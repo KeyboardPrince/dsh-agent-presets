@@ -227,7 +227,7 @@ export function buildSavePresetTool(writePresets) {
 			mcp: {
 				type: 'array',
 				items: { type: 'string' },
-				description: '可选允许的 MCP Server 名称或工具前缀白名单（如 ["github", "context7"]）；传空数组 [] 可清空。',
+				description: '可选允许的 MCP Server 名称或工具前缀白名单（如 ["github", "context7", "github/*"]）；填写后白名单外的 MCP 工具会被运行时硬拦截（看不见也调不动）；留空或传空数组 [] = 不限制全局 MCP。',
 			},
 			skills: {
 				type: 'array',
@@ -457,7 +457,7 @@ export function buildSavePresetsTool(writePresets) {
 						persona_mode: { type: 'string', enum: PERSONA_MODES, description: '可选人设模式（complete / append）。' },
 						personaMode: { type: 'string', enum: PERSONA_MODES, description: 'persona_mode 的兼容别名。' },
 						tags: { type: 'array', items: { type: 'string' }, description: '可选分类标签数组。' },
-						mcp: { type: 'array', items: { type: 'string' }, description: '可选 MCP Server 白名单数组。' },
+						mcp: { type: 'array', items: { type: 'string' }, description: '可选 MCP Server 白名单数组；填写后白名单外的 MCP 工具会被运行时硬拦截；留空 = 不限制全局 MCP。' },
 						skills: { type: 'array', items: { type: 'string' }, description: '可选挂载的本地技能 ID 数组（仅扫描 .dsh/skills/<id>/SKILL.md，启动时自动注入正文）；传空数组 [] 可清空。' },
 						extra_plugins: {
 							type: 'array',

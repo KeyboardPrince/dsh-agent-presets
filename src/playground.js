@@ -8,6 +8,7 @@ import { validatePreset } from './config.js'
 import { lintPreset } from './linter.js'
 import { buildPresetPlugins } from './tools-map.js'
 import { compileDispatchTask } from './tools/dispatch.js'
+import { registerFullMcpLock } from './mcp-guard.js'
 
 /**
  * 编辑器内置 Playground 试跑：
@@ -68,6 +69,9 @@ export async function runPresetPlayground(ctx, req, allPresets = [], options = {
 	}
 
 	const tempKey = `agent-presets-playground-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`
+	// 只读试跑：临时预设 key 不在预设存储里，用进程内登记表整段禁用 MCP，
+	// 免得「只读沙箱」还能调到带副作用的外部工具。
+	if (req.readOnly !== false) registerFullMcpLock(tempKey)
 	let disposeTemp
 	try {
 		disposeTemp = await ctx.agentPresets.register({

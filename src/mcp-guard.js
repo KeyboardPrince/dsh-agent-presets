@@ -1,0 +1,234 @@
+/**
+ * 预设 MCP 白名单的运行时硬锁：看不见（tools.restrict）+ 调不动（tools.guard）。
+ *
+ * 背景：预设 `mcp` 字段原先只在 persona 前缀里写一句「仅允许使用以下已授权的
+ * MCP Server」，属于提示词层面的软约束；宿主把 MCP 工具注册成全局
+ * `mcp__<serverName>__<rawName>`，子智能体照样看得见、也调得动。
+ *
+ * 这里补两层运行时硬锁，全部只用宿主公开的 ToolsService 能力，不改宿主：
+ * - `ctx.tools.restrict({ deny })`：把白名单外的全局 MCP 工具从该 Agent 的
+ *   工具清单里删掉（模型看不见，也不会浪费 token 去试）；
+ * - `ctx.tools.guard(fn)`：执行前最后一道判定，兜住「限制挂上之后才连上的
+ *   MCP 服务器」「祖先作用域里注册的 MCP 工具」这类 restrict 覆盖不到的名字。
+ *
+ * 匹配语义与 `src/config.js` 的 mcp 校验保持一致：条目可以是服务器名
+ * （`github`）、服务器通配（`github/*`）、工具名或工具前缀（`github/get_*`），
+ * 也可以直接写模型侧工具名/前缀（`mcp__github__get_*`）。一律正向匹配前缀，
+ * 不反推 serverName，因此 serverName 自带下划线也不会有歧义。
+ *
+ * @module dsh-agent-presets/mcp-guard
+ */
+
+/** 宿主 MCP 工具的模型侧名字前缀（`mcp__<serverName>__<rawName>`）。 */
+export const MCP_TOOL_PREFIX = 'mcp__'
+
+/**
+ * 判断一个工具名是否属于 MCP 工具。
+ *
+ * @param name - 模型侧工具名。
+ */
+export function isMcpToolName(name) {
+	return typeof name === 'string' && name.startsWith(MCP_TOOL_PREFIX)
+}
+
+/**
+ * 单条白名单条目是否放行某个工具名。
+ *
+ * @param toolName - 模型侧工具名（只有 MCP 工具才会走到这里）。
+ * @param entry - 白名单条目。
+ */
+export function allowsMcpEntry(toolName, entry) {
+	if (typeof entry !== 'string') return false
+	const trimmed = entry.trim()
+	if (trimmed === '') return false
+	// 直接写模型侧工具名 / 前缀：mcp__github__get_*
+	if (trimmed.startsWith(MCP_TOOL_PREFIX)) {
+		return trimmed.endsWith('*')
+			? toolName.startsWith(trimmed.slice(0, -1))
+			: toolName === trimmed
+	}
+	const slash = trimmed.indexOf('/')
+	if (slash === -1) return toolName.startsWith(`${MCP_TOOL_PREFIX}${trimmed}__`)
+	const server = trimmed.slice(0, slash)
+	const raw = trimmed.slice(slash + 1)
+	const prefix = `${MCP_TOOL_PREFIX}${server}__`
+	if (!toolName.startsWith(prefix)) return false
+	const rest = toolName.slice(prefix.length)
+	return raw.endsWith('*') ? rest.startsWith(raw.slice(0, -1)) : rest === raw
+}
+
+/**
+ * 某个 MCP 工具是否在白名单内。非 MCP 工具一律放行（本模块只管 MCP）。
+ *
+ * @param toolName - 模型侧工具名。
+ * @param whitelist - 预设 mcp 白名单。
+ */
+export function isMcpToolAllowed(toolName, whitelist) {
+	if (!isMcpToolName(toolName)) return true
+	const list = Array.isArray(whitelist) ? whitelist : []
+	return list.some((entry) => allowsMcpEntry(toolName, entry))
+}
+
+/**
+ * 计算需要从工具清单里删掉的 MCP 工具名。
+ *
+ * @param names - 当前可见的工具名清单（取全局视图，避免自己挂的限制反过来影响结果）。
+ * @param spec - `{ whitelist }` 或 `{ denyAll: true }`；null 表示不上锁。
+ * @returns 需要 deny 的名字数组（已去重）。
+ */
+export function computeDeniedMcpNames(names, spec) {
+	if (!spec) return []
+	const list = Array.isArray(names) ? names : []
+	const denied = new Set()
+	for (const name of list) {
+		if (typeof name !== 'string' || !isMcpToolName(name)) continue
+		if (spec.denyAll === true) { denied.add(name); continue }
+		if (!isMcpToolAllowed(name, spec.whitelist)) denied.add(name)
+	}
+	return [...denied]
+}
+
+/**
+ * 生成拒绝原因（给模型看）。
+ *
+ * @param toolName - 被拒的工具名。
+ * @param spec - 锁规格。
+ */
+export function mcpDenyReason(toolName, spec) {
+	const scope = spec?.denyAll === true
+		? '本次运行已禁用全部 MCP 工具'
+		: `允许范围：${(spec?.whitelist ?? []).join(', ') || '(空)'}`
+	return `预设 MCP 白名单未授权该工具（${toolName}）。${scope}。`
+}
+
+// ── Playground 只读试跑的临时预设：整段禁用 MCP ────────────────────────
+// 临时预设 key 不落在预设存储里，agent/created 时查不到 mcp 字段；只读试跑又
+// 明确不该碰外部 MCP，所以用一张进程内小表登记「这个 key 全禁」。
+const fullLockKeys = new Set()
+const FULL_LOCK_LIMIT = 500
+
+/**
+ * 登记某个预设 key 需要禁用全部 MCP 工具。
+ *
+ * @param key - 注册到宿主的预设 key（Playground 临时 key）。
+ */
+export function registerFullMcpLock(key) {
+	if (typeof key !== 'string' || key === '') return
+	fullLockKeys.add(key)
+	// 只读试跑是一次性的，key 永不复用；封顶防长期运行无限增长。
+	while (fullLockKeys.size > FULL_LOCK_LIMIT) {
+		const oldest = fullLockKeys.values().next().value
+		fullLockKeys.delete(oldest)
+	}
+}
+
+/**
+ * 某个预设 key 是否被登记为「全禁 MCP」。
+ *
+ * @param key - 预设 key。
+ */
+export function hasFullMcpLock(key) {
+	return typeof key === 'string' && fullLockKeys.has(key)
+}
+
+/**
+ * 给一个 Agent 作用域挂上 MCP 硬锁。
+ *
+ * 生命周期由调用方托管（通常包在 `agentCtx.effect` 里）；返回的函数解除
+ * restrict / guard / tools/change 监听。
+ *
+ * @param agentCtx - Agent 自己的作用域上下文（restrict 必须在有作用域的 ctx 上调用）。
+ * @param resolveSpec - 每次判定时解析锁规格：`{ whitelist }` / `{ denyAll: true }` / null（不上锁）。
+ * @param options - `{ logger }`，可见性限制失败时告警。
+ * @returns 解除函数；宿主能力缺失时返回空函数。
+ */
+export function attachMcpLock(agentCtx, resolveSpec, options = {}) {
+	const tools = agentCtx?.tools
+	if (typeof tools?.guard !== 'function' || typeof resolveSpec !== 'function') return () => {}
+	const logger = options.logger
+	let disposed = false
+	let reapplying = false
+	let appliedKey = null
+	let disposeRestrict = null
+	let warned = false
+
+	const safeResolve = () => {
+		try {
+			return resolveSpec() ?? null
+		} catch (error) {
+			if (!warned) {
+				warned = true
+				logger?.warn?.(`agent-presets: 解析 MCP 锁规格失败：${String(error?.message ?? error)}`)
+			}
+			return null
+		}
+	}
+
+	const listGlobalNames = () => {
+		try {
+			const definitions = typeof tools.definitions === 'function' ? tools.definitions() : []
+			return [...definitions].map((definition) => definition?.name).filter((name) => typeof name === 'string')
+		} catch {
+			return []
+		}
+	}
+
+	// restrict 自身会再次触发 tools/change：重入锁 + 上次结果比对，避免死循环。
+	const applyVisibility = () => {
+		if (disposed || reapplying) return
+		const spec = safeResolve()
+		const deny = computeDeniedMcpNames(listGlobalNames(), spec)
+		const key = deny.slice().sort().join('\0')
+		if (key === appliedKey) return
+		reapplying = true
+		try {
+			if (disposeRestrict) {
+				try { disposeRestrict() } catch { /* ignore */ }
+				disposeRestrict = null
+			}
+			appliedKey = null
+			if (deny.length > 0 && typeof tools.restrict === 'function') {
+				disposeRestrict = tools.restrict({ deny })
+			}
+			appliedKey = key
+		} catch (error) {
+			// 名字不在该作用域的全局视图里会抛错；执行期 guard 仍然兜底，不影响安全性。
+			logger?.warn?.(`agent-presets: MCP 可见性限制失败（仍保留执行期拦截）：${String(error?.message ?? error)}`)
+		} finally {
+			reapplying = false
+		}
+	}
+
+	let offGuard = null
+	let offChange = null
+	try {
+		offGuard = tools.guard((exec) => {
+			const spec = safeResolve()
+			if (!spec) return undefined
+			const name = exec?.name
+			if (!isMcpToolName(name)) return undefined
+			if (spec.denyAll !== true && isMcpToolAllowed(name, spec.whitelist)) return undefined
+			return mcpDenyReason(name, spec)
+		})
+	} catch (error) {
+		logger?.warn?.(`agent-presets: 挂 MCP 执行期拦截失败：${String(error?.message ?? error)}`)
+		return () => {}
+	}
+
+	try {
+		offChange = typeof agentCtx.on === 'function' ? agentCtx.on('tools/change', () => { applyVisibility() }) : null
+	} catch {
+		offChange = null
+	}
+
+	applyVisibility()
+
+	return () => {
+		if (disposed) return
+		disposed = true
+		try { offChange?.() } catch { /* ignore */ }
+		try { offGuard?.() } catch { /* ignore */ }
+		try { disposeRestrict?.() } catch { /* ignore */ }
+		disposeRestrict = null
+	}
+}

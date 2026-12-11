@@ -130,7 +130,7 @@ function applyHarness({ presets = [], liveAgents = [], register, agentTeams, orc
 	const cleanups = []
 	const warnings = []
 	const sections = []
-	let created
+	const createdListeners = []
 	const ctx = {
 		agentPresets: { register: register ?? (async () => async () => {}) },
 		subagents: { resolveMaxDepth: () => 1, startActivation: async () => { throw new Error('unused') } },
@@ -140,12 +140,13 @@ function applyHarness({ presets = [], liveAgents = [], register, agentTeams, orc
 		effect: (fn) => { const dispose = fn(); cleanups.push(dispose); return dispose },
 		// 只有带 tools 依赖的注入才接 globalScope；connection 那条注入照旧忽略。
 		inject: (deps, callback) => { if (globalScope && deps[0] === 'tools') callback(globalScope) },
-		on: (_event, listener) => { created = listener; return () => {} },
+		// 真实 ctx.on 支持多个监听器；插件现在会订阅两次 agent/created（工具镜像 + MCP 锁）。
+		on: (_event, listener) => { createdListeners.push(listener); return () => {} },
 		get: (name) => (name === 'agentTeams' ? agentTeams : name === 'configEditor' ? configEditor : undefined),
 		fiber: fiberEntry ? { entry: fiberEntry } : undefined,
 	}
 	apply(ctx, { presets, orchestration })
-	return { cleanups, warnings, sections, created: (agent) => created({ agent }) }
+	return { cleanups, warnings, sections, created: (agent) => { for (const listener of createdListeners) listener({ agent }) } }
 }
 
 // 重启后先补挂现有根 Agent；子 Agent 永远不因镜像突破自己的工具白名单。

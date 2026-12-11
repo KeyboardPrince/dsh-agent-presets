@@ -33,6 +33,8 @@ import { createWorkflowStore } from './src/workflows.js'
 import { safeProp, createModelCache } from './src/models.js'
 import { isTeamModeEnabled, presetListText } from './src/prompt-catalog.js'
 import { runPresetPlayground } from './src/playground.js'
+import { attachMcpLock, hasFullMcpLock } from './src/mcp-guard.js'
+import { PRESET_KEY_PREFIX } from './src/tools-map.js'
 import { buildListPresetsTool, buildGetPresetTool, buildSavePresetTool, buildDeletePresetTool, buildSavePresetsTool, buildPatchPresetsTool } from './src/tools/presets.js'
 import { buildPresetHistoryTool } from './src/tools/history.js'
 import { buildDispatchTeamTool, buildManageTeamsTool } from './src/tools/teams.js'
@@ -297,6 +299,53 @@ export function apply(ctx, config) {
 			agentDisposers.clear()
 		}
 	}, 'agent-presets: tool mirroring')
+
+	// ── 3.5 预设 MCP 白名单硬锁：看不见（restrict）+ 调不动（guard）──────
+	// 预设 mcp 字段原先只是提示词里的软约束；这里在 Agent 自己的作用域上补两层
+	// 运行时锁。子智能体与主会话一视同仁（绑定到我们预设的都要守规矩），与上面
+	// 「只给主会话挂工具」的工具镜像互不相干，所以单独一个 effect。
+	ctx.effect(() => {
+		const locks = new Map()
+		const resolveSpec = (agent) => {
+			const key = agent?.session?.header?.agentPreset
+				?? (typeof ctx.agentPresets?.presetForSession === 'function'
+					? ctx.agentPresets.presetForSession(agent?.session)
+					: null)
+			if (typeof key !== 'string' || !key.startsWith(PRESET_KEY_PREFIX)) return null
+			// Playground 只读试跑的临时预设：整段禁用 MCP。
+			if (hasFullMcpLock(key)) return { denyAll: true }
+			const id = key.slice(PRESET_KEY_PREFIX.length)
+			const preset = readPresets().find((item) => item.id === id)
+			const whitelist = Array.isArray(preset?.mcp) ? preset.mcp : []
+			// 留空 = 不限制全局 MCP（保持既有语义与 16 套内置模板行为不变）。
+			if (whitelist.length === 0) return null
+			return { whitelist }
+		}
+		const attach = (agent) => {
+			if (!agent || locks.has(agent.id)) return
+			const agentCtx = agent.ctx
+			if (!agentCtx || typeof agentCtx.tools?.guard !== 'function') return
+			try {
+				const dispose = agentCtx.effect(() => {
+					const off = attachMcpLock(agentCtx, () => resolveSpec(agent), { logger: ctx.logger })
+					return () => {
+						locks.delete(agent.id)
+						off()
+					}
+				}, 'agent-presets: mcp lock')
+				locks.set(agent.id, dispose)
+			} catch (error) {
+				ctx.logger?.warn?.(`agent-presets: 给 Agent ${agent.id} 挂 MCP 锁失败：${String(error?.message ?? error)}`)
+			}
+		}
+		const off = ctx.on('agent/created', ({ agent }) => attach(agent))
+		for (const agent of ctx.agents.list()) attach(agent)
+		return () => {
+			off()
+			for (const dispose of locks.values()) void dispose?.()
+			locks.clear()
+		}
+	}, 'agent-presets: mcp lock')
 
 	// ── 4. 管理面板 API：GET 读清单，POST 改配置 ──────────────────────
 	ctx.inject(['connection'], (scope) => {
