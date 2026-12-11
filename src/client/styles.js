@@ -832,6 +832,11 @@ const CSS = `
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 14px;
 }
+/* 双列表单的头部统一 28px（与 .af-btn-sm 等高）：
+   否则带 meta 按钮的那一列头部更高，两列的控件与提示就会错位。 */
+.af-grid-2 > .af-field > .af-field-head {
+  min-height: 28px;
+}
 .af-field {
   display: block;
 }
@@ -1292,7 +1297,7 @@ const CSS = `
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: max(24px, var(--dsh-frame-overlay-top, 24px)) 24px;
+  padding: max(24px, var(--dsh-frame-overlay-top, calc(var(--dsh-frame-chrome-top, 0px) + 24px))) 24px;
   box-sizing: border-box;
 }
 .af-dialog-scrim {
@@ -1307,7 +1312,7 @@ const CSS = `
   display: flex;
   flex-direction: column;
   width: min(440px, 100%);
-  max-height: calc(100dvh - 48px);
+  max-height: calc(100dvh - var(--dsh-frame-chrome-top, 0px) - 48px);
   padding: 0 0 24px;
   border: 0;
   border-radius: var(--dsw-radius-panel, 28px);
@@ -1750,10 +1755,10 @@ const CSS = `
     height: auto;
   }
   .af-starter-list {
-    max-height: 240px;
+    max-height: 200px;
   }
   .af-starter-preview {
-    max-height: 320px;
+    max-height: 260px;
     padding-left: 0;
     border-left: 0;
   }
