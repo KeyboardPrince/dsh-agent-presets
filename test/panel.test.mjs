@@ -4,7 +4,8 @@
  */
 import { registerPanel } from '../src/panel.js'
 import { validateConfig, validatePreset, DEFAULT_PRESETS } from '../src/config.js'
-import { getStarterTemplates } from '../src/starters.js'
+import { getStarterTeams, getStarterTemplates } from '../src/starters.js'
+import { validateTeam } from '../src/teams.js'
 import { agentOptionsOf } from '../index.js'
 
 let handler
@@ -302,8 +303,8 @@ for (const combo of STARTER_COMBOS) {
 		}
 	}
 }
-assert('16 套模板在 win32/linux × zh/en 下全部通过 validatePreset 且终端工具按平台适配',
-	starterIssues.length === 0 && starterSize === 16, starterIssues.join(' | '))
+assert('24 套模板在 win32/linux × zh/en 下全部通过 validatePreset 且终端工具按平台适配',
+	starterIssues.length === 0 && starterSize === 24, starterIssues.join(' | '))
 
 // 独立的模板库面板实例：模拟文件存储「先跑回调、再读 scopeOverrides」的时序。
 const makeStarterPanel = (platform = 'win32') => {
@@ -333,8 +334,8 @@ const allStarterIds = getStarterTemplates({ platform: 'win32', lang: 'zh' }).map
 
 const sAll = makeStarterPanel()
 const rStarterAll = await sAll.post({ action: 'importStarters', ids: allStarterIds, lang: 'zh' })
-assert('importStarters 一次导入全部 16 套模板',
-	rStarterAll.data.ok && rStarterAll.data.imported.length === 16 && sAll.presets.length === 16 && rStarterAll.data.skipped.length === 0)
+assert('importStarters 一次导入全部 24 套模板',
+	rStarterAll.data.ok && rStarterAll.data.imported.length === 24 && sAll.presets.length === 24 && rStarterAll.data.skipped.length === 0)
 assert('未传 scope 时不传 scopeOverrides', sAll.optionsPassed === undefined && sAll.resolvedScopes === null)
 assert('模板推理档位随模板落盘且不再写交付契约',
 	sAll.presets.find((p) => p.id === 'coder').reasoningEffort === 'high' &&
@@ -342,11 +343,11 @@ assert('模板推理档位随模板落盘且不再写交付契约',
 
 const rStarterSkip = await sAll.post({ action: 'importStarters', ids: allStarterIds, lang: 'zh', conflictMode: 'skip' })
 assert('conflictMode=skip 跳过已存在模板且不新增',
-	rStarterSkip.data.ok && rStarterSkip.data.imported.length === 0 && rStarterSkip.data.skipped.length === 16 && sAll.presets.length === 16)
+	rStarterSkip.data.ok && rStarterSkip.data.imported.length === 0 && rStarterSkip.data.skipped.length === 24 && sAll.presets.length === 24)
 
 const rStarterRename = await sAll.post({ action: 'importStarters', ids: ['researcher'], lang: 'zh' })
 assert('默认冲突策略另存副本（-2 后缀）',
-	rStarterRename.data.ok && rStarterRename.data.imported[0] === 'researcher-2' && sAll.presets.length === 17)
+	rStarterRename.data.ok && rStarterRename.data.imported[0] === 'researcher-2' && sAll.presets.length === 25)
 
 const sScope = makeStarterPanel()
 const rStarterScope = await sScope.post({ action: 'importStarters', ids: ['sql-dba', 'git-pr-curator'], lang: 'zh', scope: 'workspace' })
@@ -372,6 +373,111 @@ const sEn = makeStarterPanel('linux')
 const rStarterEn = await sEn.post({ action: 'importStarters', ids: ['unit-tester'], lang: 'en' })
 assert('lang=en 导入英文模板并按 linux 适配 bash',
 	rStarterEn.data.ok && sEn.presets[0].name === 'Unit Test Engineer' && sEn.presets[0].tools.includes('bash') && !sEn.presets[0].tools.includes('pwsh'))
+
+// ── 官方精选团队模板：校验 + 一键导入自动补齐缺失成员预设 ────────────
+{
+	const teamsZh = getStarterTeams({ lang: 'zh' })
+	const teamsEn = getStarterTeams({ lang: 'en' })
+	const starterIds = new Set(getStarterTemplates({ platform: 'win32', lang: 'zh' }).map((tpl) => tpl.id))
+	const teamIssues = []
+	for (const [lang, list] of [['zh', teamsZh], ['en', teamsEn]]) {
+		const seen = new Set()
+		for (const team of list) {
+			const checked = validateTeam(team, seen)
+			if (checked.issues) {
+				teamIssues.push(`${lang}/${team.id}：${checked.issues.map((i) => i.message).join('；')}`)
+				continue
+			}
+			for (const m of checked.value.members) {
+				if (!starterIds.has(m.presetId)) teamIssues.push(`${lang}/${team.id} 引用未知预设 ${m.presetId}`)
+			}
+		}
+	}
+	assert('8 套团队模板在 zh/en 下全部通过 validateTeam 且成员均引用内置模板',
+		teamIssues.length === 0 && teamsZh.length === 8 && teamsEn.length === 8, teamIssues.join(' | '))
+}
+
+const makeStarterTeamPanel = (platform = 'win32') => {
+	const ctx = { presets: [], teams: [], presetScopes: null, teamScopes: null }
+	const holder = {}
+	registerPanel(
+		{ connection: { fetch: { register: (r) => { holder.handler = r.fetch; return () => {} } } } },
+		{
+			getPresets: () => ctx.presets,
+			getTeams: () => ctx.teams,
+			getPlatform: () => platform,
+			writePresets: async (update, options) => {
+				ctx.presets = update(ctx.presets)
+				ctx.presetScopes = options && options.scopeOverrides ? { ...options.scopeOverrides } : null
+			},
+			writeTeams: async (update, options) => {
+				ctx.teams = update(ctx.teams)
+				ctx.teamScopes = options && options.scopeOverrides ? { ...options.scopeOverrides } : null
+			},
+		},
+	)
+	ctx.post = async (body) => {
+		const r = await holder.handler(new Request(url, { method: 'POST', body: JSON.stringify(body) }))
+		return { status: r.status, data: await r.json() }
+	}
+	return ctx
+}
+
+const tAuto = makeStarterTeamPanel()
+const rAuto = await tAuto.post({ action: 'importStarterTeams', ids: ['pr-quality-gate'], lang: 'zh' })
+assert('importStarterTeams 自动补齐缺失成员预设并落盘团队',
+	rAuto.data.ok &&
+	rAuto.data.importedTeams.length === 1 &&
+	rAuto.data.importedTeams[0].id === 'pr-quality-gate' &&
+	rAuto.data.autoImportedPresets.length === 3 &&
+	tAuto.presets.length === 3 &&
+	tAuto.teams.length === 1 &&
+	tAuto.teams[0].members.every((m) => tAuto.presets.some((preset) => preset.id === m.presetId)))
+assert('importStarterTeams 未传 scope 时不传 scopeOverrides', tAuto.presetScopes === null && tAuto.teamScopes === null)
+
+const tReuse = makeStarterTeamPanel()
+tReuse.presets = [{ id: 'reviewer', name: '已有审查员', description: '种子', systemPrompt: 's', enabled: true }]
+const rReuse = await tReuse.post({ action: 'importStarterTeams', ids: ['pr-quality-gate'], lang: 'zh' })
+assert('importStarterTeams 复用已有预设、不重复创建',
+	rReuse.data.ok &&
+	rReuse.data.autoImportedPresets.length === 2 &&
+	!rReuse.data.autoImportedPresets.includes('reviewer') &&
+	tReuse.presets.length === 3 &&
+	tReuse.presets.find((preset) => preset.id === 'reviewer').name === '已有审查员')
+
+const rTeamSkip = await tReuse.post({ action: 'importStarterTeams', ids: ['pr-quality-gate'], lang: 'zh', conflictMode: 'skip' })
+assert('importStarterTeams conflictMode=skip 跳过已存在团队且不再补预设',
+	rTeamSkip.data.ok &&
+	rTeamSkip.data.importedTeams.length === 0 &&
+	rTeamSkip.data.skippedTeams[0] === 'pr-quality-gate' &&
+	tReuse.teams.length === 1 &&
+	tReuse.presets.length === 3)
+
+const rTeamRename = await tReuse.post({ action: 'importStarterTeams', ids: ['pr-quality-gate'], lang: 'zh' })
+assert('importStarterTeams 默认冲突策略另存副本',
+	rTeamRename.data.ok && rTeamRename.data.importedTeams[0].id === 'pr-quality-gate-imported' && tReuse.teams.length === 2)
+
+const tScope = makeStarterTeamPanel()
+const rTeamScope = await tScope.post({
+	action: 'importStarterTeams', ids: ['product-to-arch'], lang: 'zh', scope: 'workspace', inheritReasoningEffort: true,
+})
+assert('importStarterTeams scope=workspace 同时落盘预设与团队作用域',
+	rTeamScope.data.ok &&
+	tScope.presetScopes?.['product-spec'] === 'workspace' &&
+	tScope.teamScopes?.['product-to-arch'] === 'workspace' &&
+	tScope.presets.every((preset) => !Object.keys(preset).includes('reasoningEffort')))
+
+const tDeep = makeStarterTeamPanel()
+const rDeep = await tDeep.post({ action: 'importStarterTeams', ids: ['deep-research-panel'], lang: 'zh' })
+assert('同预设多实例团队导入后成员引用完整',
+	rDeep.data.ok &&
+	tDeep.teams[0].members.filter((m) => m.presetId === 'researcher').length === 2 &&
+	tDeep.teams[0].members.every((m) => tDeep.presets.some((preset) => preset.id === m.presetId)))
+
+const tBadTeam = makeStarterTeamPanel()
+const rBadTeam = await tBadTeam.post({ action: 'importStarterTeams', ids: ['nope-team'], lang: 'zh' })
+assert('未知团队模板 ID 被拒且不写盘',
+	rBadTeam.status === 400 && !rBadTeam.data.ok && tBadTeam.presets.length === 0 && tBadTeam.teams.length === 0)
 
 // ── 状态码分流：客户端参数错 400，依赖内部故障 500 ──────────────────
 let errHandler

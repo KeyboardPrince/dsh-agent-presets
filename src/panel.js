@@ -17,7 +17,7 @@
 import { ORCHESTRATION_POLICIES, validateConfig, validatePreset, KNOWN_TOOLS } from './config.js'
 import { lintPreset } from './linter.js'
 import { applyImportPayload, applyTeamImportPayload, exportPresetPack, inspectImportPayload } from './pack.js'
-import { getStarterTemplates } from './starters.js'
+import { getStarterTeams, getStarterTemplates } from './starters.js'
 import { buildPresetTeamRefsMap, diagnoseTeamHealth, validateTeam } from './teams.js'
 
 /** 面板调用的唯一路由。 */
@@ -126,6 +126,9 @@ async function handleGet(deps, request) {
 	const startersZh = getStarterTemplates({ platform, lang: 'zh' })
 	const startersEn = getStarterTemplates({ platform, lang: 'en' })
 	const starters = lang === 'en' ? startersEn : startersZh
+	const starterTeamsZh = getStarterTeams({ lang: 'zh' })
+	const starterTeamsEn = getStarterTeams({ lang: 'en' })
+	const starterTeams = lang === 'en' ? starterTeamsEn : starterTeamsZh
 	return Response.json({
 		ok: true,
 		presets,
@@ -138,6 +141,8 @@ async function handleGet(deps, request) {
 		capabilities,
 		starters,
 		startersByLang: { zh: startersZh, en: startersEn },
+		starterTeams,
+		starterTeamsByLang: { zh: starterTeamsZh, en: starterTeamsEn },
 		storageMode,
 		presetMeta,
 		trashCount: Array.isArray(trashItems) ? trashItems.length : 0,
@@ -448,6 +453,83 @@ const ACTION_HANDLERS = {
 			return next
 		}, scope ? { scopeOverrides } : undefined)
 		return { imported, skipped }
+	},
+
+	async importStarterTeams(deps, body) {
+		if (typeof deps.writeTeams !== 'function') throw new Error('当前环境不支持预设团队保存。')
+		const ids = requireIdList(body.ids, 'importStarterTeams')
+		const platform = typeof deps.getPlatform === 'function' ? deps.getPlatform() : process.platform
+		const lang = body.lang === 'en' ? 'en' : 'zh'
+		const catalog = new Map(getStarterTeams({ lang }).map((t) => [t.id, t]))
+		const unknown = ids.filter((id) => !catalog.has(id))
+		if (unknown.length > 0) throw badRequest(`未知团队模板 ID：${unknown.join(', ')}`)
+		const selected = ids.map((id) => catalog.get(id))
+		const inheritReasoningEffort = body.inheritReasoningEffort === true
+		const conflictMode = body.conflictMode === 'skip' ? 'skip' : 'rename'
+		const scope = body.scope === 'workspace' || body.scope === 'user' ? body.scope : ''
+
+		// 成员预设：只补齐缺失的，已存在的一律复用（绝不改名，否则团队引用会断链）。
+		const memberIds = []
+		for (const team of selected) {
+			for (const member of team.members || []) {
+				if (!memberIds.includes(member.presetId)) memberIds.push(member.presetId)
+			}
+		}
+		const presetCatalog = new Map(getStarterTemplates({ platform, lang }).map((t) => [t.id, t]))
+		const unknownPresets = memberIds.filter((id) => !presetCatalog.has(id))
+		if (unknownPresets.length > 0) throw badRequest(`团队模板引用了未知子智能体模板：${unknownPresets.join(', ')}`)
+		const autoImportedPresets = []
+		const presetScopeOverrides = {}
+		const existingIds = new Set(deps.getPresets().map((preset) => preset.id))
+		const missingIds = memberIds.filter((id) => !existingIds.has(id))
+		if (missingIds.length > 0) {
+			await deps.writePresets((current) => {
+				const taken = new Set(current.map((preset) => preset.id))
+				const next = current.slice()
+				for (const presetId of missingIds) {
+					if (taken.has(presetId)) continue
+					const tpl = presetCatalog.get(presetId)
+					const candidate = {
+						id: tpl.id,
+						name: tpl.name,
+						description: tpl.description,
+						systemPrompt: tpl.systemPrompt,
+						enabled: true,
+					}
+					if (tpl.reasoningEffort && !inheritReasoningEffort) candidate.reasoningEffort = tpl.reasoningEffort
+					if (tpl.runtimeContext) candidate.runtimeContext = tpl.runtimeContext
+					if (Array.isArray(tpl.tools) && tpl.tools.length > 0) candidate.tools = tpl.tools
+					if (Array.isArray(tpl.tags) && tpl.tags.length > 0) candidate.tags = tpl.tags
+					const checked = validatePreset(candidate, new Set())
+					if (checked.issues) throw badRequest(checked.issues.map((i) => i.message).join('；'))
+					next.push(checked.value)
+					taken.add(tpl.id)
+					autoImportedPresets.push(tpl.id)
+					if (scope) presetScopeOverrides[tpl.id] = scope
+				}
+				return next
+			}, scope ? { scopeOverrides: presetScopeOverrides } : undefined)
+		}
+
+		// 团队本体：复用既有团队导入通道（skip / rename），成员引用保持模板原样。
+		const importedTeams = []
+		const skippedTeams = []
+		const teamScopeOverrides = {}
+		await deps.writeTeams((current) => {
+			const applied = applyTeamImportPayload(selected, {
+				currentTeams: current,
+				conflictMode,
+				presetIdRemap: {},
+			})
+			for (const item of applied.imported) {
+				importedTeams.push(item)
+				if (scope) teamScopeOverrides[item.id] = scope
+			}
+			for (const id of applied.skipped) skippedTeams.push(id)
+			return applied.teams
+		}, scope ? { scopeOverrides: teamScopeOverrides } : undefined)
+
+		return { importedTeams, skippedTeams, autoImportedPresets }
 	},
 
 	async getHistory(deps, body) {

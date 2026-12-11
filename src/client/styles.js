@@ -1685,6 +1685,51 @@ const CSS = `
   line-height: 18px;
 }
 
+/* 模板库双 Tab 与团队模板卡片 */
+.af-starter-tabs {
+  display: flex;
+  align-items: center;
+}
+.af-starter-badge-parallel {
+  color: var(--dsw-alias-state-business-primary, var(--dsh-plugin-accent));
+  background: var(--dsw-alias-interactive-bg-hover);
+}
+.af-starter-badge-staged {
+  color: var(--dsw-alias-state-warn-label, var(--dsh-plugin-warn));
+  background: var(--dsw-alias-state-warn-tertiary);
+}
+.af-starter-stage {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.af-starter-stage-label {
+  font-size: 12px;
+  line-height: 18px;
+  font-weight: 500;
+  color: var(--dsw-alias-label-tertiary);
+}
+.af-starter-member {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px 10px;
+  border-radius: var(--dsw-radius-md, 12px);
+  background: var(--dsw-alias-bg-layer-3);
+}
+.af-starter-member-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.af-starter-member-name {
+  font-size: 13px;
+  line-height: 20px;
+  font-weight: 500;
+  color: var(--dsw-alias-label-primary);
+}
+
 /* 轻提示（5.8，z-index 1100） */
 .af-toast {
   position: fixed;
