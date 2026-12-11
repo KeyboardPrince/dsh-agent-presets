@@ -6,11 +6,11 @@ import {
 	allowsMcpEntry,
 	attachMcpLock,
 	computeDeniedMcpNames,
-	hasFullMcpLock,
+	getTempMcpSpec,
 	isMcpToolAllowed,
 	isMcpToolName,
 	mcpDenyReason,
-	registerFullMcpLock,
+	registerTempMcpSpec,
 } from '../src/mcp-guard.js'
 
 const assert = (name, cond) => {
@@ -118,11 +118,35 @@ assert('非 MCP 工具一律放行；空白条目不放行',
 		mcpDenyReason('mcp__a__b', { denyAll: true }).includes('禁用全部'))
 }
 
-// ── 3. Playground 只读全禁登记表 ─────────────────────────────────────
+// ── 3. Playground 临时预设的锁规格登记表 ─────────────────────────────
 {
-	registerFullMcpLock('agent-presets-playground-test-1')
-	assert('registerFullMcpLock 登记生效', hasFullMcpLock('agent-presets-playground-test-1'))
-	assert('未登记的 key 不误判', !hasFullMcpLock('agent-presets-researcher') && !hasFullMcpLock(undefined))
+	registerTempMcpSpec('agent-presets-playground-test-1', { denyAll: true })
+	assert('只读试跑登记为整段禁用 MCP',
+		getTempMcpSpec('agent-presets-playground-test-1')?.denyAll === true)
+
+	registerTempMcpSpec('agent-presets-playground-test-2', { whitelist: ['github', 'magpie/*'] })
+	assert('关掉只读实跑时登记草稿自己的白名单',
+		JSON.stringify(getTempMcpSpec('agent-presets-playground-test-2')) === JSON.stringify({ whitelist: ['github', 'magpie/*'] }))
+
+	assert('未登记的 key 不误判',
+		getTempMcpSpec('agent-presets-researcher') === undefined && getTempMcpSpec(undefined) === undefined)
+
+	registerTempMcpSpec('agent-presets-playground-test-3', { whitelist: [] })
+	registerTempMcpSpec('agent-presets-playground-test-4', null)
+	registerTempMcpSpec('', { denyAll: true })
+	assert('空白名单 / 非法规格 / 空 key 不登记（留空 = 不限制）',
+		getTempMcpSpec('agent-presets-playground-test-3') === undefined &&
+		getTempMcpSpec('agent-presets-playground-test-4') === undefined &&
+		getTempMcpSpec('') === undefined)
+
+	registerTempMcpSpec('agent-presets-playground-test-2', { whitelist: ['github'] })
+	assert('同一 key 重复登记以最后一次为准',
+		JSON.stringify(getTempMcpSpec('agent-presets-playground-test-2')) === JSON.stringify({ whitelist: ['github'] }))
+
+	for (let i = 0; i < 520; i++) registerTempMcpSpec(`agent-presets-playground-cap-${i}`, { denyAll: true })
+	assert('登记表封顶并淘汰最旧的 key',
+		getTempMcpSpec('agent-presets-playground-cap-0') === undefined &&
+		getTempMcpSpec('agent-presets-playground-cap-519')?.denyAll === true)
 }
 
 // ── 4. attachMcpLock：看不见 + 调不动 ────────────────────────────────

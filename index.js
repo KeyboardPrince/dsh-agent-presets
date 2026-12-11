@@ -33,7 +33,7 @@ import { createWorkflowStore } from './src/workflows.js'
 import { safeProp, createModelCache } from './src/models.js'
 import { isTeamModeEnabled, presetListText } from './src/prompt-catalog.js'
 import { runPresetPlayground } from './src/playground.js'
-import { attachMcpLock, hasFullMcpLock } from './src/mcp-guard.js'
+import { attachMcpLock, getTempMcpSpec } from './src/mcp-guard.js'
 import { PRESET_KEY_PREFIX } from './src/tools-map.js'
 import { buildListPresetsTool, buildGetPresetTool, buildSavePresetTool, buildDeletePresetTool, buildSavePresetsTool, buildPatchPresetsTool } from './src/tools/presets.js'
 import { buildPresetHistoryTool } from './src/tools/history.js'
@@ -312,8 +312,10 @@ export function apply(ctx, config) {
 					? ctx.agentPresets.presetForSession(agent?.session)
 					: null)
 			if (typeof key !== 'string' || !key.startsWith(PRESET_KEY_PREFIX)) return null
-			// Playground 只读试跑的临时预设：整段禁用 MCP。
-			if (hasFullMcpLock(key)) return { denyAll: true }
+			// Playground 试跑的临时预设：key 不在预设存储里，用进程内登记表拿锁规格
+			//（只读试跑整段禁用 MCP；关掉只读实跑时沿用草稿自己的白名单）。
+			const tempSpec = getTempMcpSpec(key)
+			if (tempSpec) return tempSpec
 			const id = key.slice(PRESET_KEY_PREFIX.length)
 			const preset = readPresets().find((item) => item.id === id)
 			const whitelist = Array.isArray(preset?.mcp) ? preset.mcp : []

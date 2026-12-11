@@ -101,34 +101,47 @@ export function mcpDenyReason(toolName, spec) {
 	return `预设 MCP 白名单未授权该工具（${toolName}）。${scope}。`
 }
 
-// ── Playground 只读试跑的临时预设：整段禁用 MCP ────────────────────────
-// 临时预设 key 不落在预设存储里，agent/created 时查不到 mcp 字段；只读试跑又
-// 明确不该碰外部 MCP，所以用一张进程内小表登记「这个 key 全禁」。
-const fullLockKeys = new Set()
-const FULL_LOCK_LIMIT = 500
+// ── Playground 试跑的临时预设：进程内锁规格登记表 ─────────────────────
+// 临时预设 key 不落在预设存储里，agent/created 时查不到它的 mcp 字段；这里用
+// 一张进程内小表登记「这个 key 该用什么锁规格」：只读试跑整段禁用 MCP，关掉
+// 只读实跑则沿用草稿自己的白名单（否则提示词声称禁止、运行时却没拦）。
+const tempSpecs = new Map()
+const TEMP_SPEC_LIMIT = 500
 
 /**
- * 登记某个预设 key 需要禁用全部 MCP 工具。
+ * 登记某个临时预设 key 的 MCP 锁规格。
  *
  * @param key - 注册到宿主的预设 key（Playground 临时 key）。
+ * @param spec - `{ denyAll: true }` 或 `{ whitelist: string[] }`；空白名单 / 非法值不登记（留空 = 不限制）。
  */
-export function registerFullMcpLock(key) {
+export function registerTempMcpSpec(key, spec) {
 	if (typeof key !== 'string' || key === '') return
-	fullLockKeys.add(key)
-	// 只读试跑是一次性的，key 永不复用；封顶防长期运行无限增长。
-	while (fullLockKeys.size > FULL_LOCK_LIMIT) {
-		const oldest = fullLockKeys.values().next().value
-		fullLockKeys.delete(oldest)
+	if (!spec || typeof spec !== 'object') return
+	let normalized = null
+	if (spec.denyAll === true) {
+		normalized = { denyAll: true }
+	} else if (Array.isArray(spec.whitelist)) {
+		const whitelist = spec.whitelist.filter((entry) => typeof entry === 'string')
+		if (whitelist.length > 0) normalized = { whitelist }
+	}
+	if (!normalized) return
+	tempSpecs.delete(key)
+	tempSpecs.set(key, normalized)
+	// 试跑是一次性的，key 永不复用；封顶防长期运行无限增长（Map 保插入序，淘汰最旧的）。
+	while (tempSpecs.size > TEMP_SPEC_LIMIT) {
+		const oldest = tempSpecs.keys().next().value
+		tempSpecs.delete(oldest)
 	}
 }
 
 /**
- * 某个预设 key 是否被登记为「全禁 MCP」。
+ * 取某个临时预设 key 登记的 MCP 锁规格。
  *
  * @param key - 预设 key。
+ * @returns 已登记的规格；未登记返回 undefined，调用方继续按常规预设解析。
  */
-export function hasFullMcpLock(key) {
-	return typeof key === 'string' && fullLockKeys.has(key)
+export function getTempMcpSpec(key) {
+	return typeof key === 'string' ? tempSpecs.get(key) : undefined
 }
 
 /**
