@@ -33,10 +33,6 @@ const RUNTIME_CONTEXT_SET = new Set(RUNTIME_CONTEXT_MODES)
 export const PERSONA_MODES = ['complete', 'append']
 const PERSONA_MODE_SET = new Set(PERSONA_MODES)
 
-/** 允许的编排策略模式。 */
-export const ORCHESTRATION_POLICIES = ['balanced', 'strict-review', 'parallel-explore', 'custom']
-const ORCHESTRATION_POLICY_SET = new Set(ORCHESTRATION_POLICIES)
-
 /** 单个标签合法长度上限。 */
 const MAX_TAG_LENGTH = 32
 
@@ -55,10 +51,12 @@ const ALLOWED_PRESET_KEYS_LIST = [
 const ALLOWED_PRESET_KEYS = new Set(ALLOWED_PRESET_KEYS_LIST)
 const LEGACY_PRESET_KEYS = new Set(['outputContract'])
 const ALLOWED_CONFIG_KEYS_LIST = [
-	'presets', 'orchestration', 'orchestrationPolicy', 'customOrchestrationPrompt',
+	'presets', 'orchestration',
 	'storageMode', 'storageDir', 'workspaceDir',
 ]
 const ALLOWED_CONFIG_KEYS = new Set(ALLOWED_CONFIG_KEYS_LIST)
+/** 已下线的历史编排子策略字段：允许老配置平滑加载并静默忽略，避免升级报错。 */
+const LEGACY_CONFIG_KEYS = new Set(['orchestrationPolicy', 'customOrchestrationPrompt'])
 
 /**
  * 校验一个预设对象；返回 `{ value }` 或 `{ issues }`。
@@ -339,7 +337,7 @@ export function validateConfig(value) {
 	if (typeof value !== 'object' || Array.isArray(value)) {
 		return { issues: [{ message: 'agent-presets config 必须是对象' }] }
 	}
-	const unknown = Object.keys(value).filter((key) => !ALLOWED_CONFIG_KEYS.has(key))
+	const unknown = Object.keys(value).filter((key) => !ALLOWED_CONFIG_KEYS.has(key) && !LEGACY_CONFIG_KEYS.has(key))
 	if (unknown.length > 0) {
 		return { issues: [{ message: `agent-presets config 只接受 ${ALLOWED_CONFIG_KEYS_LIST.join(' / ')} 字段，不认识 ${unknown.join(', ')}` }] }
 	}
@@ -350,22 +348,6 @@ export function validateConfig(value) {
 			issues.push({ message: 'agent-presets config orchestration 必须是布尔值' })
 		} else {
 			orchestration = value.orchestration
-		}
-	}
-	let orchestrationPolicy
-	if (value.orchestrationPolicy !== undefined && value.orchestrationPolicy !== null && value.orchestrationPolicy !== '') {
-		if (typeof value.orchestrationPolicy !== 'string' || !ORCHESTRATION_POLICY_SET.has(value.orchestrationPolicy)) {
-			issues.push({ message: `agent-presets config orchestrationPolicy 必须是 ${ORCHESTRATION_POLICIES.join(' / ')} 之一` })
-		} else {
-			orchestrationPolicy = value.orchestrationPolicy
-		}
-	}
-	let customOrchestrationPrompt
-	if (value.customOrchestrationPrompt !== undefined && value.customOrchestrationPrompt !== null && value.customOrchestrationPrompt !== '') {
-		if (typeof value.customOrchestrationPrompt !== 'string') {
-			issues.push({ message: 'agent-presets config customOrchestrationPrompt 必须是字符串' })
-		} else if (value.customOrchestrationPrompt.trim() !== '') {
-			customOrchestrationPrompt = value.customOrchestrationPrompt.trim()
 		}
 	}
 	let storageMode
@@ -410,8 +392,6 @@ export function validateConfig(value) {
 	const result = { presets: accepted }
 	// 未提供的字段整个省略，避免 YAML undefined/null 触发 configEditor 自检误报。
 	if (orchestration !== undefined) result.orchestration = orchestration
-	if (orchestrationPolicy !== undefined) result.orchestrationPolicy = orchestrationPolicy
-	if (customOrchestrationPrompt !== undefined) result.customOrchestrationPrompt = customOrchestrationPrompt
 	if (storageMode !== undefined) result.storageMode = storageMode
 	if (storageDir !== undefined) result.storageDir = storageDir
 	if (workspaceDir !== undefined) result.workspaceDir = workspaceDir

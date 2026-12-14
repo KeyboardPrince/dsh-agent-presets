@@ -6,6 +6,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { buildDispatchTool, buildWorkflowTool, presetListText } from '../index.js'
+import { validateConfig } from '../src/config.js'
 import { defineTool } from '../src/define-tool.js'
 import { applyImportPayload, auditPresetSecurity, exportPresetPack, inspectImportPayload, PACK_SCHEMA } from '../src/pack.js'
 import { registerPanel } from '../src/panel.js'
@@ -195,7 +196,7 @@ try {
 		assert('dispatch_preset_agent 自动记录本地遥测', tel.getStatsMap(['coder']).coder.dispatches === 1)
 	}
 
-	// ── 3. 50+ 预设两级渐进式发现与四种编排策略 ─────────────────────────
+	// ── 3. 50+ 预设两级渐进式发现与极简编排开关 ─────────────────────────
 	{
 		const many = Array.from({ length: 22 }, (_, i) => ({
 			id: `agent-${i + 1}`,
@@ -208,7 +209,6 @@ try {
 			enabled: true,
 		}))
 		const prompt = presetListText(many, true, {
-			orchestrationPolicy: 'strict-review',
 			telemetryStats: { 'agent-20': { dispatches: 99 } },
 			workflows: [{ id: 'wf-1', name: '交付流', description: '三段交付', stages: [{ id: 's1', presets: ['agent-1'] }] }],
 		})
@@ -219,16 +219,15 @@ try {
 			!prompt.includes('agent-22｜') &&
 			prompt.includes('#coding(11)') &&
 			prompt.includes('#research(11)'))
-		assert('编排策略 strict-review 与可用编排剧本注入系统提示词',
-			prompt.includes('严格门控型 Orchestrator') &&
+		assert('编排模式 5 条核心规则与可用编排剧本注入系统提示词',
+			prompt.includes('编排模式（已启用）') &&
+			prompt.includes('Orchestrator（大管家）') &&
 			prompt.includes('可用多智能体编排剧本') &&
 			prompt.includes('wf-1｜交付流'))
 
-		const parallelPrompt = presetListText(many.slice(0, 3), true, { orchestrationPolicy: 'parallel-explore' })
-		const customPrompt = presetListText(many.slice(0, 3), true, { orchestrationPolicy: 'custom', customOrchestrationPrompt: '我的专属编排守则XYZ' })
-		assert('parallel-explore 与 custom 编排策略准确生效',
-			parallelPrompt.includes('并行探索型 Orchestrator') &&
-			customPrompt.includes('我的专属编排守则XYZ'))
+		const teamOrchPrompt = presetListText(many.slice(0, 3), true, { teamMode: true })
+		assert('开启 DSH 原生智能体团队时自动注入第 5 条共享任务板协同规则',
+			teamOrchPrompt.includes('协同智能体团队') && teamOrchPrompt.includes('team_task_*'))
 	}
 
 	// ── 4. Preset Pack 导入导出、模型重映射与高危权限安全审计 ────────────
@@ -291,22 +290,18 @@ try {
 		// Panel 路由集成测试：exportPack / inspectImport / applyImport / setPinned / saveWorkflow
 		let panelPresets = [samplePresets[1]]
 		let wfStore = createWorkflowStore()
-		let orchState = { enabled: false, policy: 'balanced', customPrompt: '' }
+		let orchEnabled = false
 		let handler
 		registerPanel(
 			{ connection: { fetch: { register: (r) => { handler = r.fetch; return () => {} } } } },
 			{
 				getPresets: () => panelPresets,
-				getOrchestration: () => orchState.enabled,
-				getOrchestrationPolicy: () => orchState.policy,
-				getCustomOrchestrationPrompt: () => orchState.customPrompt,
+				getOrchestration: () => orchEnabled,
 				listWorkflows: () => wfStore.list(),
 				saveWorkflow: (w, o) => wfStore.upsert(w, o),
 				deleteWorkflow: (id) => wfStore.remove(id),
 				writePresets: async (u) => { panelPresets = u(panelPresets) },
-				writeOrchestration: async (en, opts) => {
-					orchState = { enabled: en, policy: opts?.policy || orchState.policy, customPrompt: opts?.customPrompt ?? orchState.customPrompt }
-				},
+				writeOrchestration: async (en) => { orchEnabled = en },
 			},
 		)
 		const url = 'http://x/api/agent-presets/presets'
@@ -314,8 +309,11 @@ try {
 
 		const pinRes = await post({ action: 'setPinned', id: 'safe-reader', pinned: true })
 		assert('Panel POST setPinned 生效', pinRes.ok === true && panelPresets[0].pinned === true)
-		const orchRes = await post({ action: 'setOrchestration', enabled: true, policy: 'custom', customPrompt: '自定义准则' })
-		assert('Panel POST setOrchestration 支持保存策略与自定义 SOP', orchRes.ok === true && orchState.policy === 'custom' && orchState.customPrompt === '自定义准则')
+		const orchRes = await post({ action: 'setOrchestration', enabled: true })
+		assert('Panel POST setOrchestration 正常切换编排总开关', orchRes.ok === true && orchEnabled === true)
+		const legacyCfg = validateConfig({ presets: [], orchestration: true, orchestrationPolicy: 'strict-review', customOrchestrationPrompt: '旧字段' })
+		assert('validateConfig 平滑忽略已下线的历史编排子策略字段',
+			!legacyCfg.issues && legacyCfg.value.orchestration === true && !('orchestrationPolicy' in legacyCfg.value) && !('customOrchestrationPrompt' in legacyCfg.value))
 		const expRes = await post({ action: 'exportPack', format: 'json' })
 		const impRes = await post({ action: 'applyImport', content: expRes.content, conflictMode: 'rename' })
 		assert('Panel POST exportPack -> applyImport 闭环通过', impRes.ok === true && panelPresets.length === 2)

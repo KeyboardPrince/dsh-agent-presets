@@ -322,8 +322,6 @@ export function createPresetStore(options) {
 	let trashCountCache = null
 
 	let orchestration = false
-	let orchestrationPolicy = 'balanced'
-	let customOrchestrationPrompt = ''
 	let version = 0
 	let writeChain = Promise.resolve()
 
@@ -829,23 +827,13 @@ export function createPresetStore(options) {
 		}
 
 		const prevOrch = orchestration
-		const prevPolicy = orchestrationPolicy
-		const prevCustom = customOrchestrationPrompt
 		const settings = readJsonSafe(join(userDir, SETTINGS_FILE), null)
 		if (settings && typeof settings.orchestration === 'boolean') {
 			orchestration = settings.orchestration
 		} else {
 			orchestration = options.legacyOrchestration === true
 		}
-		orchestrationPolicy = typeof settings?.orchestrationPolicy === 'string' && settings.orchestrationPolicy
-			? settings.orchestrationPolicy
-			: (options.legacyOrchestrationPolicy || 'balanced')
-		customOrchestrationPrompt = typeof settings?.customOrchestrationPrompt === 'string'
-			? settings.customOrchestrationPrompt
-			: (options.legacyCustomOrchestrationPrompt || '')
 		const settingsChanged = orchestration !== prevOrch
-			|| orchestrationPolicy !== prevPolicy
-			|| customOrchestrationPrompt !== prevCustom
 
 		diskDirty = false
 		if (presetsChanged || teamsChanged || settingsChanged || version === 0) {
@@ -1280,23 +1268,17 @@ export function createPresetStore(options) {
 		})
 	}
 
-	/** 写入编排开关及编排策略到 `_settings.json`（零重启、不触发无关的预设重注册）。 */
-	function writeOrchestration(enabled, policyOptions = {}) {
+	/** 写入编排开关到 `_settings.json`（零重启、不触发无关的预设重注册）。 */
+	function writeOrchestration(enabled) {
 		return enqueue(async () => {
 			if (typeof enabled !== 'boolean') throw new Error('orchestration 必须是布尔值')
 			const settingsPath = join(userDir, SETTINGS_FILE)
 			const current = readJsonSafe(settingsPath, {})
 			const next = { ...(current && typeof current === 'object' ? current : {}), orchestration: enabled }
-			if (typeof policyOptions.policy === 'string' && policyOptions.policy !== '') {
-				next.orchestrationPolicy = policyOptions.policy
-			}
-			if (typeof policyOptions.customPrompt === 'string') {
-				next.customOrchestrationPrompt = policyOptions.customPrompt.trim()
-			}
+			delete next.orchestrationPolicy
+			delete next.customOrchestrationPrompt
 			await atomicWrite(settingsPath, JSON.stringify(next, null, 2) + '\n')
 			orchestration = enabled
-			if (typeof next.orchestrationPolicy === 'string') orchestrationPolicy = next.orchestrationPolicy
-			if (typeof next.customOrchestrationPrompt === 'string') customOrchestrationPrompt = next.customOrchestrationPrompt
 			version++
 			await onChangeHook?.(presets, {
 				presetsChanged: false,
@@ -1777,8 +1759,6 @@ export function createPresetStore(options) {
 		listSkills: () => skillsIndex.list(),
 		resolveSkills: (ids) => skillsIndex.resolve(ids),
 		getOrchestration: () => orchestration,
-		getOrchestrationPolicy: () => orchestrationPolicy,
-		getCustomOrchestrationPrompt: () => customOrchestrationPrompt,
 		setOnChange: (fn) => { onChangeHook = fn },
 		reload: () => {
 			historyCountCache.clear()

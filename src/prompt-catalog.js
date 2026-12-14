@@ -66,20 +66,17 @@ export function formatPresetCatalogLine(preset) {
 /**
  * 精简清单与可选编排约束：完整 systemPrompt 仍只留在执行预设里。
  *
- * - 支持四种编排策略（balanced / strict-review / parallel-explore / custom）；
  * - 启用预设数超过 compactThreshold（默认 15）时自动切换两级渐进式发现：
  *   仅常驻置顶 + 高频核心预设（最多 10 个）与标签聚合索引，其余按需用 `list_preset_agents` 召回，省 60%+ Token。
  *
  * @param enabled - 已启用的预设。
  * @param orchestration - 是否让主会话按 Orchestrator 方式工作。
- * @param options - 可选项：`teamMode`, `storageMode`, `orchestrationPolicy`, `customOrchestrationPrompt`, `telemetryStats`, `workflows`, `compactThreshold`。
+ * @param options - 可选项：`teamMode`, `storageMode`, `telemetryStats`, `teams`, `workflows`, `compactThreshold`。
  */
 export function presetListText(enabled, orchestration = false, options = {}) {
 	const {
 		teamMode = false,
 		storageMode = 'config',
-		orchestrationPolicy = 'balanced',
-		customOrchestrationPrompt = '',
 		telemetryStats = null,
 		teams = [],
 		workflows = [],
@@ -103,46 +100,20 @@ export function presetListText(enabled, orchestration = false, options = {}) {
 	)
 	if (orchestration) {
 		const heading = teamMode ? '## 编排模式（已启用｜协同智能体团队）' : '## 编排模式（已启用）'
-		if (orchestrationPolicy === 'custom' && typeof customOrchestrationPrompt === 'string' && customOrchestrationPrompt.trim() !== '') {
-			lines.push('', heading, customOrchestrationPrompt.trim())
-		} else if (orchestrationPolicy === 'strict-review') {
-			lines.push(
-				'',
-				heading,
-				'你是严格门控型 Orchestrator：任何代码或文档变更必须走「规划拆单 → 独立实现 → 独立审查/测试验收」三道门禁，禁止未经独立验收直接宣称完成；简单问答不必强行编排。',
-				teamMode
-					? '1. 用共享任务板（`team_task_*`）建立含依赖链的任务：实现任务完成后才解锁审查与测试任务，并标明文件修改边界。'
-					: '1. 先拆出规划、实现与独立验证阶段，明确验收标准后再派发。',
-				'2. 同一波次内无依赖的子任务并行调用 `dispatch_preset_agent`（带清晰 `task_label`）；优先给审查/验证任务选择只读或测试专用预设。',
-				'3. 审查发现阻断项时，优先用 `send_message` 续派原实现者返工并再次验收；未通过不得宣称完成。',
-			)
-		} else if (orchestrationPolicy === 'parallel-explore') {
-			lines.push(
-				'',
-				heading,
-				'你是并行探索型 Orchestrator：面对开放性调研、架构选型或复杂排障，主动并行派发多视角专家（如调研 + 架构 + 挑刺审校），汇总对比权衡后再收敛结论。',
-				teamMode
-					? '1. 在共享任务板（`team_task_*`）创建并行探索子任务，明确各视角边界，避免重复劳动。'
-					: '1. 拆出 2-4 个互补视角，同一批次并行调用 `dispatch_preset_agent`（附带明确 `task_label`）。',
-				'2. 等全部视角返回后交叉比对分歧与盲区，必要时用 `send_message` 追问证据，最后综合输出带权衡矩阵的结论。',
-				'3. 不得把未返回或失败的视角说成已完成，清晰标出缺口。',
-			)
-		} else {
-			// 默认高信号 5 条编排短规则：清晰分流、优先整队拉起、并行与写边界隔离、原人返工、自动协同原生智能体团队
-			const rules = [
-				'',
-				heading,
-				'你是 Orchestrator（大管家）：专注拆单、派活与验收汇总，复杂任务派给预设子智能体或预设团队，绝不自己包揽重活。',
-				'1. 分流：单步问答、读 1-2 个文件或改几行小事由主会话直接完成；跨模块调研/实现/独立审查，或用户明确点名预设/团队时立刻派发。',
-				'2. 选队与并行：存在匹配的「预设团队」时优先调用 `dispatch_preset_team` 一键拉起全队（分阶段团队按波次传 `handoff_summary` 接力）；否则同一轮并行调用多次 `dispatch_preset_agent`（带清晰 `task_label`）。',
-				'3. 防文件打架与自包含：多个带写入权限的子智能体并行时必须划清互不重叠的文件/目录边界，改同一批文件改为串行或分阶段；每个 `task_scope` 写全目标、边界与验收标准。',
-				'4. 原人返工与验收：补充要求或返工优先用 `send_message` 找原执行子智能体继续，保持上下文连续性；绝不把未返回或失败的子任务说成已完成。',
-			]
-			if (teamMode) {
-				rules.push('5. 协同原生智能体团队：同步用共享任务板（`team_task_*`）管理依赖与进度，拉起的预设子智能体原生接入团队协作。')
-			}
-			lines.push(...rules)
+		// 高信号 5 条编排短规则：清晰分流、优先整队拉起、并行与写边界隔离、原人返工、自动协同原生智能体团队
+		const rules = [
+			'',
+			heading,
+			'你是 Orchestrator（大管家）：专注拆单、派活与验收汇总，复杂任务派给预设子智能体或预设团队，绝不自己包揽重活。',
+			'1. 分流：单步问答、读 1-2 个文件或改几行小事由主会话直接完成；跨模块调研/实现/独立审查，或用户明确点名预设/团队时立刻派发。',
+			'2. 选队与并行：存在匹配的「预设团队」时优先调用 `dispatch_preset_team` 一键拉起全队（分阶段团队按波次传 `handoff_summary` 接力）；否则同一轮并行调用多次 `dispatch_preset_agent`（带清晰 `task_label`）。',
+			'3. 防文件打架与自包含：多个带写入权限的子智能体并行时必须划清互不重叠的文件/目录边界，改同一批文件改为串行或分阶段；每个 `task_scope` 写全目标、边界与验收标准。',
+			'4. 原人返工与验收：补充要求或返工优先用 `send_message` 找原执行子智能体继续，保持上下文连续性；绝不把未返回或失败的子任务说成已完成。',
+		]
+		if (teamMode) {
+			rules.push('5. 协同原生智能体团队：同步用共享任务板（`team_task_*`）管理依赖与进度，拉起的预设子智能体原生接入团队协作。')
 		}
+		lines.push(...rules)
 	}
 
 	if (enabled.length > compactThreshold) {

@@ -14,7 +14,7 @@
  * @module dsh-agent-presets/panel
  */
 
-import { ORCHESTRATION_POLICIES, validateConfig, validatePreset, KNOWN_TOOLS } from './config.js'
+import { validateConfig, validatePreset, KNOWN_TOOLS } from './config.js'
 import { lintPreset } from './linter.js'
 import { applyImportPayload, applyTeamImportPayload, exportPresetPack, inspectImportPayload } from './pack.js'
 import { getStarterTeams, getStarterTemplates } from './starters.js'
@@ -127,8 +127,6 @@ function buildMutablePanelState(deps) {
 		rev: readRev(deps),
 		presets,
 		orchestration: deps.getOrchestration() === true,
-		orchestrationPolicy: typeof deps.getOrchestrationPolicy === 'function' ? deps.getOrchestrationPolicy() : 'balanced',
-		customOrchestrationPrompt: typeof deps.getCustomOrchestrationPrompt === 'function' ? deps.getCustomOrchestrationPrompt() : '',
 		presetMeta: typeof deps.getPresetMeta === 'function' ? deps.getPresetMeta() : {},
 		trashCount: readTrashCount(deps),
 		teams,
@@ -320,13 +318,7 @@ const ACTION_HANDLERS = {
 
 	async setOrchestration(deps, body) {
 		if (typeof body.enabled !== 'boolean') throw badRequest('setOrchestration 需要布尔 enabled')
-		if (body.policy !== undefined && !ORCHESTRATION_POLICIES.includes(body.policy)) {
-			throw badRequest(`setOrchestration 的 policy 必须是 ${ORCHESTRATION_POLICIES.join(' / ')} 之一`)
-		}
-		await deps.writeOrchestration(body.enabled, {
-			policy: body.policy,
-			customPrompt: typeof body.customPrompt === 'string' ? body.customPrompt : undefined,
-		})
+		await deps.writeOrchestration(body.enabled)
 		return {}
 	},
 

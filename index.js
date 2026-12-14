@@ -20,7 +20,7 @@ import { existsSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { discoverCapabilities } from './src/capabilities.js'
-import { Config, ORCHESTRATION_POLICIES } from './src/config.js'
+import { Config } from './src/config.js'
 import { defineTool } from './src/define-tool.js'
 import { createHotRegistrar } from './src/hot-registrar.js'
 import { registerPanel } from './src/panel.js'
@@ -103,8 +103,6 @@ export function resolveStorageOptions(ctx, config) {
 export function apply(ctx, config) {
 	const initialPresets = config.presets ?? []
 	const initialOrchestration = config.orchestration === true
-	const initialPolicy = config.orchestrationPolicy || 'balanced'
-	const initialCustomPrompt = config.customOrchestrationPrompt || ''
 	const storageSpec = resolveStorageOptions(ctx, config)
 
 	let store = null
@@ -115,8 +113,6 @@ export function apply(ctx, config) {
 				workspaceDir: storageSpec.workspaceDir,
 				legacyPresets: initialPresets,
 				legacyOrchestration: initialOrchestration,
-				legacyOrchestrationPolicy: initialPolicy,
-				legacyCustomOrchestrationPrompt: initialCustomPrompt,
 				logger: ctx.logger,
 			})
 		} catch (error) {
@@ -186,8 +182,6 @@ export function apply(ctx, config) {
 	}
 
 	const readOrchestration = () => (store ? store.getOrchestration() : initialOrchestration)
-	const readPolicy = () => (store ? store.getOrchestrationPolicy() : initialPolicy)
-	const readCustomPrompt = () => (store ? store.getCustomOrchestrationPrompt() : initialCustomPrompt)
 	const readPresetMeta = (id) => (store ? store.getMeta(id) : undefined)
 	const getAvailableModels = createModelCache(ctx)
 
@@ -230,8 +224,6 @@ export function apply(ctx, config) {
 				const rendered = presetListText(enabledList, readOrchestration(), {
 					teamMode,
 					storageMode,
-					orchestrationPolicy: readPolicy(),
-					customOrchestrationPrompt: readCustomPrompt(),
 					telemetryStats: needTelemetry ? (id) => telemetry.getDispatchCount(id) : null,
 					teams: readEnabledTeams(),
 					workflows: workflowStore.listEnabled(),
@@ -383,8 +375,6 @@ export function apply(ctx, config) {
 			() => registerPanel(scope, {
 				getPresets: readPresets,
 				getOrchestration: readOrchestration,
-				getOrchestrationPolicy: readPolicy,
-				getCustomOrchestrationPrompt: readCustomPrompt,
 				getAvailableModels,
 				getCapabilities: () => discoverCapabilities(ctx, {
 					workspaceRoot: store?.workspaceDir ? dirname(dirname(store.workspaceDir)) : undefined,
@@ -458,21 +448,16 @@ export function apply(ctx, config) {
 		}
 	}
 
-	/** 开关编排模式与策略；presets 与其它插件配置原样保留。 */
-	async function writeOrchestration(enabled, policyOptions = {}) {
+	/** 开关编排模式；presets 与其它插件配置原样保留。 */
+	async function writeOrchestration(enabled) {
 		if (store) {
-			await store.writeOrchestration(enabled, policyOptions)
+			await store.writeOrchestration(enabled)
 			return
 		}
 		return editConfig((current) => {
 			const next = { ...current, orchestration: enabled }
-			if (typeof policyOptions.policy === 'string' && ORCHESTRATION_POLICIES.includes(policyOptions.policy)) {
-				next.orchestrationPolicy = policyOptions.policy
-			}
-			if (typeof policyOptions.customPrompt === 'string') {
-				if (policyOptions.customPrompt.trim() === '') delete next.customOrchestrationPrompt
-				else next.customOrchestrationPrompt = policyOptions.customPrompt.trim()
-			}
+			delete next.orchestrationPolicy
+			delete next.customOrchestrationPrompt
 			return next
 		})
 	}
