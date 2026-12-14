@@ -1068,13 +1068,28 @@ function Panel() {
 
 	stateRef.current = { presetMeta: state.presetMeta, teamMeta: state.teamMeta, existingPresetIds }
 
-	const handleEditPreset = useCallback((preset) => {
-		setEditingPreset(presetToDraft(preset, stateRef.current.presetMeta[preset.id]))
+	const loadFullPreset = useCallback(async (preset) => {
+		if (typeof preset.systemPrompt === 'string') return preset
+		const data = await api(undefined, { query: 'view=preset&id=' + encodeURIComponent(preset.id) })
+		return data.preset || preset
 	}, [])
-	const handleClonePreset = useCallback((preset) => {
-		setEditingPreset(clonePresetToDraft(preset, stateRef.current.existingPresetIds, stateRef.current.presetMeta[preset.id]))
-		showToast(t('cloneToast', { name: preset.name }))
-	}, [showToast])
+	const handleEditPreset = useCallback(async (preset) => {
+		try {
+			const full = await loadFullPreset(preset)
+			setEditingPreset(presetToDraft(full, stateRef.current.presetMeta[full.id]))
+		} catch (err) {
+			showToast(String(err.message || err))
+		}
+	}, [loadFullPreset, showToast])
+	const handleClonePreset = useCallback(async (preset) => {
+		try {
+			const full = await loadFullPreset(preset)
+			setEditingPreset(clonePresetToDraft(full, stateRef.current.existingPresetIds, stateRef.current.presetMeta[full.id]))
+			showToast(t('cloneToast', { name: full.name }))
+		} catch (err) {
+			showToast(String(err.message || err))
+		}
+	}, [loadFullPreset, showToast])
 	const handleRequestDeletePreset = useCallback((preset) => {
 		setDeleteDialog({ kind: 'preset', preset })
 	}, [])

@@ -15,7 +15,7 @@ import { compileDispatchTask } from './dispatch.js'
  * 自动为每位成员注入队内角色与队友名单边界，复用原生 `subagents.startActivation`，
  * 直接融入 DSH 原生子智能体树与「智能体团队（Agent Teams）」。
  */
-export function buildDispatchTeamTool(ctx, teamsOrGetter, presetsOrGetter, telemetry) {
+export function buildDispatchTeamTool(ctx, teamsOrGetter, presetsOrGetter, telemetry, registrar) {
 	const readTeams = asPresetReader(teamsOrGetter)
 	const readPresets = asPresetReader(presetsOrGetter)
 	return {
@@ -125,6 +125,7 @@ export function buildDispatchTeamTool(ctx, teamsOrGetter, presetsOrGetter, telem
 				const result = await dispatchSingleActivation(ctx, telemetry, preset, compiled, {
 					exec,
 					taskPreview: item.task_scope,
+					registrar,
 				})
 				return {
 					memberId: item.memberId,

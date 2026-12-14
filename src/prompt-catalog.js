@@ -37,67 +37,58 @@ export function isTeamModeEnabled(ctx, agent) {
 /** 缓存单条预设清单行（预设对象在写盘时整对象替换，WeakMap 自动跟随 GC 回收）。 */
 const presetCatalogLineCache = new WeakMap()
 
-/** 格式化单条预设清单行。 */
+/** 格式化单条预设极简清单行（去冗余工具名与标签，压到 ~35-65 字）。 */
 export function formatPresetCatalogLine(preset) {
 	if (preset && typeof preset === 'object') {
 		const cached = presetCatalogLineCache.get(preset)
 		if (cached !== undefined) return cached
 	}
-	const toolsText = Array.isArray(preset.tools) && preset.tools.length > 0
-		? preset.tools.join(', ')
-		: '无（纯推理）'
 	const caps = classifyToolCapabilities(preset.tools, preset.mcp)
 	const capsText = caps.length > 0 ? ` [${caps.join('+')}]` : ''
-	const tagsText = Array.isArray(preset.tags) && preset.tags.length > 0
-		? ` ${preset.tags.map((t) => `#${t}`).join(' ')}`
-		: ''
-	const vars = extractTemplateVars(preset.systemPrompt || '')
-	const varsText = vars.length > 0
-		? ` {vars: ${vars.map((v) => (v.required ? v.name : `${v.name}?`)).join(', ')}}`
-		: ''
-	const skillsText = Array.isArray(preset.skills) && preset.skills.length > 0
-		? ` [Skills: ${preset.skills.join(', ')}]`
+	const requiredVars = extractTemplateVars(preset.systemPrompt || '').filter((v) => v.required)
+	const varsText = requiredVars.length > 0
+		? ` {需传: ${requiredVars.map((v) => v.name).join(', ')}}`
 		: ''
 	const pinMark = preset.pinned === true ? '★ ' : ''
-	const line = `- ${pinMark}${preset.id}｜${preset.name}：${preset.description}${capsText}${skillsText}${tagsText}${varsText}（工具：${toolsText}）`
+	const rawDesc = typeof preset.description === 'string' ? preset.description.trim() : ''
+	const desc = rawDesc.length > 64 ? `${rawDesc.slice(0, 63)}…` : rawDesc
+	const line = `- ${pinMark}${preset.id}｜${preset.name}：${desc}${capsText}${varsText}`
 	if (preset && typeof preset === 'object') presetCatalogLineCache.set(preset, line)
 	return line
 }
 /**
- * 精简清单与可选编排约束：完整 systemPrompt 仍只留在执行预设里。
+ * 极简预设与团队目录 + 可选编排约束（完整 systemPrompt 绝不注入主会话）。
  *
- * - 启用预设数超过 compactThreshold（默认 15）时自动切换两级渐进式发现：
- *   仅常驻置顶 + 高频核心预设（最多 10 个）与标签聚合索引，其余按需用 `list_preset_agents` 召回，省 60%+ Token。
+ * - 启用预设超过 compactThreshold（默认 8）时自动两级折叠：仅常驻置顶 + 高频核心预设与标签索引；
+ * - 启用团队超过 teamCompactThreshold（默认 3）时自动折叠：仅常驻核心团队，其余走 `lookup_preset` 按需检索；
+ * - 100 个预设 + 30 个团队时，系统提示词字数依然永久封顶在 ~550 字以内。
  *
  * @param enabled - 已启用的预设。
  * @param orchestration - 是否让主会话按 Orchestrator 方式工作。
- * @param options - 可选项：`teamMode`, `storageMode`, `telemetryStats`, `teams`, `workflows`, `compactThreshold`。
+ * @param options - 可选项：`teamMode`, `telemetryStats`, `teams`, `workflows`, `compactThreshold`, `teamCompactThreshold`。
  */
 export function presetListText(enabled, orchestration = false, options = {}) {
 	const {
 		teamMode = false,
-		storageMode = 'config',
 		telemetryStats = null,
 		teams = [],
 		workflows = [],
-		compactThreshold = 15,
+		compactThreshold = 8,
+		teamCompactThreshold = 3,
 	} = options
-	const writeNote = storageMode === 'files'
-		? '当前已启用零重启热存储：新建、修改、批量更新与删除均即时热生效，不重启插件、不失效工具，可在同一步骤里保存后立即派发；覆盖前自动留存历史版本、删除移入回收站，可用 `preset_history` 查看、回滚或恢复。'
-		: '要一次新建或整批重写多份预设时用 `save_preset_agents`（一次调用只写一次配置）。写配置会让插件重启，当前步骤手里的工具表随即失效，同一步骤里再调用保存、删除或派发都会报 unknown tool，下一个步骤才恢复；所以不要在同一步骤里连续调用写操作。'
+	const hasPresets = Array.isArray(enabled) && enabled.length > 0
+	const hasTeams = Array.isArray(teams) && teams.length > 0
+	if (!hasPresets && !hasTeams) {
+		return [
+			'# 预定义子智能体（Agent Presets）',
+			'暂无启用预设。需要新建或管理预设/团队时调用 `manage_presets`，查询用 `lookup_preset`。',
+		].join('\n')
+	}
 	const lines = [
 		'# 预定义子智能体（Agent Presets）',
-		'查看全部预设（含已停用预设、模型与标签摘要）调用 `list_preset_agents`；要读取某份预设的完整系统提示词以便审阅或优化时，调用 `get_preset_agent`。',
-		'当用户要求新建或修改可复用的预设子智能体时，调用 `save_preset_agent` 保存（保存后立即生效并在「智能体预设」面板可见）。',
-		'要批量调整多份预设的个别字段（如统一换模型、改思考强度、批量启停或增减工具/标签）时，优先用 `patch_preset_agents`（无需重写系统提示词）。',
-		'当用户明确要求删除某个预设时，调用 `delete_preset_agent`（只是暂时不用请改用 save_preset_agent 或 patch_preset_agents 把 enabled 设为 false）。',
-		writeNote,
+		'独立专项任务优先用 `dispatch_preset_agent(preset_id, task_scope)` / `dispatch_preset_team(team_id, goal)` 派发（用户明确点名下方预设或团队时必须直接派发，勿代劳）。',
+		'查完整提示词或更多预设/团队用 `lookup_preset`；新建、修改、批量调整、删除、管团队或回滚用 `manage_presets`（即时热生效）。',
 	]
-	if (enabled.length === 0) return lines.join('\n')
-	lines.push(
-		'派发独立任务时优先调用 `dispatch_preset_agent`，`preset_id` 从下面清单选，任务范围写进 `task_scope`；并行派发多个同预设子任务时建议传 `task_label` 方便区分；这些预设已封装好系统提示词、模型和工具，不要临时重复编写。',
-		'当用户明确点名下方某个预设的名称或 ID 时，必须直接调用 `dispatch_preset_agent` 派发给对应预设执行，不要自己代劳。',
-	)
 	if (orchestration) {
 		const heading = teamMode ? '## 编排模式（已启用｜协同智能体团队）' : '## 编排模式（已启用）'
 		// 高信号 5 条编排短规则：清晰分流、优先整队拉起、并行与写边界隔离、原人返工、自动协同原生智能体团队
@@ -116,56 +107,64 @@ export function presetListText(enabled, orchestration = false, options = {}) {
 		lines.push(...rules)
 	}
 
-	if (enabled.length > compactThreshold) {
-		// 两级渐进式发现：置顶优先 + 历史派发量高的优先，常驻最多 10 份核心预设，其余走标签目录按需召回。
-		const maxCore = Math.min(10, compactThreshold)
-		const getHits = typeof telemetryStats === 'function'
-			? telemetryStats
-			: (id) => telemetryStats?.[id]?.dispatches ?? 0
-		const ranked = enabled
-			.map((preset, index) => ({
-				preset,
-				index,
-				pinned: preset.pinned === true ? 1 : 0,
-				hits: getHits(preset.id),
-			}))
-			.sort((a, b) => (b.pinned - a.pinned) || (b.hits - a.hits) || (a.index - b.index))
-		const core = ranked.slice(0, maxCore).map((x) => x.preset)
-		const omittedCount = enabled.length - core.length
-		const tagCounts = new Map()
-		let untagged = 0
-		for (const p of enabled) {
-			if (!Array.isArray(p.tags) || p.tags.length === 0) {
-				untagged++
-			} else {
-				for (const tag of p.tags) tagCounts.set(tag, (tagCounts.get(tag) ?? 0) + 1)
+	if (hasPresets) {
+		if (enabled.length > compactThreshold) {
+			// 两级渐进式发现：置顶优先 + 历史派发量高的优先，常驻核心预设，其余走标签目录按需召回。
+			const maxCore = Math.min(8, compactThreshold)
+			const getHits = typeof telemetryStats === 'function'
+				? telemetryStats
+				: (id) => telemetryStats?.[id]?.dispatches ?? 0
+			const ranked = enabled
+				.map((preset, index) => ({
+					preset,
+					index,
+					pinned: preset.pinned === true ? 1 : 0,
+					hits: getHits(preset.id),
+				}))
+				.sort((a, b) => (b.pinned - a.pinned) || (b.hits - a.hits) || (a.index - b.index))
+			const core = ranked.slice(0, maxCore).map((x) => x.preset)
+			const omittedCount = enabled.length - core.length
+			const tagCounts = new Map()
+			let untagged = 0
+			for (const p of enabled) {
+				if (!Array.isArray(p.tags) || p.tags.length === 0) {
+					untagged++
+				} else {
+					for (const tag of p.tags) tagCounts.set(tag, (tagCounts.get(tag) ?? 0) + 1)
+				}
 			}
-		}
-		const indexParts = [...tagCounts.entries()]
-			.sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
-			.map(([tag, count]) => `#${tag}(${count})`)
-		if (untagged > 0) indexParts.push(`未分类(${untagged})`)
+			const indexParts = [...tagCounts.entries()]
+				.sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+				.slice(0, 10)
+				.map(([tag, count]) => `#${tag}(${count})`)
+			if (untagged > 0 && indexParts.length < 10) indexParts.push(`未分类(${untagged})`)
 
-		lines.push('', `## 可用预设（共 ${enabled.length} 个｜渐进式发现：常驻核心 ${core.length} 个，其余 ${omittedCount} 个请用 list_preset_agents 按需检索）`)
-		for (const preset of core) {
-			lines.push(formatPresetCatalogLine(preset))
-		}
-		lines.push(`- 更多预设标签索引：${indexParts.join(' · ')}（调用 \`list_preset_agents({ tag / query })\` 即可秒查）`)
-	} else {
-		lines.push('', '## 可用预设')
-		for (const preset of enabled) {
-			lines.push(formatPresetCatalogLine(preset))
+			lines.push('', `## 可用预设（共 ${enabled.length} 个｜常驻核心 ${core.length} 个，其余 ${omittedCount} 个用 lookup_preset 检索）`)
+			for (const preset of core) {
+				lines.push(formatPresetCatalogLine(preset))
+			}
+			lines.push(`- 分类索引：${indexParts.join(' · ')}`)
+		} else {
+			lines.push('', '## 可用预设')
+			for (const preset of enabled) {
+				lines.push(formatPresetCatalogLine(preset))
+			}
 		}
 	}
 
-	if (Array.isArray(teams) && teams.length > 0) {
-		lines.push('', '## 可用预设团队（调用 `dispatch_preset_team` 一键拉起全队，成员管理用 `manage_preset_teams`）')
-		for (const team of teams) {
+	if (hasTeams) {
+		const visibleTeams = teams.length > teamCompactThreshold ? teams.slice(0, teamCompactThreshold) : teams
+		const omittedTeams = teams.length - visibleTeams.length
+		const teamTitle = omittedTeams > 0
+			? `## 可用预设团队（共 ${teams.length} 个｜常驻 ${visibleTeams.length} 个，其余 ${omittedTeams} 个用 lookup_preset({ type: "team" }) 查看）`
+			: '## 可用预设团队'
+		lines.push('', teamTitle)
+		for (const team of visibleTeams) {
 			lines.push(formatTeamCatalogLine(team, enabled))
 		}
 	} else if (Array.isArray(workflows) && workflows.length > 0) {
-		lines.push('', '## 可用多智能体编排剧本（调用 `preset_workflow` 查看计划或一键启动首波）')
-		for (const wf of workflows) {
+		lines.push('', '## 可用多智能体编排剧本')
+		for (const wf of workflows.slice(0, teamCompactThreshold)) {
 			const stageText = (wf.stages || []).map((s) => `${s.id}[${(s.presets || []).join('+')}]`).join(' → ')
 			lines.push(`- ${wf.id}｜${wf.name}：${wf.description}（流程：${stageText}）`)
 		}

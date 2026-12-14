@@ -154,44 +154,35 @@ function applyHarness({ presets = [], liveAgents = [], register, agentTeams, orc
 	const root = fakeAgent('root')
 	const child = fakeAgent('child', 'subagent')
 	const harness = applyHarness({ liveAgents: [root, child] })
-	assert('apply 立即补挂现有根 Agent', root.state.count === 11)
+	assert('apply 立即补挂现有根 Agent（收敛为 4 个精简工具）', root.state.count === 4)
 	assert('现有子 Agent 不挂派发与管理工具', child.state.count === 0)
 	harness.created(root)
 	harness.created(child)
-	assert('重复 created 不重复注册', root.state.count === 11 && child.state.count === 0)
+	assert('重复 created 不重复注册', root.state.count === 4 && child.state.count === 0)
 	const newRoot = fakeAgent('new-root')
 	harness.created(newRoot)
-	assert('未来根 Agent 正常注册', newRoot.state.count === 11)
+	assert('未来根 Agent 正常注册', newRoot.state.count === 4)
 }
 
-// 模拟官方注册表：先占 ID，activation 完成后再给 disposer。
-// 旧清理必须可等待，否则同 ID reload 会 Duplicate，随后旧 disposer 又把记录删掉。
+// 启动时零常驻注册：不污染 DSH 模式下拉框与设置页（按需派发时才临时借壳注册）。
 {
 	const definitions = new Set()
-	let release
-	const gate = new Promise((resolve) => { release = resolve })
-	let first = true
-	const register = (definition) => {
-		if (definitions.has(definition.id)) return Promise.reject(new Error('Duplicate agent preset: ' + definition.id))
+	let regCount = 0
+	const register = async (definition) => {
+		regCount++
 		definitions.add(definition.id)
-		const ready = first ? gate : Promise.resolve()
-		first = false
-		return ready.then(() => async () => { definitions.delete(definition.id) })
+		return async () => { definitions.delete(definition.id) }
 	}
-	const old = applyHarness({ presets: [preset], register })
-	const unloading = old.cleanups[0]()
-	release()
-	await unloading
 	const current = applyHarness({ presets: [preset], register })
 	await flush()
-	assert('慢注册后同 ID 重载不 Duplicate', !current.warnings.some((line) => line.includes('Duplicate')))
-	assert('慢注册重载后预设仍存在', definitions.has('agent-presets-p'))
+	assert('启动时不常驻注册到全局 agentPresets（模式下拉框 0 污染）', regCount === 0 && definitions.size === 0)
+	assert('启动无 Duplicate 告警', !current.warnings.some((line) => line.includes('Duplicate')))
 }
 
 const orchestratedPrompt = presetListText([preset], true)
 assert('编排提示词要求并行派发与验收', orchestratedPrompt.includes('编排模式（已启用）') && orchestratedPrompt.includes('并行调用') && orchestratedPrompt.includes('验收'))
 assert('关闭编排时不注入编排约束', !presetListText([preset], false).includes('编排模式（已启用）'))
-assert('点名预设时要求直接派发', presetListText([preset], false).includes('点名') && presetListText([preset], false).includes('不要自己代劳'))
+assert('点名预设时要求直接派发', presetListText([preset], false).includes('点名') && presetListText([preset], false).includes('勿代劳'))
 assert('主会话清单不含完整执行提示词', !orchestratedPrompt.includes('你是测试员'))
 
 const teamPrompt = presetListText([preset], true, { teamMode: true })
@@ -208,9 +199,9 @@ const toolsListPrompt = presetListText([
 	{ ...preset, id: 'p-tools', tools: ['read', 'web_search'] },
 	{ ...preset, id: 'p-none', tools: [] },
 ], false)
-assert('主会话清单正确展示预设工具权限',
-	toolsListPrompt.includes('（工具：read, web_search）') &&
-	toolsListPrompt.includes('（工具：无（纯推理））'))
+assert('主会话清单精简展示能力标签（不堆冗余工具全名）',
+	toolsListPrompt.includes('[只读+联网]') &&
+	!toolsListPrompt.includes('（工具：'))
 
 // apply() 通过可选 agentTeams 服务动态切换协同提示词，且异常时安全降级；子智能体不注入清单和编排文案。
 {
@@ -322,7 +313,7 @@ assert('主会话清单正确展示预设工具权限',
 }
 
 const emptyPrompt = presetListText([], false)
-assert('无启用预设时仍提示可用 save_preset_agent 创建预设', emptyPrompt.includes('save_preset_agent') && !emptyPrompt.includes('可用预设'))
+assert('无启用预设时仍提示可用 manage_presets 创建预设', emptyPrompt.includes('manage_presets') && !emptyPrompt.includes('可用预设'))
 
 // save_preset_agent 支持新建、防误覆盖、显式 overwrite 更新以及校验拒绝。
 {
@@ -616,7 +607,7 @@ assert('无启用预设时仍提示可用 save_preset_agent 创建预设', empty
 	const throwingAgent = fakeAgent('boom')
 	throwingAgent.ctx.tools.register = () => { throw new Error('tool "x" is already registered in this scope') }
 	const agentHarness = applyHarness({ liveAgents: [root, throwingAgent] })
-	assert('单个 Agent 注册失败不影响其它 Agent', root.state.count === 11 && throwingAgent.state.count === 0)
+	assert('单个 Agent 注册失败不影响其它 Agent', root.state.count === 4 && throwingAgent.state.count === 0)
 
 	let registered = 0
 	let undone = 0
@@ -677,21 +668,21 @@ assert('无启用预设时仍提示可用 save_preset_agent 创建预设', empty
 				tools: { register: (tool) => { captured.push(tool); return () => {} } },
 			},
 		})
-		return { saveTool: captured.find((tool) => tool.name === 'save_preset_agent'), disk: () => disk }
+		return { manageTool: captured.find((tool) => tool.name === 'manage_presets'), disk: () => disk }
 	}
-	const args = { id: 'q', name: '新来的', description: 'x', system_prompt: 'x' }
+	const args = { action: 'save', id: 'q', data: { name: '新来的', description: 'x', system_prompt: 'x' } }
 
 	const okCase = make()
-	const okResult = await okCase.saveTool.execute(args)
+	const okResult = await okCase.manageTool.execute(args)
 	assert('写后对账通过时工具正常返回', okResult.ok === true && okCase.disk().length === 2)
 
 	const lostCase = make({ loseWrite: true })
-	const lost = await lostCase.saveTool.execute(args)
+	const lost = await lostCase.manageTool.execute(args)
 	assert('写后对账失败时工具返回失败而不是静默成功',
 		lost.ok === false && lost.code === 'save_failed' && lost.message.includes('对账失败'))
 
 	const unknownCase = make({ unreadable: true })
-	const unknown = await unknownCase.saveTool.execute(args)
+	const unknown = await unknownCase.manageTool.execute(args)
 	assert('读不到落地值时跳过对账不误报', unknown.ok === true)
 
 	assert('对账忽略键顺序差异',

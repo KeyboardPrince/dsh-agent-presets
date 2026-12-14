@@ -40,6 +40,7 @@ import { buildPresetHistoryTool } from './src/tools/history.js'
 import { buildDispatchTeamTool, buildManageTeamsTool } from './src/tools/teams.js'
 import { buildWorkflowTool } from './src/tools/workflows.js'
 import { buildDispatchTool } from './src/tools/dispatch.js'
+import { buildLookupPresetTool, buildManagePresetsTool } from './src/tools/unified.js'
 
 export { Config }
 
@@ -185,27 +186,17 @@ export function apply(ctx, config) {
 	const readPresetMeta = (id) => (store ? store.getMeta(id) : undefined)
 	const getAvailableModels = createModelCache(ctx)
 
-	// ── 1. 把启用的预设注册成真正的 agent preset（支持增量热更新与 Skill 注入）──
-	// HotPresetRegistrar 维护按 ID 的活跃注册表：文件存储模式下变更只增量替换
-	// 受影响的 preset，无需重启插件；清理时同样严格等待 pending 注册完成。
+	// ── 1. 按需借壳预设注册器（启动 0 注册，DSH 模式下拉框与设置页 0 污染）──
+	// 不再启动时把所有预设常驻塞进宿主 agentPresets；改为在 dispatch 时按 preset.id
+	// 并发安全地临时注册（同预设多开共享租约），startActivation 返回后立刻注销。
 	const hotRegistrar = createHotRegistrar(ctx, { resolveSkills })
-	if (store) {
-		store.setOnChange((nextPresets, meta) => {
-			// 仅团队或编排设置变更时无需重扫技能与哈希预设
-			if (meta && meta.presetsChanged === false && meta.skillsChanged !== true) return
-			return hotRegistrar.sync(nextPresets, { skillsVersion: meta?.skillsVersion })
-		})
-	}
-	ctx.effect(() => {
-		hotRegistrar.sync(readPresets(), store ? { skillsVersion: store.getSkillsVersion() } : undefined)
-		return () => hotRegistrar.disposeAll()
-	}, 'agent-presets: hot preset registrar')
+	ctx.effect(() => () => hotRegistrar.disposeAll(), 'agent-presets: on-demand preset registrar')
 
 	if (store) {
 		ctx.effect(() => store.startWatching(), 'agent-presets: file watcher')
 	}
 
-	// ── 2. 主会话发现：提示词里注入精简清单（不含完整 systemPrompt）────
+	// ── 2. 主会话发现：提示词里注入极简清单（不含完整 systemPrompt）────
 	// 按数据版本戳记忆化：预设/团队/编排/遥测未变时，每轮对话 O(1) 返回缓存字符串。
 	const promptSectionCache = new Map()
 	ctx.effect(
@@ -217,13 +208,12 @@ export function apply(ctx, config) {
 				if (params?.agent?.session?.header?.origin === 'subagent') return ''
 				const teamMode = isTeamModeEnabled(ctx, params?.agent)
 				const enabledList = readEnabled()
-				const needTelemetry = enabledList.length > 15
+				const needTelemetry = enabledList.length > 8
 				const cacheKey = `${readStoreRev()}:${workflowStore.getVersion()}:${needTelemetry ? telemetry.getVersion() : 0}:${teamMode ? 1 : 0}`
 				const hit = promptSectionCache.get(cacheKey)
 				if (hit !== undefined) return hit
 				const rendered = presetListText(enabledList, readOrchestration(), {
 					teamMode,
-					storageMode,
 					telemetryStats: needTelemetry ? (id) => telemetry.getDispatchCount(id) : null,
 					teams: readEnabledTeams(),
 					workflows: workflowStore.listEnabled(),
@@ -236,22 +226,15 @@ export function apply(ctx, config) {
 		'agent-presets: preset list section',
 	)
 
-	// ── 3. 派发与管理工具：仅给主会话（根 Agent），子 Agent 不挂 ─────────
+	// ── 3. 派发与管理工具：收敛为 4 个精简工具，仅给主会话（根 Agent）─────
 	// 实测结论（soul 同款教训）：只在全局 tools 注册，agent 看不到工具，
 	// 必须在 agent/created 时镜像到 agent.ctx 才真正可用。两份都注册：
 	// 全局那份给 standalone/programmatic 调用，agent 那份给模型。
 	const allTools = [
-		defineTool(buildDispatchTool(ctx, readPresets, telemetry)),
-		defineTool(buildDispatchTeamTool(ctx, readTeams, readPresets, telemetry)),
-		defineTool(buildManageTeamsTool(readTeams, writeTeams, readPresets)),
-		defineTool(buildListPresetsTool(readPresets, readPresetMeta, telemetry)),
-		defineTool(buildGetPresetTool(readPresets, readPresetMeta, telemetry)),
-		defineTool(buildSavePresetTool(writePresets)),
-		defineTool(buildDeletePresetTool(writePresets)),
-		defineTool(buildSavePresetsTool(writePresets)),
-		defineTool(buildPatchPresetsTool(writePresets)),
-		defineTool(buildPresetHistoryTool(store)),
-		defineTool(buildWorkflowTool(ctx, workflowStore, readPresets, telemetry)),
+		defineTool(buildDispatchTool(ctx, readPresets, telemetry, hotRegistrar)),
+		defineTool(buildDispatchTeamTool(ctx, readTeams, readPresets, telemetry, hotRegistrar)),
+		defineTool(buildLookupPresetTool({ readPresets, readPresetMeta, readTeams, telemetry })),
+		defineTool(buildManagePresetsTool({ readPresets, writePresets, readTeams, writeTeams, store })),
 	]
 	ctx.inject(['tools'], (scope) => {
 		scope.effect(() => {
@@ -496,3 +479,4 @@ export { buildPresetHistoryTool } from './src/tools/history.js'
 export { buildDispatchTeamTool, buildManageTeamsTool } from './src/tools/teams.js'
 export { buildWorkflowTool } from './src/tools/workflows.js'
 export { buildDispatchTool, compileDispatchTask } from './src/tools/dispatch.js'
+export { buildLookupPresetTool, buildManagePresetsTool } from './src/tools/unified.js'

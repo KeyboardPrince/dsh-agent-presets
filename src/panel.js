@@ -78,7 +78,7 @@ function createPanelHandler(deps) {
 			if (!run) throw badRequest(`未知 action：${String(action)}`)
 			const payload = await run(deps, body)
 			if (body.returnState === true && STATE_PATCH_ACTIONS.has(action)) {
-				return Response.json({ ok: true, ...payload, state: buildMutablePanelState(deps) })
+				return Response.json({ ok: true, ...payload, state: buildMutablePanelState(deps, { omitPrompt: true }) })
 			}
 			return Response.json({ ok: true, ...payload })
 		} catch (error) {
@@ -119,9 +119,19 @@ function readRev(deps) {
 	return typeof deps.getVersion === 'function' ? deps.getVersion() : null
 }
 
+/** 剥离列表页无需展示的完整 systemPrompt，仅保留 promptLength 供列表统计。 */
+function stripPresetPrompt(preset) {
+	const { systemPrompt, ...rest } = preset
+	return {
+		...rest,
+		promptLength: typeof systemPrompt === 'string' ? systemPrompt.length : 0,
+	}
+}
+
 /** 构造面板写后增量刷新所需的可变状态切片（不含静态模板、模型、能力与未消费的遥测）。 */
-function buildMutablePanelState(deps) {
-	const presets = deps.getPresets()
+function buildMutablePanelState(deps, options = {}) {
+	const rawPresets = deps.getPresets()
+	const presets = options.omitPrompt === true ? rawPresets.map(stripPresetPrompt) : rawPresets
 	const teams = typeof deps.getTeams === 'function' ? deps.getTeams() : []
 	return {
 		rev: readRev(deps),
@@ -131,7 +141,7 @@ function buildMutablePanelState(deps) {
 		trashCount: readTrashCount(deps),
 		teams,
 		teamMeta: typeof deps.getTeamMeta === 'function' ? deps.getTeamMeta() : {},
-		teamHealth: readTeamHealth(deps, teams, presets),
+		teamHealth: readTeamHealth(deps, teams, rawPresets),
 		presetTeamRefs: typeof deps.getPresetTeamRefs === 'function' ? deps.getPresetTeamRefs() : buildPresetTeamRefsMap(teams),
 	}
 }
@@ -148,11 +158,13 @@ async function handleGet(deps, request) {
 	let lang = 'zh'
 	let view = ''
 	let ifRev = null
+	let presetId = ''
 	try {
 		const parsed = new URL(request.url, 'http://localhost')
 		forceRefresh = parsed.searchParams.get('refreshModels') === '1'
 		if (parsed.searchParams.get('lang') === 'en') lang = 'en'
 		view = parsed.searchParams.get('view') || ''
+		presetId = (parsed.searchParams.get('id') || '').trim()
 		const rawRev = parsed.searchParams.get('ifRev')
 		if (rawRev !== null && rawRev !== '') ifRev = Number(rawRev)
 	} catch {
@@ -163,6 +175,18 @@ async function handleGet(deps, request) {
 		? deps.getPlatform()
 		: process.platform
 	const rev = readRev(deps)
+
+	// 0. 单份预设详情按需拉取（编辑/复制时仅拉这 1 份完整 systemPrompt，列表页零正文传输）
+	if (view === 'preset') {
+		if (!presetId) {
+			return Response.json({ ok: false, error: '缺少参数 id' }, { status: 400 })
+		}
+		const found = deps.getPresets().find((p) => p.id === presetId)
+		if (!found) {
+			return Response.json({ ok: false, error: `找不到预设：${presetId}` }, { status: 404 })
+		}
+		return Response.json({ ok: true, rev, preset: found })
+	}
 
 	// 1. 静态模板库按需视图：纯内存静态常量，零磁盘/异步 I/O
 	if (view === 'starters') {
@@ -229,7 +253,7 @@ async function handleGet(deps, request) {
 	const storageMode = typeof deps.getStorageMode === 'function' ? deps.getStorageMode() : 'config'
 	const workspaceAvailable = typeof deps.isWorkspaceAvailable === 'function' ? deps.isWorkspaceAvailable() === true : false
 	const availableSkills = typeof deps.listSkills === 'function' ? deps.listSkills() : []
-	const mutable = buildMutablePanelState(deps)
+	const mutable = buildMutablePanelState(deps, { omitPrompt: view === 'panel' })
 
 	if (view === 'panel') {
 		return Response.json({

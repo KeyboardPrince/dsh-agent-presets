@@ -16,7 +16,7 @@ import { attachMcpLock } from '../src/mcp-guard.js'
 import { registerPanel } from '../src/panel.js'
 import { serializeMarkdownPreset } from '../src/markdown-codec.js'
 import { discoverCapabilities } from '../src/capabilities.js'
-import { apply as applyPlugin } from '../index.js'
+import { apply as applyPlugin, presetListText } from '../index.js'
 
 const here = dirname(fileURLToPath(import.meta.url))
 const assert = (name, cond, detail) => {
@@ -199,9 +199,15 @@ try {
 			startersRes.ok === true && startersRes.startersByLang.zh.length >= 20 && startersRes.starterTeamsByLang.en.length >= 8)
 
 		const panelRes = await getJson('?view=panel')
-		assert('GET ?view=panel 不携带静态模板与未消费的 telemetry/workflows',
+		assert('GET ?view=panel 不携带静态模板、未消费载荷与大段 systemPrompt',
 			panelRes.ok === true && panelRes.presets.length === 2
+			&& panelRes.presets[0].systemPrompt === undefined
+			&& typeof panelRes.presets[0].promptLength === 'number'
 			&& panelRes.startersByLang === undefined && panelRes.telemetry === undefined && panelRes.workflows === undefined)
+
+		const detailRes = await getJson('?view=preset&id=a1')
+		assert('GET ?view=preset&id= 按需返回单份预设完整 systemPrompt',
+			detailRes.ok === true && detailRes.preset?.id === 'a1' && typeof detailRes.preset?.systemPrompt === 'string' && detailRes.preset.systemPrompt.length > 0)
 
 		const panelHit = await getJson(`?view=panel&ifRev=${panelRes.rev}`)
 		assert('GET ?view=panel&ifRev= 命中未变更短路', panelHit.ok === true && panelHit.unchanged === true)
@@ -450,6 +456,96 @@ try {
 		const data = await resp.json()
 		assert('Cordis 严格代理下面板 GET ?view=panel 返回 ok: true 且完整加载预设',
 			resp.status === 200 && data.ok === true && data.presets.length === 1 && data.presets[0].id === 'strict-1')
+		for (const fn of cleanups) { if (typeof fn === 'function') fn() }
+	}
+
+	// ── 10. 100 预设极限规模门禁：0 启动注册、并发租约共享、提示词与工具字数硬封顶 ──
+	{
+		const dir = join(rootTmp, 'scale-100')
+		const hundredPresets = Array.from({ length: 100 }, (_, i) => makePreset(`p-${i}`, {
+			tags: [`g-${i % 8}`],
+			pinned: i < 2,
+		}))
+		const twentyTeams = Array.from({ length: 20 }, (_, i) => makeTeam(`t-${i}`, `p-${i % 10}`))
+
+		let startupRegs = 0
+		const mountedTools = []
+		const cleanups = []
+		const scaleCtx = {
+			logger: { warn: () => {}, info: () => {} },
+			agentPresets: { register: async () => { startupRegs++; return async () => {} } },
+			subagents: { startActivation: async () => ({ name: 'c', childId: 'c1' }), resolveMaxDepth: () => 2 },
+			systemPrompt: { section: () => () => {} },
+			agents: { list: () => [] },
+			on: () => () => {},
+			effect: (fn) => cleanups.push(fn()),
+			get: () => undefined,
+			inject: (deps, fn) => {
+				if (deps[0] === 'tools') {
+					fn({
+						effect: (f) => cleanups.push(f()),
+						tools: { register: (tool) => { mountedTools.push(tool); return () => {} } },
+					})
+				}
+			},
+		}
+		applyPlugin(scaleCtx, { storageMode: 'files', storageDir: dir, presets: hundredPresets })
+		assert('100 预设启动时宿主 agentPresets.register 调用严格为 0（模式下拉框 0 污染）', startupRegs === 0)
+		assert('主会话仅挂载 4 个精简工具', mountedTools.length === 4)
+
+		const prompt100 = presetListText(hundredPresets, false, { teams: twentyTeams })
+		assert('100 预设 + 20 团队系统提示词字数硬封顶（<= 1400 字）',
+			prompt100.length <= 1400 && prompt100.includes('常驻核心 8 个') && prompt100.includes('常驻 3 个'),
+			`actual=${prompt100.length}`)
+
+		// 并发同预设 5 路派发：共享 1 次 register 与 1 次 dispose，结束后 0 残留租约
+		let jitRegs = 0
+		let jitDisposes = 0
+		const activeSet = new Set()
+		const jitReg = createHotRegistrar({
+			agentPresets: {
+				register: async (def) => {
+					if (activeSet.has(def.id)) throw new Error('Duplicate ' + def.id)
+					activeSet.add(def.id)
+					jitRegs++
+					await new Promise((r) => setTimeout(r, 10))
+					return async () => {
+						jitDisposes++
+						activeSet.delete(def.id)
+					}
+				},
+			},
+			logger: { warn: () => {} },
+		})
+		const target = makePreset('shared-worker')
+		await Promise.all(Array.from({ length: 5 }, () => jitReg.withRegistered(target, async () => {
+			await new Promise((r) => setTimeout(r, 15))
+			return 'ok'
+		})))
+		assert('并发 5 路派发同预设共享 1 次临时注册与 1 次注销且零残留',
+			jitRegs === 1 && jitDisposes === 1 && activeSet.size === 0 && jitReg.leaseIds().length === 0,
+			`regs=${jitRegs} disposes=${jitDisposes} active=${activeSet.size}`)
+
+		// 主会话级保活租约：主会话活着期间预设保持在线以支持 send_message 续聊，主会话关闭后自动注销
+		let ownerCleanup = null
+		const fakeOwner = {
+			id: 'root-session-1',
+			ctx: {
+				effect: (fn) => {
+					const d = fn()
+					ownerCleanup = d
+					return () => d?.()
+				},
+			},
+		}
+		await jitReg.withRegistered(target, async () => 'turn1', fakeOwner)
+		await jitReg.withRegistered(target, async () => 'turn2', fakeOwner)
+		const aliveDuringSession = activeSet.has('agent-presets-shared-worker') && jitRegs === 2
+		await ownerCleanup?.()
+		await new Promise((r) => setTimeout(r, 15))
+		assert('主会话保活租约：会话期间复用 1 次注册保障续聊，主会话关闭后自动注销归零',
+			aliveDuringSession && activeSet.size === 0 && jitDisposes === 2 && jitReg.leaseIds().length === 0)
+
 		for (const fn of cleanups) { if (typeof fn === 'function') fn() }
 	}
 } finally {

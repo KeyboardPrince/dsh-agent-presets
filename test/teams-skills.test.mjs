@@ -410,15 +410,14 @@ try {
 			failedRun.launched[0].code === 'missing_vars' &&
 			spawns.length === spawnsBefore)
 
-		// 5 条高信号编排提示词 + 可用预设团队清单 + Skills 展示
+		// 5 条高信号编排提示词 + 可用预设团队清单
 		const promptText = presetListText(presets, true, { teamMode: true, teams })
-		assert('主会话提示词包含精炼 5 条编排规则、预设团队清单与 Skills 摘要',
+		assert('主会话提示词包含精炼 5 条编排规则与预设团队清单',
 			promptText.includes('1. 分流：') &&
 			promptText.includes('dispatch_preset_team') &&
 			promptText.includes('5. 协同原生智能体团队') &&
 			promptText.includes('## 可用预设团队') &&
-			promptText.includes('audit-team｜体检团') &&
-			promptText.includes('[Skills: proj-only]'))
+			promptText.includes('audit-team｜体检团'))
 
 		// save_preset_agent / patch_preset_agents 支持 skills
 		let mutablePresets = presets.slice()

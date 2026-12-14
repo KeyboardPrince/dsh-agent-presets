@@ -212,8 +212,9 @@ try {
 			telemetryStats: { 'agent-20': { dispatches: 99 } },
 			workflows: [{ id: 'wf-1', name: '交付流', description: '三段交付', stages: [{ id: 's1', presets: ['agent-1'] }] }],
 		})
-		assert('超过 15 个启用预设自动启用渐进式发现：置顶与高频预设常驻、其余折成标签索引',
-			prompt.includes('渐进式发现') &&
+		assert('超过 8 个启用预设自动启用渐进式折叠：置顶与高频预设常驻、其余折成标签索引',
+			prompt.includes('常驻核心 8 个') &&
+			prompt.includes('lookup_preset') &&
 			prompt.includes('★ agent-19') &&
 			prompt.includes('agent-20｜') &&
 			!prompt.includes('agent-22｜') &&

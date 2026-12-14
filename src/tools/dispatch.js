@@ -16,7 +16,7 @@ import { asPresetReader } from './presets.js'
  * @param presetsOrGetter - 全部预设或动态读取函数（含停用，报错时可提示"已停用"）。
  * @param telemetry - 可选本地遥测记录器。
  */
-export function buildDispatchTool(ctx, presetsOrGetter, telemetry) {
+export function buildDispatchTool(ctx, presetsOrGetter, telemetry, registrar) {
 	const readPresets = asPresetReader(presetsOrGetter)
 	return {
 		name: 'dispatch_preset_agent',
@@ -89,6 +89,7 @@ export function buildDispatchTool(ctx, presetsOrGetter, telemetry) {
 				exec,
 				taskPreview: args.task_scope,
 				model: args.model_override || preset.model,
+				registrar,
 			})
 			if (!result.ok) return result
 			return {

@@ -32,18 +32,22 @@ export async function dispatchSingleActivation(ctx, telemetry, preset, compiled,
 	const startedAt = Date.now()
 	const exec = options.exec
 	const model = options.model !== undefined ? options.model : preset.model
+	const registrar = options.registrar
+	const runActivation = () => ctx.subagents.startActivation({
+		provider: 'spawn',
+		label: compiled.label,
+		prompt: [{ type: 'text', text: compiled.promptText }],
+		parent: exec?.agent,
+		signal: exec?.signal,
+		delivery: 'parent',
+		maxDepth: ctx.subagents.resolveMaxDepth(),
+		agentPreset: presetKey(preset.id),
+		agentOptions: compiled.agentOptions,
+	})
 	try {
-		const activation = await ctx.subagents.startActivation({
-			provider: 'spawn',
-			label: compiled.label,
-			prompt: [{ type: 'text', text: compiled.promptText }],
-			parent: exec?.agent,
-			signal: exec?.signal,
-			delivery: 'parent',
-			maxDepth: ctx.subagents.resolveMaxDepth(),
-			agentPreset: presetKey(preset.id),
-			agentOptions: compiled.agentOptions,
-		})
+		const activation = typeof registrar?.withRegistered === 'function'
+			? await registrar.withRegistered(preset, runActivation, exec?.agent)
+			: await runActivation()
 		telemetry?.record({
 			presetId: preset.id,
 			status: 'ok',

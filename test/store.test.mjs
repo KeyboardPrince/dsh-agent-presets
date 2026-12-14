@@ -298,6 +298,7 @@ try {
 	const e2eTools = new Map()
 	const e2eDefs = new Set()
 	const e2eSpawns = []
+	let registeredDuringSpawn = false
 	const e2eSections = []
 	const e2eCleanups = []
 	const e2eCtx = {
@@ -312,6 +313,7 @@ try {
 		subagents: {
 			resolveMaxDepth: () => 2,
 			startActivation: async (spec) => {
+				registeredDuringSpawn = e2eDefs.has(spec.agentPreset)
 				e2eSpawns.push(spec)
 				return { name: spec.label, childId: 'child-' + e2eSpawns.length }
 			},
@@ -332,46 +334,54 @@ try {
 		get: () => undefined,
 	}
 	apply(e2eCtx, { presets: [] })
-	const saveTool = e2eTools.get('save_preset_agent')
+	const manageTool = e2eTools.get('manage_presets')
+	const lookupTool = e2eTools.get('lookup_preset')
 	const dispatchTool = e2eTools.get('dispatch_preset_agent')
-	const deleteTool = e2eTools.get('delete_preset_agent')
-	const historyTool = e2eTools.get('preset_history')
 
-	// 同一步骤不重启：创建预设 -> 立即派发 -> 检查系统提示词动态反映！
-	const created = await saveTool.execute({
+	// 同一步骤不重启：创建预设（不常驻污染全局表）-> 立即派发（派发瞬间借壳注册、完事即注销）-> 提示词动态反映！
+	const created = await manageTool.execute({
+		action: 'save',
 		id: 'instant-coder',
-		name: '即时代码手',
-		description: '零重启测试',
-		system_prompt: '你是即时代码手 v1。',
-		tools: ['read'],
+		data: {
+			name: '即时代码手',
+			description: '零重启测试',
+			system_prompt: '你是即时代码手 v1。',
+			tools: ['read'],
+		},
 	})
+	const zeroPollutionAfterCreate = !e2eDefs.has('agent-presets-instant-coder')
 	const dispatched = await dispatchTool.execute(
 		{ preset_id: 'instant-coder', task_scope: '检查 README' },
 		{ agent: { id: 'root' }, signal: new AbortController().signal },
 	)
 	const promptAfterCreate = e2eSections[0].text({ agent: { id: 'root', session: { header: {} } } })
-	assert('零重启端到端：同一插件实例内新建预设后立即热注册、动态进系统提示词且马上可派发',
+	const lookedUp = await lookupTool.execute({ id: 'instant-coder' })
+	assert('零重启端到端：新建不污染全局表、派发瞬间按需注册并在启动后自动回收、动态进提示词',
 		created.ok === true &&
+		zeroPollutionAfterCreate === true &&
 		dispatched.ok === true &&
-		e2eDefs.has('agent-presets-instant-coder') &&
+		registeredDuringSpawn === true &&
+		!e2eDefs.has('agent-presets-instant-coder') &&
 		e2eSpawns.length === 1 &&
-		promptAfterCreate.includes('instant-coder') &&
-		promptAfterCreate.includes('零重启热存储'))
+		lookedUp.ok === true &&
+		lookedUp.preset.system_prompt === '你是即时代码手 v1。' &&
+		promptAfterCreate.includes('instant-coder'))
 
 	// 更新 -> 查看历史 -> 回滚
-	await saveTool.execute({ id: 'instant-coder', system_prompt: '你是即时代码手 v2。', overwrite: true })
-	const hList = await historyTool.execute({ action: 'list', id: 'instant-coder' })
-	const rolled = await historyTool.execute({ action: 'rollback', id: 'instant-coder', version_id: hList.versions[0].versionId })
-	assert('preset_history 工具支持查看历史并零重启回滚',
+	await manageTool.execute({ action: 'save', id: 'instant-coder', overwrite: true, data: { system_prompt: '你是即时代码手 v2。' } })
+	const hList = await manageTool.execute({ action: 'history', id: 'instant-coder' })
+	const rolled = await manageTool.execute({ action: 'rollback', id: 'instant-coder', data: { version_id: hList.versions[0].versionId } })
+	assert('manage_presets 支持查看历史并零重启回滚',
 		hList.ok === true && hList.count === 1 && rolled.ok === true && rolled.action === 'rolled_back')
 
 	// 删除 -> 回收站恢复
-	await deleteTool.execute({ id: 'instant-coder' })
-	assert('删除后立即从宿主 agentPresets 注销', !e2eDefs.has('agent-presets-instant-coder'))
-	const tList = await historyTool.execute({ action: 'list_trash' })
-	const restored = await historyTool.execute({ action: 'restore', trash_id: tList.items[0].trashId })
-	assert('preset_history 工具支持从回收站恢复并重新热注册',
-		tList.ok === true && tList.count === 1 && restored.ok === true && e2eDefs.has('agent-presets-instant-coder'))
+	await manageTool.execute({ action: 'delete', id: 'instant-coder' })
+	assert('删除后全局表依然保持零残留', !e2eDefs.has('agent-presets-instant-coder'))
+	const tList = await manageTool.execute({ action: 'trash' })
+	const restored = await manageTool.execute({ action: 'restore', data: { trash_id: tList.items[0].trashId } })
+	const afterRestore = await lookupTool.execute({ id: 'instant-coder' })
+	assert('manage_presets 支持从回收站恢复并即时可查可派',
+		tList.ok === true && tList.count === 1 && restored.ok === true && afterRestore.ok === true && !e2eDefs.has('agent-presets-instant-coder'))
 
 	for (const cleanup of e2eCleanups) await cleanup?.()
 } finally {

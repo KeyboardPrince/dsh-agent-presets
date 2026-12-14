@@ -216,12 +216,183 @@ export function createHotRegistrar(ctx, options = {}) {
 		return queue
 	}
 
+	/** 按需借壳租约表：按 preset.id 维护并发引用计数，避免并发同预设派发撞名或提前注销。 */
+	const leases = new Map()
+	/** 主会话保活表：ownerId -> { held: Set<presetId>, disposeOwner?: () => void } */
+	const ownerHolders = new Map()
+
+	/** 内部：为指定 preset 获取一份租约（递增引用计数并等待 register 完成）。 */
+	async function acquireLease(preset) {
+		if (disposed) throw new Error(`预设注册器已卸载，无法派发预设 ${preset.id}`)
+		const id = preset.id
+		const { definition, signature } = buildDefinition(preset, resolveSkills)
+
+		let lease
+		while (true) {
+			if (disposed) throw new Error(`预设注册器已卸载，无法派发预设 ${id}`)
+			const existing = leases.get(id)
+			if (!existing) {
+				let resolveReleased
+				const released = new Promise((resolve) => { resolveReleased = resolve })
+				const pending = (async () => {
+					return await ctx.agentPresets.register(definition)
+				})()
+				lease = { signature, count: 1, disposing: false, pending, done: null, released, resolveReleased }
+				leases.set(id, lease)
+				break
+			}
+			// 同签名且尚未进入释放阶段：直接复用并递增引用计数
+			if (!existing.disposing && existing.signature === signature) {
+				existing.count += 1
+				lease = existing
+				break
+			}
+			// 正在释放或签名已变：等待当前租约彻底释放完毕后再重试（绝不自旋）
+			await existing.released
+		}
+
+		try {
+			await lease.pending
+			return lease
+		} catch (error) {
+			await releaseLease(id, lease)
+			throw error
+		}
+	}
+
+	/** 内部：释放一份租约，引用计数归零时真正调用宿主 disposer。 */
+	async function releaseLease(id, lease) {
+		if (!lease) return
+		lease.count -= 1
+		if (lease.count > 0) return
+		lease.disposing = true
+		const donePromise = (async () => {
+			try {
+				const dispose = await lease.pending.catch(() => undefined)
+				await dispose?.()
+			} catch (error) {
+				ctx.logger?.warn?.(`agent-presets: 临时预设 ${id} 注销失败：${String(error?.message ?? error)}`)
+			} finally {
+				if (leases.get(id) === lease) leases.delete(id)
+				lease.resolveReleased()
+			}
+		})()
+		lease.done = donePromise
+		await donePromise
+	}
+
+	/** 释放某个主会话持有的全部按需保活租约（主会话关闭或插件卸载时调用）。 */
+	async function releaseOwner(ownerId) {
+		const holder = ownerHolders.get(ownerId)
+		if (!holder) return
+		ownerHolders.delete(ownerId)
+		const items = [...holder.held.entries()]
+		holder.held.clear()
+		await Promise.all(items.map(([id, lease]) => releaseLease(id, lease)))
+	}
+
+	/**
+	 * 按需临时注册单个预设并在回调结束后自动注销（并发安全 + 引用计数复用）。
+	 *
+	 * - 平时不往宿主 `agentPresets` 常驻任何条目，DSH 模式下拉框与设置页永远 0 污染；
+	 * - 当传入带 `ctx.effect` 的主会话 `owner`（即 `exec.agent`）时，将该预设租约绑定到
+	 *   主会话生命周期：同一会话内多次派发与 `send_message` 续聊期间始终有效，主会话关闭后自动注销；
+	 * - 未传入有效 `owner` 时退化为单次调用级租约（`fn()` 返回后立刻注销）；
+	 * - 宿主未提供 `agentPresets.register` 时（如极简单测桩）直接透传执行 `fn()`。
+	 *
+	 * @param preset - 要派发的预设对象。
+	 * @param fn - 注册生效期间执行的异步回调（通常是 `subagents.startActivation`）。
+	 * @param owner - 可选父级主会话 Agent（用于绑定会话级保活，保障 `send_message` 续聊）。
+	 */
+	async function withRegistered(preset, fn, owner) {
+		if (!preset || typeof ctx?.agentPresets?.register !== 'function') {
+			return fn()
+		}
+		const id = preset.id
+		const ownerId = owner?.id
+		const canBindOwner = Boolean(ownerId && typeof owner?.ctx?.effect === 'function')
+
+		if (canBindOwner) {
+			let holder = ownerHolders.get(ownerId)
+			if (!holder) {
+				holder = { held: new Map(), disposeOwner: null }
+				ownerHolders.set(ownerId, holder)
+				try {
+					holder.disposeOwner = owner.ctx.effect(() => () => {
+						void releaseOwner(ownerId)
+					}, 'agent-presets: session preset lease')
+				} catch {
+					ownerHolders.delete(ownerId)
+					holder = null
+				}
+			}
+			if (holder) {
+				const { signature } = buildDefinition(preset, resolveSkills)
+				const prevLease = holder.held.get(id)
+				if (prevLease && !prevLease.disposing && prevLease.signature === signature) {
+					return await fn()
+				}
+				if (prevLease) {
+					holder.held.delete(id)
+					await releaseLease(id, prevLease)
+				}
+				const lease = await acquireLease(preset)
+				// 若在等待注册期间主会话已关闭，立刻释放避免泄漏
+				if (!ownerHolders.has(ownerId)) {
+					await releaseLease(id, lease)
+					throw new Error(`主会话 ${ownerId} 已关闭，取消派发预设 ${id}`)
+				}
+				const existingHeld = holder.held.get(id)
+				if (existingHeld === lease) {
+					// 同一主会话并发多次派发同预设：归还本次多余的引用计数，由 holder 统一持有一份
+					await releaseLease(id, lease)
+				} else {
+					if (existingHeld) await releaseLease(id, existingHeld)
+					holder.held.set(id, lease)
+				}
+				return await fn()
+			}
+		}
+
+		// 无主会话生命周期可绑定：走单次调用级租约，fn 返回后立刻注销
+		const lease = await acquireLease(preset)
+		try {
+			return await fn()
+		} finally {
+			await releaseLease(id, lease)
+		}
+	}
+
 	/** 注销全部已注册预设，供插件卸载清理使用。 */
 	async function disposeAll() {
 		disposed = true
 		const entries = [...active.entries()]
 		active.clear()
 		await Promise.all(entries.map(([id, entry]) => disposeEntry(id, entry)))
+		// 清理全部主会话保活表
+		const owners = [...ownerHolders.entries()]
+		ownerHolders.clear()
+		for (const [, holder] of owners) {
+			try { holder.disposeOwner?.() } catch { /* ignore */ }
+			holder.held.clear()
+		}
+		// 等待并清理所有进行中的按需借壳租约
+		const activeLeases = [...leases.entries()]
+		leases.clear()
+		await Promise.all(activeLeases.map(async ([id, lease]) => {
+			if (lease.done) {
+				await lease.done.catch(() => {})
+				return
+			}
+			try {
+				const dispose = await lease.pending.catch(() => undefined)
+				await dispose?.()
+			} catch (error) {
+				ctx.logger?.warn?.(`agent-presets: 临时预设 ${id} 卸载注销失败：${String(error?.message ?? error)}`)
+			} finally {
+				lease.resolveReleased?.()
+			}
+		}))
 		// 排空队列后再次清理（防并发 sync 在 disposer 切换间隙插入）
 		await queue.catch(() => {})
 		if (active.size > 0) {
@@ -233,7 +404,9 @@ export function createHotRegistrar(ctx, options = {}) {
 
 	return {
 		sync,
+		withRegistered,
 		disposeAll,
 		activeIds: () => [...active.keys()],
+		leaseIds: () => [...leases.keys()],
 	}
 }
