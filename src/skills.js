@@ -57,27 +57,40 @@ export function resolveSkillDirs(options = {}) {
 
 /**
  * 解析 `SKILL.md` 内容（支持可选 YAML Frontmatter `name`/`description` + Markdown 正文）。
+ * 使用索引直切 frontmatter，避免把长正文拆行再拼回。
  *
  * @param rawText - `SKILL.md` 文件全文。
  * @param fallbackId - 目录名作为默认名称。
  */
 export function parseSkillMarkdown(rawText, fallbackId = '') {
-	const normalized = String(rawText ?? '').replace(/^\uFEFF/, '').replace(/\r\n/g, '\n')
-	const lines = normalized.split('\n')
+	let text = String(rawText ?? '')
+	if (text.charCodeAt(0) === 0xFEFF) text = text.slice(1)
+	const hasCr = text.includes('\r')
 	let name = ''
 	let description = ''
-	let body = normalized.trim()
+	let body = text
 
-	if (lines[0]?.trim() === '---') {
-		let closeIdx = -1
-		for (let i = 1; i < lines.length; i++) {
-			if (lines[i].trim() === '---') {
-				closeIdx = i
+	const firstNl = text.indexOf('\n')
+	const firstLine = (firstNl < 0 ? text : text.slice(0, firstNl)).trim()
+	if (firstLine === '---' && firstNl >= 0) {
+		let pos = firstNl + 1
+		let closeStart = -1
+		let closeEnd = -1
+		while (pos < text.length) {
+			let nl = text.indexOf('\n', pos)
+			if (nl < 0) nl = text.length
+			const trimmed = text.slice(pos, nl).trim()
+			if (trimmed === '---') {
+				closeStart = pos
+				closeEnd = nl < text.length ? nl + 1 : nl
 				break
 			}
+			pos = nl + 1
 		}
-		if (closeIdx > 0) {
-			for (let i = 1; i < closeIdx; i++) {
+		if (closeStart >= 0) {
+			const fmRaw = text.slice(firstNl + 1, closeStart)
+			const lines = (hasCr ? fmRaw.replace(/\r\n/g, '\n') : fmRaw).split('\n')
+			for (let i = 0; i < lines.length; i++) {
 				const line = lines[i]
 				if (/^\s/.test(line)) continue
 				const colon = line.indexOf(':')
@@ -87,7 +100,7 @@ export function parseSkillMarkdown(rawText, fallbackId = '') {
 				let val
 				if (rawVal === '>' || rawVal === '>-' || rawVal === '|' || rawVal === '|-') {
 					const blockLines = []
-					for (let j = i + 1; j < closeIdx; j++) {
+					for (let j = i + 1; j < lines.length; j++) {
 						const nextLine = lines[j]
 						if (nextLine.trim() === '') {
 							blockLines.push('')
@@ -108,20 +121,26 @@ export function parseSkillMarkdown(rawText, fallbackId = '') {
 				if (key === 'name' && val) name = val
 				else if (key === 'description' && val) description = val
 			}
-			body = lines.slice(closeIdx + 1).join('\n').trim()
+			body = text.slice(closeEnd)
 		}
 	}
+
+	if (hasCr) body = body.replace(/\r\n/g, '\n')
+	body = body.trim()
 
 	if (!name) {
 		const headingMatch = body.match(/^#\s+(.+)$/m)
 		name = headingMatch ? headingMatch[1].trim() : fallbackId
 	}
 	if (!description) {
-		const firstPara = body
-			.split('\n')
-			.map((l) => l.trim())
-			.find((l) => l !== '' && !l.startsWith('#') && !l.startsWith('```') && !l.startsWith('---'))
-		description = firstPara ? firstPara.slice(0, 140) : ''
+		const bodyLines = body.split('\n')
+		for (let i = 0; i < bodyLines.length; i++) {
+			const l = bodyLines[i].trim()
+			if (l !== '' && !l.startsWith('#') && !l.startsWith('```') && !l.startsWith('---')) {
+				description = l.slice(0, 140)
+				break
+			}
+		}
 	}
 
 	return { name: name || fallbackId, description, body }
@@ -153,6 +172,67 @@ function isDirectoryEntry(parentDir, entry) {
 	}
 }
 
+/**
+ * 按文件路径缓存已解析的 SKILL.md（以高精度 mtimeNs + size 校验，文件未变时零读盘零解析）。
+ *
+ * @type {Map<string, { mtimeNs: bigint, size: bigint, name: string, description: string, body: string }>}
+ */
+const skillFileCache = new Map()
+const SKILL_CACHE_MAX = 512
+
+function readParsedSkillCached(filePath, id) {
+	let st
+	try {
+		st = statSync(filePath, { bigint: true })
+	} catch {
+		skillFileCache.delete(filePath)
+		return null
+	}
+	if (!st.isFile()) return null
+	const hit = skillFileCache.get(filePath)
+	if (hit && hit.mtimeNs === st.mtimeNs && hit.size === st.size) {
+		return hit
+	}
+	try {
+		const raw = readFileSync(filePath, 'utf8')
+		const parsed = parseSkillMarkdown(raw, id)
+		const entry = {
+			mtimeNs: st.mtimeNs,
+			size: st.size,
+			name: parsed.name,
+			description: parsed.description,
+			body: parsed.body,
+		}
+		if (skillFileCache.size >= SKILL_CACHE_MAX) {
+			const oldest = skillFileCache.keys().next().value
+			skillFileCache.delete(oldest)
+		}
+		skillFileCache.set(filePath, entry)
+		return entry
+	} catch {
+		return null
+	}
+}
+
+/** 按指定 ID 直接读取单个目录下的 SKILL.md（O(1) 路径直达，绝不扫全目录）。 */
+function readSkillById(skillsDir, id, scope) {
+	if (!skillsDir || !id || id.startsWith('.') || !SAFE_SKILL_ID.test(id)) return null
+	const dirPath = join(skillsDir, id)
+	const filePath = join(dirPath, SKILL_FILENAME)
+	const parsed = readParsedSkillCached(filePath, id)
+	if (!parsed) return null
+	return {
+		id,
+		name: parsed.name,
+		description: parsed.description,
+		scope,
+		overridesUser: false,
+		dirPath,
+		filePath,
+		body: parsed.body,
+	}
+}
+
 /** 扫描单个 `.dsh/skills` 目录的一级子目录中的 `SKILL.md`。 */
 function scanSingleSkillsDir(skillsDir, scope) {
 	const found = new Map()
@@ -169,23 +249,18 @@ function scanSingleSkillsDir(skillsDir, scope) {
 		if (id.startsWith('.') || !SAFE_SKILL_ID.test(id)) continue
 		const dirPath = join(skillsDir, id)
 		const filePath = join(dirPath, SKILL_FILENAME)
-		if (!existsSync(filePath)) continue
-		try {
-			const raw = readFileSync(filePath, 'utf8')
-			const parsed = parseSkillMarkdown(raw, id)
-			found.set(id, {
-				id,
-				name: parsed.name,
-				description: parsed.description,
-				scope,
-				overridesUser: false,
-				dirPath,
-				filePath,
-				body: parsed.body,
-			})
-		} catch {
-			// 跳过无法读取的单个 Skill 文件
-		}
+		const parsed = readParsedSkillCached(filePath, id)
+		if (!parsed) continue
+		found.set(id, {
+			id,
+			name: parsed.name,
+			description: parsed.description,
+			scope,
+			overridesUser: false,
+			dirPath,
+			filePath,
+			body: parsed.body,
+		})
 	}
 	return found
 }
@@ -214,6 +289,7 @@ export function discoverSkills(options = {}) {
 
 /**
  * 按技能 ID 清单读取完整 `SKILL.md` 内容（项目级优先，全局级兜底）。
+ * 按目标 ID 直接定位文件（O(K)），不再为查 1 个技能扫描全目录。
  *
  * @param skillIds - 预设配置的 `skills` ID 数组。
  * @param options - 透传给 `resolveSkillDirs`。
@@ -225,17 +301,77 @@ export function resolveSkillsContent(skillIds, options = {}) {
 	if (ids.length === 0) return { resolved: [], missing: [] }
 
 	const { workspaceSkillsDir, userSkillsDir } = resolveSkillDirs(options)
-	const userMap = scanSingleSkillsDir(userSkillsDir, 'user')
-	const wsMap = scanSingleSkillsDir(workspaceSkillsDir, 'workspace')
-
 	const resolved = []
 	const missing = []
-	for (const id of ids) {
-		const hit = wsMap.get(id) ?? userMap.get(id)
+	for (let i = 0; i < ids.length; i++) {
+		const id = ids[i]
+		const hit = readSkillById(workspaceSkillsDir, id, 'workspace')
+			?? readSkillById(userSkillsDir, id, 'user')
 		if (hit) resolved.push(hit)
 		else missing.push(id)
 	}
 	return { resolved, missing }
+}
+
+/**
+ * 创建带目录监听失效与版本戳的技能缓存索引（供 PresetStore 与 HotRegistrar 共享）。
+ * 开启监听且未脏时，listSkills 与 resolveSkills 零系统调用 O(1) 返回。
+ */
+export function createSkillsIndex(skillDirs) {
+	let version = 1
+	let dirty = true
+	let watching = false
+	let cachedList = null
+	/** @type {Map<string, object>} */
+	let cachedById = new Map()
+
+	function rebuildFull() {
+		const { workspaceSkillsDir, userSkillsDir } = skillDirs
+		const userMap = scanSingleSkillsDir(userSkillsDir, 'user')
+		const wsMap = scanSingleSkillsDir(workspaceSkillsDir, 'workspace')
+		const merged = new Map()
+		for (const [id, item] of userMap.entries()) merged.set(id, item)
+		for (const [id, item] of wsMap.entries()) merged.set(id, { ...item, overridesUser: userMap.has(id) })
+		cachedById = merged
+		cachedList = [...merged.values()]
+			.map(({ body: _body, ...meta }) => meta)
+			.sort((a, b) => a.id.localeCompare(b.id))
+		dirty = false
+	}
+
+	return {
+		getVersion: () => version,
+		setWatching: (flag) => {
+			watching = flag === true
+			if (!watching) dirty = true
+		},
+		markDirty: () => {
+			dirty = true
+			version++
+		},
+		list() {
+			if (watching && !dirty && cachedList !== null) return cachedList
+			rebuildFull()
+			return cachedList
+		},
+		resolve(ids) {
+			const clean = Array.isArray(ids)
+				? [...new Set(ids.filter((s) => typeof s === 'string').map((s) => s.trim()).filter(Boolean))]
+				: []
+			if (clean.length === 0) return { resolved: [], missing: [] }
+			if (watching && !dirty && cachedList !== null) {
+				const resolved = []
+				const missing = []
+				for (let i = 0; i < clean.length; i++) {
+					const hit = cachedById.get(clean[i])
+					if (hit) resolved.push(hit)
+					else missing.push(clean[i])
+				}
+				return { resolved, missing }
+			}
+			return resolveSkillsContent(clean, skillDirs)
+		},
+	}
 }
 
 /**

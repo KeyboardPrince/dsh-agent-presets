@@ -56,6 +56,7 @@ function TeamRow(props) {
 		),
 	)
 }
+const MemoTeamRow = typeof React.memo === 'function' ? React.memo(TeamRow) : TeamRow
 
 /** 双栏可视化拉人组队器（TeamEditor）：左栏点选已有预设，右栏编排成员与并行/分阶段 1-2-3。 */
 function TeamEditor(props) {
@@ -71,7 +72,7 @@ function TeamEditor(props) {
 	const saveRef = useRef(null)
 	const cancelRef = useRef(null)
 
-	const dirty = isTeamDraftDirty(draft, props.initial)
+	const dirty = useMemo(() => isTeamDraftDirty(draft, props.initial), [draft, props.initial])
 
 	useEffect(() => {
 		const onKeyDown = (e) => {
@@ -88,6 +89,7 @@ function TeamEditor(props) {
 
 	const presets = Array.isArray(props.presets) ? props.presets : []
 	const presetMap = useMemo(() => new Map(presets.map((p) => [p.id, p])), [presets])
+	const modelMap = useMemo(() => buildModelMap(props.availableModels), [props.availableModels])
 
 	const memberCountByPreset = useMemo(() => {
 		const map = {}
@@ -122,8 +124,11 @@ function TeamEditor(props) {
 
 	const maxMemberStage = (draft.members || []).reduce((acc, m) => Math.max(acc, m.stage || 1), 1)
 	const stageCount = Math.max(maxMemberStage, extraStageCount, draft.mode === 'staged' ? 2 : 1)
-	const stageList = []
-	for (let s = 1; s <= stageCount; s++) stageList.push(s)
+	const stageList = useMemo(() => {
+		const list = []
+		for (let s = 1; s <= stageCount; s++) list.push(s)
+		return list
+	}, [stageCount])
 
 	const addMemberFromPreset = (preset, targetStage) => {
 		if (busy) return
@@ -210,12 +215,12 @@ function TeamEditor(props) {
 				}),
 			}
 			if (draft.notes && draft.notes.trim()) team.notes = draft.notes.trim()
-			const payload = { action: 'upsertTeam', team, originalId: draft.isNew ? null : props.initial.id }
+			const payload = { action: 'upsertTeam', team, originalId: draft.isNew ? null : props.initial.id, returnState: true }
 			if (props.workspaceAvailable && (draft.scope === 'user' || draft.scope === 'workspace')) {
 				payload.scope = draft.scope
 			}
-			await api(payload)
-			await props.onSaved(trimmedName)
+			const res = await api(payload)
+			await props.onSaved(trimmedName, res.state)
 		} catch (err) {
 			setError(String(err.message || err))
 			setBusy(false)
@@ -393,7 +398,7 @@ function TeamEditor(props) {
 												addedN > 0 ? h('span', { className: 'af-status-muted af-num' }, t('teamPoolAddedCount', { n: addedN })) : null,
 												p.enabled === false ? h('span', { className: 'af-status-warn' }, t('disabledTag')) : null,
 											),
-											h('span', { className: 'af-skill-desc' }, formatPresetMetaLine(p, props.availableModels, null)),
+											h('span', { className: 'af-skill-desc' }, formatPresetMetaLine(p, modelMap, null)),
 										),
 										h(Button, {
 											small: true,

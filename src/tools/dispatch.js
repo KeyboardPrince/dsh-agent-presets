@@ -21,51 +21,48 @@ export function buildDispatchTool(ctx, presetsOrGetter, telemetry) {
 	return {
 		name: 'dispatch_preset_agent',
 		description:
-			'按预定义模板派发子智能体。只需指定预设 ID 和本次任务范围，子智能体的系统提示词、模型、工具权限由预设决定。' +
-			'支持传 task_label 区分并行任务、按次覆盖 model_override / reasoning_effort_override，以及附带重点文件与验收标准。' +
-			'调用立即返回子智能体名称与 Session ID，不等待执行结果；完成后会自动收到完成通知，' +
-			'之后可用 send_message 继续沟通，或接入 Agent Teams 协作。子智能体是空白上下文，任务必须自包含。',
+			'按预设派发子智能体（空白上下文，任务须自包含）。立即返回名称与 Session ID，完成后自动通知，可用 send_message 续聊。支持 task_label 区分并行任务与按次模型/思考强度覆盖。',
 		parameters: {
 			preset_id: {
 				type: 'string',
 				required: true,
-				description: '预设 ID，见系统提示词「预定义子智能体」清单。',
+				description: '预设 ID（见清单）。',
 			},
 			task_scope: {
 				type: 'string',
 				required: true,
-				description: '本次任务的具体范围或目标（例如要搜集的主题与边界）。子智能体看不到主会话历史，这里必须写完整。',
+				description: '具体任务范围与目标（须自包含）。',
 			},
 			context: {
 				type: 'string',
-				description: '可选补充背景：主会话中子智能体需要知道的关键前提。省略则不传。',
+				description: '可选补充背景。',
 			},
 			task_label: {
 				type: 'string',
-				description: '可选自定义任务标签（如「资料搜集员 · 竞品A」），并行派发多个同预设时强烈建议传入以区分显示名。',
+				description: '可选任务显示标签（并行同预设建议传）。',
 			},
 			model_override: {
 				type: 'string',
-				description: '可选本次临时覆盖模型（格式 provider/model），不影响预设本身。',
+				description: '按次覆盖模型（provider/model）。',
 			},
 			reasoning_effort_override: {
 				type: 'string',
-				description: '可选本次临时覆盖思考强度（如 low / medium / high / max），不影响预设本身；传空字符串 "" 表示本次清除预设的思考强度。',
+				description: '按次覆盖思考强度（"" 清除预设强度）。',
 			},
 			files: {
 				type: 'array',
 				items: { type: 'string' },
-				description: '可选重点关注的文件或目录路径清单，帮助子智能体直达关键位置。',
+				description: '重点关注的文件/目录清单。',
 			},
 			acceptance_criteria: {
 				type: 'array',
 				items: { type: 'string' },
-				description: '可选验收标准清单，子智能体交付前需逐条自检。',
+				description: '交付前自检验收标准。',
 			},
 			vars: {
 				type: 'object',
 				additionalProperties: { type: 'string' },
-				description: '可选模板变量表（如 { "language": "TypeScript", "target_dir": "src/api" }），只用于替换预设自身系统提示词里的 {{var}} 占位符；本次传入的 task_scope / context 原样透传，不做替换。',
+				description: '模板变量表（仅替换预设 system_prompt 中的 {{var}}，不改 task_scope/context）。',
 			},
 		},
 		output: {

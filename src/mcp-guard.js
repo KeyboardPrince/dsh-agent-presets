@@ -58,6 +58,53 @@ export function allowsMcpEntry(toolName, entry) {
 }
 
 /**
+ * 预编译白名单匹配表（按数组引用 WeakMap 缓存，避免每次工具调用重复 trim / slice / 拼前缀）。
+ *
+ * @type {WeakMap<string[], { exact: Set<string>, prefixes: string[] }>}
+ */
+const compiledWhitelistCache = new WeakMap()
+
+function compileWhitelist(whitelist) {
+	const cached = compiledWhitelistCache.get(whitelist)
+	if (cached) return cached
+	const exact = new Set()
+	const prefixSet = new Set()
+	for (let i = 0; i < whitelist.length; i++) {
+		const entry = whitelist[i]
+		if (typeof entry !== 'string') continue
+		const trimmed = entry.trim()
+		if (trimmed === '') continue
+		if (trimmed.startsWith(MCP_TOOL_PREFIX)) {
+			if (trimmed.endsWith('*')) prefixSet.add(trimmed.slice(0, -1))
+			else exact.add(trimmed)
+			continue
+		}
+		const slash = trimmed.indexOf('/')
+		if (slash === -1) {
+			prefixSet.add(`${MCP_TOOL_PREFIX}${trimmed}__`)
+			continue
+		}
+		const server = trimmed.slice(0, slash)
+		const raw = trimmed.slice(slash + 1)
+		const prefix = `${MCP_TOOL_PREFIX}${server}__`
+		if (raw.endsWith('*')) prefixSet.add(prefix + raw.slice(0, -1))
+		else exact.add(prefix + raw)
+	}
+	const compiled = { exact, prefixes: [...prefixSet] }
+	compiledWhitelistCache.set(whitelist, compiled)
+	return compiled
+}
+
+function matchesCompiledWhitelist(toolName, compiled) {
+	if (compiled.exact.has(toolName)) return true
+	const prefixes = compiled.prefixes
+	for (let i = 0; i < prefixes.length; i++) {
+		if (toolName.startsWith(prefixes[i])) return true
+	}
+	return false
+}
+
+/**
  * 某个 MCP 工具是否在白名单内。非 MCP 工具一律放行（本模块只管 MCP）。
  *
  * @param toolName - 模型侧工具名。
@@ -65,8 +112,8 @@ export function allowsMcpEntry(toolName, entry) {
  */
 export function isMcpToolAllowed(toolName, whitelist) {
 	if (!isMcpToolName(toolName)) return true
-	const list = Array.isArray(whitelist) ? whitelist : []
-	return list.some((entry) => allowsMcpEntry(toolName, entry))
+	if (!Array.isArray(whitelist) || whitelist.length === 0) return false
+	return matchesCompiledWhitelist(toolName, compileWhitelist(whitelist))
 }
 
 /**
@@ -79,11 +126,16 @@ export function isMcpToolAllowed(toolName, whitelist) {
 export function computeDeniedMcpNames(names, spec) {
 	if (!spec) return []
 	const list = Array.isArray(names) ? names : []
+	const denyAll = spec.denyAll === true
+	const compiled = !denyAll && Array.isArray(spec.whitelist) && spec.whitelist.length > 0
+		? compileWhitelist(spec.whitelist)
+		: null
 	const denied = new Set()
-	for (const name of list) {
+	for (let i = 0; i < list.length; i++) {
+		const name = list[i]
 		if (typeof name !== 'string' || !isMcpToolName(name)) continue
-		if (spec.denyAll === true) { denied.add(name); continue }
-		if (!isMcpToolAllowed(name, spec.whitelist)) denied.add(name)
+		if (denyAll) { denied.add(name); continue }
+		if (!compiled || !matchesCompiledWhitelist(name, compiled)) denied.add(name)
 	}
 	return [...denied]
 }
@@ -177,10 +229,23 @@ export function attachMcpLock(agentCtx, resolveSpec, options = {}) {
 		}
 	}
 
-	const listGlobalNames = () => {
+	const collectDeniedFromDefinitions = (spec) => {
 		try {
-			const definitions = typeof tools.definitions === 'function' ? tools.definitions() : []
-			return [...definitions].map((definition) => definition?.name).filter((name) => typeof name === 'string')
+			const definitions = typeof tools.definitions === 'function' ? tools.definitions() : null
+			if (!definitions) return []
+			const denyAll = spec.denyAll === true
+			const compiled = !denyAll && Array.isArray(spec.whitelist) && spec.whitelist.length > 0
+				? compileWhitelist(spec.whitelist)
+				: null
+			const denied = new Set()
+			for (const definition of definitions) {
+				const name = definition?.name
+				if (typeof name !== 'string' || !isMcpToolName(name)) continue
+				if (denyAll || !compiled || !matchesCompiledWhitelist(name, compiled)) {
+					denied.add(name)
+				}
+			}
+			return denied.size > 0 ? [...denied] : []
 		} catch {
 			return []
 		}
@@ -190,8 +255,25 @@ export function attachMcpLock(agentCtx, resolveSpec, options = {}) {
 	const applyVisibility = () => {
 		if (disposed || reapplying) return
 		const spec = safeResolve()
-		const deny = computeDeniedMcpNames(listGlobalNames(), spec)
-		const key = deny.slice().sort().join('\0')
+		if (!spec) {
+			if (appliedKey === '' || appliedKey === null) {
+				appliedKey = ''
+				return
+			}
+			reapplying = true
+			try {
+				if (disposeRestrict) {
+					try { disposeRestrict() } catch { /* ignore */ }
+					disposeRestrict = null
+				}
+				appliedKey = ''
+			} finally {
+				reapplying = false
+			}
+			return
+		}
+		const deny = collectDeniedFromDefinitions(spec)
+		const key = deny.length === 0 ? '' : deny.slice().sort().join('\0')
 		if (key === appliedKey) return
 		reapplying = true
 		try {
@@ -216,10 +298,11 @@ export function attachMcpLock(agentCtx, resolveSpec, options = {}) {
 	let offChange = null
 	try {
 		offGuard = tools.guard((exec) => {
-			const spec = safeResolve()
-			if (!spec) return undefined
+			// 先判工具名前缀：90%+ 非 MCP 内置工具零分配直接放行，不再查询预设与白名单。
 			const name = exec?.name
 			if (!isMcpToolName(name)) return undefined
+			const spec = safeResolve()
+			if (!spec) return undefined
 			if (spec.denyAll !== true && isMcpToolAllowed(name, spec.whitelist)) return undefined
 			return mcpDenyReason(name, spec)
 		})

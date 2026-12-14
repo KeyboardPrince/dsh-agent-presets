@@ -36,6 +36,20 @@ export async function withTimeout(promise, timeoutMs, fallback) {
 		if (timer !== undefined) clearTimeout(timer)
 	}
 }
+/** 同步返回值零定时器直出；仅异步 Promise 挂超时保护，避免百个模型反复建删 setTimeout。 */
+async function callWithTimeout(fn, timeoutMs, fallback) {
+	let result
+	try {
+		result = fn()
+	} catch {
+		return fallback
+	}
+	if (result && typeof result.then === 'function') {
+		return withTimeout(result, timeoutMs, fallback)
+	}
+	return result
+}
+
 /**
  * 读取当前宿主已注册的可用模型清单，供管理面板下拉选择。
  *
@@ -57,15 +71,12 @@ export async function listAvailableModels(ctx, options = {}) {
 	}
 	if (!Array.isArray(providers)) return []
 
+	const hasResolver = typeof llm.resolveModelInfo === 'function'
 	const perProvider = await Promise.all(providers.map(async (provider) => {
 		const providerId = provider?.id
 		if (typeof providerId !== 'string' || providerId === '') return []
 		const providerName = typeof provider?.name === 'string' && provider.name !== '' ? provider.name : providerId
-		const models = await withTimeout(
-			Promise.resolve().then(() => llm.listModels(providerId)),
-			timeoutMs,
-			null,
-		)
+		const models = await callWithTimeout(() => llm.listModels(providerId), timeoutMs, null)
 		if (!Array.isArray(models)) return []
 		const resolvedList = await Promise.all(models.map(async (model) => {
 			const modelId = model?.id
@@ -73,12 +84,8 @@ export async function listAvailableModels(ctx, options = {}) {
 			const value = `${providerId}/${modelId}`
 			let reasoningEfforts = []
 			let defaultReasoningEffort
-			if (typeof llm.resolveModelInfo === 'function') {
-				const info = await withTimeout(
-					Promise.resolve().then(() => llm.resolveModelInfo(providerId, modelId)),
-					timeoutMs,
-					null,
-				)
+			if (hasResolver) {
+				const info = await callWithTimeout(() => llm.resolveModelInfo(providerId, modelId), timeoutMs, null)
 				if (Array.isArray(info?.reasoning?.efforts)) {
 					reasoningEfforts = info.reasoning.efforts
 						.filter((e) => typeof e?.id === 'string' && e.id !== '')

@@ -14,31 +14,29 @@ import { summarizePreset } from './presets.js'
 export function buildPresetHistoryTool(store) {
 	return {
 		name: 'preset_history',
-		description:
-			'管理预设的历史版本与回收站（文件存储模式下可用）：查看某份预设的历史快照（list）、回滚到指定版本（rollback）、' +
-			'列出回收站中的已删除预设（list_trash）以及恢复已删除预设（restore）。',
+		description: '管理预设历史与回收站（文件模式）：list（历史）/ rollback（回滚）/ list_trash / restore。',
 		parameters: {
 			action: {
 				type: 'string',
 				required: true,
 				enum: ['list', 'rollback', 'list_trash', 'restore'],
-				description: '操作类型：list（查看预设历史）、rollback（回滚版本）、list_trash（查看回收站）、restore（恢复已删预设）。',
+				description: '操作类型。',
 			},
 			id: {
 				type: 'string',
-				description: '预设短 ID（action 为 list / rollback 时必填）。',
+				description: '预设 ID（list/rollback 必填）。',
 			},
 			version_id: {
 				type: 'string',
-				description: '要回滚到的版本号（action 为 rollback 时必填，来自 list 返回）。',
+				description: '回滚版本号（rollback 必填）。',
 			},
 			trash_id: {
 				type: 'string',
-				description: '要恢复的回收站记录 ID（action 为 restore 时必填，来自 list_trash 返回）。',
+				description: '回收站记录 ID（restore 必填）。',
 			},
 			overwrite: {
 				type: 'boolean',
-				description: 'action 为 restore 且同 ID 预设已存在时是否覆盖恢复，默认 false。',
+				description: 'restore 同 ID 覆盖，默认 false。',
 			},
 		},
 		output: {

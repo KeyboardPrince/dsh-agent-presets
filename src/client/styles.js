@@ -1852,8 +1852,10 @@ function useStyle() {
 		if (!el) {
 			el = document.createElement('style')
 			el.id = STYLE_ID
+			el.textContent = CSS
 			document.head.appendChild(el)
+		} else if (el.textContent !== CSS) {
+			el.textContent = CSS
 		}
-		el.textContent = CSS
 	}, [])
 }

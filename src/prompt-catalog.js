@@ -34,8 +34,15 @@ export function isTeamModeEnabled(ctx, agent) {
  * @param orchestration - 是否让主会话按 Orchestrator 方式工作。
  * @param options - 可选项：`teamMode` 表示当前会话已开启智能体团队。
  */
+/** 缓存单条预设清单行（预设对象在写盘时整对象替换，WeakMap 自动跟随 GC 回收）。 */
+const presetCatalogLineCache = new WeakMap()
+
 /** 格式化单条预设清单行。 */
 export function formatPresetCatalogLine(preset) {
+	if (preset && typeof preset === 'object') {
+		const cached = presetCatalogLineCache.get(preset)
+		if (cached !== undefined) return cached
+	}
 	const toolsText = Array.isArray(preset.tools) && preset.tools.length > 0
 		? preset.tools.join(', ')
 		: '无（纯推理）'
@@ -52,7 +59,9 @@ export function formatPresetCatalogLine(preset) {
 		? ` [Skills: ${preset.skills.join(', ')}]`
 		: ''
 	const pinMark = preset.pinned === true ? '★ ' : ''
-	return `- ${pinMark}${preset.id}｜${preset.name}：${preset.description}${capsText}${skillsText}${tagsText}${varsText}（工具：${toolsText}）`
+	const line = `- ${pinMark}${preset.id}｜${preset.name}：${preset.description}${capsText}${skillsText}${tagsText}${varsText}（工具：${toolsText}）`
+	if (preset && typeof preset === 'object') presetCatalogLineCache.set(preset, line)
+	return line
 }
 /**
  * 精简清单与可选编排约束：完整 systemPrompt 仍只留在执行预设里。
@@ -139,12 +148,15 @@ export function presetListText(enabled, orchestration = false, options = {}) {
 	if (enabled.length > compactThreshold) {
 		// 两级渐进式发现：置顶优先 + 历史派发量高的优先，常驻最多 10 份核心预设，其余走标签目录按需召回。
 		const maxCore = Math.min(10, compactThreshold)
+		const getHits = typeof telemetryStats === 'function'
+			? telemetryStats
+			: (id) => telemetryStats?.[id]?.dispatches ?? 0
 		const ranked = enabled
 			.map((preset, index) => ({
 				preset,
 				index,
 				pinned: preset.pinned === true ? 1 : 0,
-				hits: telemetryStats?.[preset.id]?.dispatches ?? 0,
+				hits: getHits(preset.id),
 			}))
 			.sort((a, b) => (b.pinned - a.pinned) || (b.hits - a.hits) || (a.index - b.index))
 		const core = ranked.slice(0, maxCore).map((x) => x.preset)

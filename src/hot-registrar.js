@@ -33,7 +33,7 @@ function buildDefinition(preset, resolveSkills) {
  */
 export function createHotRegistrar(ctx, options = {}) {
 	const resolveSkills = typeof options.resolveSkills === 'function' ? options.resolveSkills : undefined
-	/** @type {Map<string, { signature: string, pending: Promise<(() => unknown) | undefined> }>} */
+	/** @type {Map<string, { signature: string, presetRef: object, skillsVersion: number | undefined, pending: Promise<(() => unknown) | undefined> }>} */
 	const active = new Map()
 	let disposed = false
 	/** 是否已经走过一次「首次同步注册」快速路径。 */
@@ -105,29 +105,60 @@ export function createHotRegistrar(ctx, options = {}) {
 	}
 
 	/**
-	 * 把宿主注册表同步到最新预设清单（按 ID 增量 Diff）。
+	 * 把宿主注册表同步到最新预设清单（按 ID 增量 Diff + 未变预设引用/技能版本短路）。
 	 *
 	 * @param presets - 最新完整预设数组（含停用项，内部自动过滤 enabled !== false）。
+	 * @param syncOptions - 可选 `{ skillsVersion?: number }`，提供时对未变引用且同技能版本的预设零计算跳过。
 	 */
-	function sync(presets) {
+	function sync(presets, syncOptions = {}) {
+		const skillsVersion = syncOptions?.skillsVersion
 		const enabled = (Array.isArray(presets) ? presets : []).filter((p) => p && p.enabled !== false)
-		// 单次同步周期内一次性预解析全部技能，消除逐预设重复扫盘的 N+1。
-		const resolveSkillsOnce = createBatchSkillResolver(enabled)
+
+		// 识别哪些预设需要重算定义：
+		// - 无 skills 的预设：只要对象引用一致即严格未变；
+		// - 带 skills 的预设：仅当显式传入 skillsVersion 且引用与技能版本均一致时才可跳过。
+		const unchangedIds = new Set()
+		const toEvaluate = []
+		for (let i = 0; i < enabled.length; i++) {
+			const preset = enabled[i]
+			const existing = active.get(preset.id)
+			const hasSkills = Array.isArray(preset.skills) && preset.skills.length > 0
+			const canSkip = Boolean(
+				existing &&
+				existing.presetRef === preset &&
+				(!hasSkills || (skillsVersion !== undefined && existing.skillsVersion === skillsVersion)),
+			)
+			if (canSkip) unchangedIds.add(preset.id)
+			else toEvaluate.push(preset)
+		}
+
+		// 全部未变且没有需要移除的活跃项：零分配快速返回。
+		if (bootstrapped && toEvaluate.length === 0 && unchangedIds.size === active.size && pendingSteps === 0) {
+			return queue
+		}
+
+		// 单次同步周期内仅对需要重算的预设一次性预解析全部技能，消除逐预设重复扫盘的 N+1。
+		const resolveSkillsOnce = toEvaluate.length > 0 ? createBatchSkillResolver(toEvaluate) : undefined
 		const desired = new Map()
-		for (const preset of enabled) {
-			desired.set(preset.id, buildDefinition(preset, resolveSkillsOnce))
+		for (let i = 0; i < enabled.length; i++) {
+			const preset = enabled[i]
+			if (unchangedIds.has(preset.id)) {
+				const existing = active.get(preset.id)
+				desired.set(preset.id, { unchanged: true, signature: existing.signature, presetRef: preset, skillsVersion })
+			} else {
+				const built = buildDefinition(preset, resolveSkillsOnce)
+				desired.set(preset.id, { unchanged: false, definition: built.definition, signature: built.signature, presetRef: preset, skillsVersion })
+			}
 		}
 
 		// 仅在「首次引导」且没有任何进行中的增量步骤时，才直接同步发起首次注册，
 		// 保持与旧版 apply() 首次注册完全一致的同步占坑行为。
-		// 一旦出现过排队步骤（哪怕它正在异步注销旧实例、此时 active 恰好为空），
-		// 后续一律走串行队列，避免新版本注册与旧实例注销重叠。
 		if (!disposed && !bootstrapped && pendingSteps === 0 && active.size === 0 && desired.size > 0) {
 			bootstrapped = true
 			const initialEntries = []
-			for (const [id, { definition, signature }] of desired.entries()) {
-				const pending = startRegister(id, definition)
-				active.set(id, { signature, pending })
+			for (const [id, item] of desired.entries()) {
+				const pending = startRegister(id, item.definition)
+				active.set(id, { signature: item.signature, presetRef: item.presetRef, skillsVersion: item.skillsVersion, pending })
 				initialEntries.push(pending)
 			}
 			const batch = Promise.all(initialEntries).then(() => undefined)
@@ -150,9 +181,14 @@ export function createHotRegistrar(ctx, options = {}) {
 
 			// 2. 对变更的预设先注销旧实例再注册新实例；新增的直接注册；未变的跳过。
 			const tasks = []
-			for (const [id, { definition, signature }] of desired.entries()) {
+			for (const [id, item] of desired.entries()) {
 				const existing = active.get(id)
-				if (existing && existing.signature === signature) continue
+				if (existing && (item.unchanged || existing.signature === item.signature)) {
+					existing.presetRef = item.presetRef
+					existing.skillsVersion = item.skillsVersion
+					continue
+				}
+				const definition = item.definition ?? buildDefinition(item.presetRef, resolveSkillsOnce).definition
 				tasks.push((async () => {
 					if (existing) {
 						active.delete(id)
@@ -160,7 +196,7 @@ export function createHotRegistrar(ctx, options = {}) {
 					}
 					if (disposed) return
 					const pending = startRegister(id, definition)
-					active.set(id, { signature, pending })
+					active.set(id, { signature: item.signature, presetRef: item.presetRef, skillsVersion: item.skillsVersion, pending })
 					await pending
 				})())
 			}

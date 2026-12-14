@@ -1,19 +1,26 @@
 let activeLocaleService = null
+let lastLangRaw
+let lastLangVal = 'zh'
 
 function getLang() {
 	try {
-		const fromService = activeLocaleService && (
-			(typeof activeLocaleService.current === 'function' ? activeLocaleService.current() : activeLocaleService.current)
-			|| activeLocaleService.locale
-			|| activeLocaleService.language
+		const svc = activeLocaleService
+		const fromService = svc && (
+			(typeof svc.current === 'function' ? svc.current() : svc.current)
+			|| svc.locale
+			|| svc.language
 		)
-		const raw = String(
-			fromService
+		const raw = fromService
 			|| (typeof document !== 'undefined' && document.documentElement && document.documentElement.lang)
 			|| (typeof navigator !== 'undefined' && navigator.language)
-			|| 'zh',
-		).toLowerCase()
-		return raw.startsWith('en') ? 'en' : 'zh'
+			|| 'zh'
+		if (raw === lastLangRaw) return lastLangVal
+		lastLangRaw = raw
+		const s = typeof raw === 'string' ? raw : String(raw)
+		const c0 = s.charCodeAt(0)
+		const c1 = s.charCodeAt(1)
+		lastLangVal = (c0 === 101 || c0 === 69) && (c1 === 110 || c1 === 78) ? 'en' : 'zh'
+		return lastLangVal
 	} catch {
 		return 'zh'
 	}
@@ -526,14 +533,12 @@ const I18N = {
 	},
 }
 
+const T_VAR_RE = /\{(\w+)\}/g
+
 function t(key, vars) {
 	const lang = getLang()
 	const dict = I18N[lang] || I18N.zh
-	let text = dict[key] !== undefined ? dict[key] : (I18N.zh[key] !== undefined ? I18N.zh[key] : key)
-	if (vars) {
-		for (const k of Object.keys(vars)) {
-			text = text.replace(new RegExp('\\{' + k + '\\}', 'g'), String(vars[k]))
-		}
-	}
-	return text
+	const raw = dict[key] !== undefined ? dict[key] : (I18N.zh[key] !== undefined ? I18N.zh[key] : key)
+	if (!vars) return raw
+	return raw.replace(T_VAR_RE, (match, k) => (Object.prototype.hasOwnProperty.call(vars, k) ? String(vars[k]) : match))
 }

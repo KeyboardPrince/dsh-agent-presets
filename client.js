@@ -14,21 +14,28 @@ window.__ModuleLoader__.load({
 
 		// ── i18n.js ─────────────────────────────────────────────
 		let activeLocaleService = null
+		let lastLangRaw
+		let lastLangVal = 'zh'
 
 		function getLang() {
 			try {
-				const fromService = activeLocaleService && (
-					(typeof activeLocaleService.current === 'function' ? activeLocaleService.current() : activeLocaleService.current)
-					|| activeLocaleService.locale
-					|| activeLocaleService.language
+				const svc = activeLocaleService
+				const fromService = svc && (
+					(typeof svc.current === 'function' ? svc.current() : svc.current)
+					|| svc.locale
+					|| svc.language
 				)
-				const raw = String(
-					fromService
+				const raw = fromService
 					|| (typeof document !== 'undefined' && document.documentElement && document.documentElement.lang)
 					|| (typeof navigator !== 'undefined' && navigator.language)
-					|| 'zh',
-				).toLowerCase()
-				return raw.startsWith('en') ? 'en' : 'zh'
+					|| 'zh'
+				if (raw === lastLangRaw) return lastLangVal
+				lastLangRaw = raw
+				const s = typeof raw === 'string' ? raw : String(raw)
+				const c0 = s.charCodeAt(0)
+				const c1 = s.charCodeAt(1)
+				lastLangVal = (c0 === 101 || c0 === 69) && (c1 === 110 || c1 === 78) ? 'en' : 'zh'
+				return lastLangVal
 			} catch {
 				return 'zh'
 			}
@@ -541,16 +548,14 @@ window.__ModuleLoader__.load({
 			},
 		}
 
+		const T_VAR_RE = /\{(\w+)\}/g
+
 		function t(key, vars) {
 			const lang = getLang()
 			const dict = I18N[lang] || I18N.zh
-			let text = dict[key] !== undefined ? dict[key] : (I18N.zh[key] !== undefined ? I18N.zh[key] : key)
-			if (vars) {
-				for (const k of Object.keys(vars)) {
-					text = text.replace(new RegExp('\\{' + k + '\\}', 'g'), String(vars[k]))
-				}
-			}
-			return text
+			const raw = dict[key] !== undefined ? dict[key] : (I18N.zh[key] !== undefined ? I18N.zh[key] : key)
+			if (!vars) return raw
+			return raw.replace(T_VAR_RE, (match, k) => (Object.prototype.hasOwnProperty.call(vars, k) ? String(vars[k]) : match))
 		}
 
 		// ── styles.js ─────────────────────────────────────────────
@@ -2408,9 +2413,11 @@ window.__ModuleLoader__.load({
 				if (!el) {
 					el = document.createElement('style')
 					el.id = STYLE_ID
+					el.textContent = CSS
 					document.head.appendChild(el)
+				} else if (el.textContent !== CSS) {
+					el.textContent = CSS
 				}
-				el.textContent = CSS
 			}, [])
 		}
 
@@ -2595,6 +2602,37 @@ window.__ModuleLoader__.load({
 			return result
 		}
 
+		function sameOrderedStrings(a, b) {
+			const len = a.length
+			if (len !== b.length) return false
+			for (let i = 0; i < len; i++) {
+				if (a[i] !== b[i]) return false
+			}
+			return true
+		}
+
+		function sameUnorderedStrings(a, b) {
+			const listA = a || []
+			const listB = b || []
+			const len = listA.length
+			if (len !== listB.length) return false
+			if (len === 0) return true
+			let orderedMatch = true
+			for (let i = 0; i < len; i++) {
+				if (listA[i] !== listB[i]) { orderedMatch = false; break }
+			}
+			if (orderedMatch) return true
+			const counts = new Map()
+			for (let i = 0; i < len; i++) counts.set(listA[i], (counts.get(listA[i]) || 0) + 1)
+			for (let i = 0; i < len; i++) {
+				const prev = counts.get(listB[i])
+				if (!prev) return false
+				if (prev === 1) counts.delete(listB[i])
+				else counts.set(listB[i], prev - 1)
+			}
+			return counts.size === 0
+		}
+
 		function isDraftDirty(draft, initial) {
 			if (!draft || !initial) return false
 			if (draft.id !== initial.id) return true
@@ -2605,9 +2643,10 @@ window.__ModuleLoader__.load({
 			if ((draft.reasoningEffort || '') !== (initial.reasoningEffort || '')) return true
 			if ((draft.scope || 'user') !== (initial.scope || 'user')) return true
 			if (Boolean(draft.enabled) !== Boolean(initial.enabled)) return true
-			if (JSON.stringify(parseMcpText(draft.mcpText || '')) !== JSON.stringify(parseMcpText(initial.mcpText || ''))) return true
-			if (JSON.stringify([...(draft.skills || [])].sort()) !== JSON.stringify([...(initial.skills || [])].sort())) return true
-			return JSON.stringify([...(draft.tools || [])].sort()) !== JSON.stringify([...(initial.tools || [])].sort())
+			if ((draft.mcpText || '') !== (initial.mcpText || '')
+				&& !sameOrderedStrings(parseMcpText(draft.mcpText || ''), parseMcpText(initial.mcpText || ''))) return true
+			if (!sameUnorderedStrings(draft.skills, initial.skills)) return true
+			return !sameUnorderedStrings(draft.tools, initial.tools)
 		}
 
 		function isTeamDraftDirty(draft, initial) {
@@ -2619,7 +2658,32 @@ window.__ModuleLoader__.load({
 			if ((draft.notes || '') !== (initial.notes || '')) return true
 			if ((draft.scope || 'user') !== (initial.scope || 'user')) return true
 			if (Boolean(draft.enabled) !== Boolean(initial.enabled)) return true
-			return JSON.stringify(draft.members || []) !== JSON.stringify(initial.members || [])
+			const a = draft.members || []
+			const b = initial.members || []
+			if (a.length !== b.length) return true
+			for (let i = 0; i < a.length; i++) {
+				const ma = a[i]
+				const mb = b[i]
+				if (ma === mb) continue
+				if (!ma || !mb) return true
+				if (ma.memberId !== mb.memberId
+					|| ma.presetId !== mb.presetId
+					|| (ma.alias || '') !== (mb.alias || '')
+					|| (ma.roleInTeam || '') !== (mb.roleInTeam || '')
+					|| (ma.stage || 1) !== (mb.stage || 1)) return true
+			}
+			return false
+		}
+
+		function buildModelMap(availableModels) {
+			const map = new Map()
+			if (Array.isArray(availableModels)) {
+				for (let i = 0; i < availableModels.length; i++) {
+					const m = availableModels[i]
+					if (m && m.value) map.set(m.value, m)
+				}
+			}
+			return map
 		}
 
 		function groupTools(knownTools) {
@@ -2686,7 +2750,11 @@ window.__ModuleLoader__.load({
 		/** 生成子智能体纯排版单行元数据（用 · 分隔，彻底告别胶囊风暴）。 */
 		function formatPresetMetaLine(preset, availableModels, meta) {
 			const parts = []
-			const matchedModel = preset.model ? (availableModels || []).find((m) => m.value === preset.model) : null
+			const matchedModel = preset.model
+				? (availableModels instanceof Map
+					? (availableModels.get(preset.model) || null)
+					: (availableModels || []).find((m) => m.value === preset.model))
+				: null
 			const modelLabel = matchedModel ? matchedModel.label : (preset.model || t('inheritMainModel'))
 			if (preset.reasoningEffort) {
 				const eff = matchedModel && matchedModel.reasoningEfforts
@@ -2712,13 +2780,16 @@ window.__ModuleLoader__.load({
 
 		/** 生成预设团队纯排版流程摘要（并行：A + B + C；分阶段：阶段1: A → 阶段2: B + C）。 */
 		function formatTeamFlowLine(team, presets, health, meta) {
-			const presetMap = new Map((presets || []).map((p) => [p.id, p]))
-			const members = (health && Array.isArray(health.members))
-				? health.members
-				: (team.members || []).map((m) => ({
+			let members
+			if (health && Array.isArray(health.members)) {
+				members = health.members
+			} else {
+				const presetMap = new Map((presets || []).map((p) => [p.id, p]))
+				members = (team.members || []).map((m) => ({
 					...m,
 					displayName: m.alias || (presetMap.get(m.presetId) && presetMap.get(m.presetId).name) || m.presetId,
 				}))
+			}
 			const parts = []
 			if (team.mode === 'staged') {
 				const byStage = new Map()
@@ -3116,26 +3187,49 @@ window.__ModuleLoader__.load({
 			const groups = props.groups || []
 			const disabled = props.disabled === true
 
-			const allFlat = [...topOptions]
-			for (const g of groups) {
-				for (const item of g.items || []) allFlat.push(item)
+			let currentItem = null
+			let firstItem = null
+			for (let i = 0; i < topOptions.length; i++) {
+				const item = topOptions[i]
+				if (!firstItem) firstItem = item
+				if (item.value === value) { currentItem = item; break }
 			}
-			const searchable = props.searchable !== false && allFlat.length > 6
-			const kw = filter.trim().toLowerCase()
-			const matchesFilter = (item) => !kw
-				|| String(item.label || '').toLowerCase().includes(kw)
-				|| String(item.sub || '').toLowerCase().includes(kw)
-				|| String(item.value || '').toLowerCase().includes(kw)
+			if (!currentItem) {
+				outer: for (let g = 0; g < groups.length; g++) {
+					const list = groups[g].items || []
+					for (let i = 0; i < list.length; i++) {
+						const item = list[i]
+						if (!firstItem) firstItem = item
+						if (item.value === value) { currentItem = item; break outer }
+					}
+				}
+			}
+			if (!currentItem) currentItem = firstItem || { value: '', label: '', sub: '' }
 
-			const filteredTop = topOptions.filter(matchesFilter)
-			const filteredGroups = groups
-				.map((g) => ({ label: g.label, items: (g.items || []).filter(matchesFilter) }))
-				.filter((g) => g.items.length > 0)
-			const flatItems = [...filteredTop]
-			for (const g of filteredGroups) {
-				for (const item of g.items) flatItems.push(item)
+			let searchable = false
+			let filteredTop = []
+			let filteredGroups = []
+			let flatItems = []
+			if (open) {
+				let totalCount = topOptions.length
+				for (let g = 0; g < groups.length; g++) totalCount += (groups[g].items || []).length
+				searchable = props.searchable !== false && totalCount > 6
+				const kw = filter.trim().toLowerCase()
+				const matchesFilter = (item) => !kw
+					|| String(item.label || '').toLowerCase().includes(kw)
+					|| String(item.sub || '').toLowerCase().includes(kw)
+					|| String(item.value || '').toLowerCase().includes(kw)
+
+				filteredTop = kw ? topOptions.filter(matchesFilter) : topOptions
+				filteredGroups = kw
+					? groups.map((g) => ({ label: g.label, items: (g.items || []).filter(matchesFilter) })).filter((g) => g.items.length > 0)
+					: groups.filter((g) => Array.isArray(g.items) && g.items.length > 0)
+				flatItems = filteredTop.slice()
+				for (let g = 0; g < filteredGroups.length; g++) {
+					const list = filteredGroups[g].items
+					for (let i = 0; i < list.length; i++) flatItems.push(list[i])
+				}
 			}
-			const currentItem = allFlat.find((item) => item.value === value) || allFlat[0] || { value: '', label: '', sub: '' }
 
 			const updatePosition = useCallback(() => {
 				const trigger = triggerRef.current
@@ -3159,13 +3253,19 @@ window.__ModuleLoader__.load({
 				vpLeft = Math.max(margin, Math.min(vpLeft, vw - menuW - margin))
 				vpTop = Math.max(margin, Math.min(vpTop, vh - menuH - margin))
 
-				setMenuPos({
+				const next = {
 					left: Math.round(vpLeft),
 					top: Math.round(vpTop),
 					width: Math.round(tRect.width),
 					maxWidth: Math.round(vw - margin * 2),
 					maxHeight: Math.round(maxHeight),
-				})
+				}
+				setMenuPos((prev) => (
+					prev && prev.left === next.left && prev.top === next.top
+						&& prev.width === next.width && prev.maxWidth === next.maxWidth && prev.maxHeight === next.maxHeight
+						? prev
+						: next
+				))
 			}, [])
 
 			useLayoutEffect(() => {
@@ -3175,18 +3275,26 @@ window.__ModuleLoader__.load({
 					return
 				}
 				updatePosition()
+				let rafId = 0
+				const scheduleUpdate = () => {
+					if (rafId) return
+					rafId = typeof requestAnimationFrame === 'function'
+						? requestAnimationFrame(() => { rafId = 0; updatePosition() })
+						: (updatePosition(), 0)
+				}
 				let observer = null
 				if (typeof ResizeObserver !== 'undefined') {
-					observer = new ResizeObserver(updatePosition)
+					observer = new ResizeObserver(scheduleUpdate)
 					if (triggerRef.current) observer.observe(triggerRef.current)
 					if (menuRef.current) observer.observe(menuRef.current)
 				}
-				window.addEventListener('resize', updatePosition)
-				window.addEventListener('scroll', updatePosition, true)
+				window.addEventListener('resize', scheduleUpdate)
+				window.addEventListener('scroll', scheduleUpdate, true)
 				return () => {
+					if (rafId && typeof cancelAnimationFrame === 'function') cancelAnimationFrame(rafId)
 					if (observer) observer.disconnect()
-					window.removeEventListener('resize', updatePosition)
-					window.removeEventListener('scroll', updatePosition, true)
+					window.removeEventListener('resize', scheduleUpdate)
+					window.removeEventListener('scroll', scheduleUpdate, true)
 				}
 			}, [open, updatePosition])
 
@@ -3340,7 +3448,7 @@ window.__ModuleLoader__.load({
 			const saveRef = useRef(null)
 			const cancelRef = useRef(null)
 
-			const dirty = isDraftDirty(draft, props.initial)
+			const dirty = useMemo(() => isDraftDirty(draft, props.initial), [draft, props.initial])
 
 			useEffect(() => {
 				const onKeyDown = (e) => {
@@ -3369,41 +3477,61 @@ window.__ModuleLoader__.load({
 				props.onCancel()
 			}
 
+			const lang = getLang()
 			const knownTools = props.knownTools || []
-			const toolGroups = groupTools(knownTools)
+			const toolGroups = useMemo(() => groupTools(knownTools), [knownTools, lang])
 			const availableModels = props.availableModels || []
-			const modelGroups = groupModelsByProvider(availableModels)
+			const modelMap = useMemo(() => buildModelMap(availableModels), [availableModels])
+			const modelGroups = useMemo(() => groupModelsByProvider(availableModels), [availableModels])
 			const discoveredMcp = (props.capabilities && Array.isArray(props.capabilities.mcpServers)) ? props.capabilities.mcpServers : []
 			const availableSkills = Array.isArray(props.availableSkills) ? props.availableSkills : []
-			const selectedModel = draft.model ? availableModels.find((m) => m.value === draft.model) : null
+			const selectedModel = draft.model ? (modelMap.get(draft.model) || null) : null
 			const missingCurrentModel = Boolean(draft.model) && !selectedModel
 
-			const modelTopOptions = [{ value: '', label: t('inheritMainModelFull'), sub: '' }]
-			if (missingCurrentModel) {
-				modelTopOptions.push({ value: draft.model, label: draft.model + ' (not found)', sub: draft.model })
-			}
-			const modelSelectGroups = modelGroups.length > 1
-				? modelGroups.map((g) => ({
-					label: g.providerName,
-					items: g.models.map((m) => ({ value: m.value, label: m.label, sub: m.value })),
-				}))
-				: [{
-					label: '',
-					items: availableModels.map((m) => ({ value: m.value, label: m.label, sub: m.value })),
-				}]
+			const modelTopOptions = useMemo(() => {
+				const opts = [{ value: '', label: t('inheritMainModelFull'), sub: '' }]
+				if (missingCurrentModel) {
+					opts.push({ value: draft.model, label: draft.model + ' (not found)', sub: draft.model })
+				}
+				return opts
+			}, [missingCurrentModel, draft.model, lang])
 
-			const baseEfforts = selectedModel ? (selectedModel.reasoningEfforts || []) : collectUnionEfforts(availableModels)
+			const modelSelectGroups = useMemo(() => (
+				modelGroups.length > 1
+					? modelGroups.map((g) => ({
+						label: g.providerName,
+						items: g.models.map((m) => ({ value: m.value, label: m.label, sub: m.value })),
+					}))
+					: [{
+						label: '',
+						items: availableModels.map((m) => ({ value: m.value, label: m.label, sub: m.value })),
+					}]
+			), [modelGroups, availableModels])
+
+			const unionEfforts = useMemo(() => collectUnionEfforts(availableModels), [availableModels])
+			const baseEfforts = selectedModel ? (selectedModel.reasoningEfforts || []) : unionEfforts
 			const effortDisabled = busy || (Boolean(selectedModel) && baseEfforts.length === 0 && !draft.reasoningEffort)
-			const effortOptions = [{ value: '', label: t('fieldEffortDefault'), sub: '' }]
-			if (draft.reasoningEffort && !baseEfforts.some((e) => e.id === draft.reasoningEffort)) {
-				effortOptions.push({ value: draft.reasoningEffort, label: draft.reasoningEffort, sub: '' })
-			}
-			for (const e of baseEfforts) {
-				effortOptions.push({ value: e.id, label: e.name || e.id, sub: '' })
-			}
+			const effortOptions = useMemo(() => {
+				const opts = [{ value: '', label: t('fieldEffortDefault'), sub: '' }]
+				if (draft.reasoningEffort && !baseEfforts.some((e) => e.id === draft.reasoningEffort)) {
+					opts.push({ value: draft.reasoningEffort, label: draft.reasoningEffort, sub: '' })
+				}
+				for (const e of baseEfforts) {
+					opts.push({ value: e.id, label: e.name || e.id, sub: '' })
+				}
+				return opts
+			}, [baseEfforts, draft.reasoningEffort, lang])
+
+			const selectedMcpList = useMemo(() => parseMcpText(draft.mcpText || ''), [draft.mcpText])
+			const selectedMcpSet = useMemo(() => new Set(selectedMcpList), [selectedMcpList])
+			const selectedToolsSet = useMemo(() => new Set(draft.tools || []), [draft.tools])
+			const availableSkillSet = useMemo(() => new Set(availableSkills.map((s) => s.id)), [availableSkills])
+			const selectedSkills = Array.isArray(draft.skills) ? draft.skills : []
+			const selectedSkillSet = useMemo(() => new Set(selectedSkills), [selectedSkills])
+			const missingSkills = useMemo(() => selectedSkills.filter((id) => !availableSkillSet.has(id)), [selectedSkills, availableSkillSet])
 
 			const handleModelChange = (nextModel) => {
-				const target = nextModel ? availableModels.find((m) => m.value === nextModel) : null
+				const target = nextModel ? (modelMap.get(nextModel) || null) : null
 				setDraft((old) => {
 					const next = { ...old, model: nextModel }
 					if (target && Array.isArray(target.reasoningEfforts)) {
@@ -3493,12 +3621,12 @@ window.__ModuleLoader__.load({
 					if (Array.isArray(legacy.extraPlugins) && legacy.extraPlugins.length > 0) preset.extraPlugins = legacy.extraPlugins
 					if (legacy.pinned === true) preset.pinned = true
 
-					const payload = { action: 'upsert', preset, originalId: draft.isNew ? null : props.initial.id }
+					const payload = { action: 'upsert', preset, originalId: draft.isNew ? null : props.initial.id, returnState: true }
 					if (props.workspaceAvailable && (draft.scope === 'user' || draft.scope === 'workspace')) {
 						payload.scope = draft.scope
 					}
-					await api(payload)
-					await props.onSaved(trimmedName)
+					const res = await api(payload)
+					await props.onSaved(trimmedName, res.state)
 				} catch (err) {
 					setError(String(err.message || err))
 					setBusy(false)
@@ -3507,10 +3635,6 @@ window.__ModuleLoader__.load({
 
 			saveRef.current = save
 			cancelRef.current = requestCancel
-
-			const selectedMcpList = parseMcpText(draft.mcpText || '')
-			const selectedSkills = Array.isArray(draft.skills) ? draft.skills : []
-			const missingSkills = selectedSkills.filter((id) => !availableSkills.some((s) => s.id === id))
 
 			return h('div', { className: 'af-shell' },
 				confirmDiscard ? h(ModalDialog, {
@@ -3652,7 +3776,7 @@ window.__ModuleLoader__.load({
 									h('div', { className: 'af-tool-group-label' }, group.label),
 									h('div', { className: 'af-tool-group-items', role: 'group', 'aria-label': group.label },
 										group.tools.map((tool) => {
-											const pressed = draft.tools.includes(tool)
+											const pressed = selectedToolsSet.has(tool)
 											return h('button', {
 												key: tool,
 												type: 'button',
@@ -3677,7 +3801,7 @@ window.__ModuleLoader__.load({
 							}),
 							discoveredMcp.length > 0 ? h('div', { className: 'af-tool-group-items', style: { marginTop: 8 } },
 								discoveredMcp.map((srv) => {
-									const pressed = selectedMcpList.includes(srv.id)
+									const pressed = selectedMcpSet.has(srv.id)
 									const metaBits = []
 									if (srv.transport) metaBits.push(srv.transport)
 									if (typeof srv.toolCount === 'number' && srv.toolCount > 0) metaBits.push(srv.toolCount + ' tools')
@@ -3704,7 +3828,7 @@ window.__ModuleLoader__.load({
 								? h('div', { className: 'af-field-hint', style: { marginTop: 0 } }, t('fieldSkillsEmpty'))
 								: h('div', { className: 'af-skill-list' },
 									availableSkills.map((sk) => {
-										const checked = selectedSkills.includes(sk.id)
+										const checked = selectedSkillSet.has(sk.id)
 										const showSlug = Boolean(sk.name && sk.name !== sk.id)
 										return h('div', {
 											key: sk.id,
@@ -3844,6 +3968,7 @@ window.__ModuleLoader__.load({
 				),
 			)
 		}
+		const MemoTeamRow = typeof React.memo === 'function' ? React.memo(TeamRow) : TeamRow
 
 		/** 双栏可视化拉人组队器（TeamEditor）：左栏点选已有预设，右栏编排成员与并行/分阶段 1-2-3。 */
 		function TeamEditor(props) {
@@ -3859,7 +3984,7 @@ window.__ModuleLoader__.load({
 			const saveRef = useRef(null)
 			const cancelRef = useRef(null)
 
-			const dirty = isTeamDraftDirty(draft, props.initial)
+			const dirty = useMemo(() => isTeamDraftDirty(draft, props.initial), [draft, props.initial])
 
 			useEffect(() => {
 				const onKeyDown = (e) => {
@@ -3876,6 +4001,7 @@ window.__ModuleLoader__.load({
 
 			const presets = Array.isArray(props.presets) ? props.presets : []
 			const presetMap = useMemo(() => new Map(presets.map((p) => [p.id, p])), [presets])
+			const modelMap = useMemo(() => buildModelMap(props.availableModels), [props.availableModels])
 
 			const memberCountByPreset = useMemo(() => {
 				const map = {}
@@ -3910,8 +4036,11 @@ window.__ModuleLoader__.load({
 
 			const maxMemberStage = (draft.members || []).reduce((acc, m) => Math.max(acc, m.stage || 1), 1)
 			const stageCount = Math.max(maxMemberStage, extraStageCount, draft.mode === 'staged' ? 2 : 1)
-			const stageList = []
-			for (let s = 1; s <= stageCount; s++) stageList.push(s)
+			const stageList = useMemo(() => {
+				const list = []
+				for (let s = 1; s <= stageCount; s++) list.push(s)
+				return list
+			}, [stageCount])
 
 			const addMemberFromPreset = (preset, targetStage) => {
 				if (busy) return
@@ -3998,12 +4127,12 @@ window.__ModuleLoader__.load({
 						}),
 					}
 					if (draft.notes && draft.notes.trim()) team.notes = draft.notes.trim()
-					const payload = { action: 'upsertTeam', team, originalId: draft.isNew ? null : props.initial.id }
+					const payload = { action: 'upsertTeam', team, originalId: draft.isNew ? null : props.initial.id, returnState: true }
 					if (props.workspaceAvailable && (draft.scope === 'user' || draft.scope === 'workspace')) {
 						payload.scope = draft.scope
 					}
-					await api(payload)
-					await props.onSaved(trimmedName)
+					const res = await api(payload)
+					await props.onSaved(trimmedName, res.state)
 				} catch (err) {
 					setError(String(err.message || err))
 					setBusy(false)
@@ -4181,7 +4310,7 @@ window.__ModuleLoader__.load({
 														addedN > 0 ? h('span', { className: 'af-status-muted af-num' }, t('teamPoolAddedCount', { n: addedN })) : null,
 														p.enabled === false ? h('span', { className: 'af-status-warn' }, t('disabledTag')) : null,
 													),
-													h('span', { className: 'af-skill-desc' }, formatPresetMetaLine(p, props.availableModels, null)),
+													h('span', { className: 'af-skill-desc' }, formatPresetMetaLine(p, modelMap, null)),
 												),
 												h(Button, {
 													small: true,
@@ -4363,6 +4492,8 @@ window.__ModuleLoader__.load({
 			const menuRef = useRef(null)
 			const searchRef = useRef(null)
 			const toastSeq = useRef(0)
+			const revRef = useRef(null)
+			const hasLoadedRef = useRef(false)
 
 			const showToast = useCallback((text) => {
 				setToast({ id: ++toastSeq.current, text })
@@ -4372,9 +4503,13 @@ window.__ModuleLoader__.load({
 			}, [])
 
 			const loadCatalog = useCallback(async () => {
-				setLoading(true)
+				if (!hasLoadedRef.current) setLoading(true)
 				try {
-					const data = await api()
+					const queryStr = revRef.current !== null ? 'view=composer&ifRev=' + revRef.current : 'view=composer'
+					const data = await api(undefined, { query: queryStr })
+					if (data.unchanged === true) return
+					if (typeof data.rev === 'number') revRef.current = data.rev
+					hasLoadedRef.current = true
 					setPresets((data.presets || []).filter((p) => p.enabled !== false))
 					setTeams((data.teams || []).filter((tm) => tm.enabled !== false))
 				} catch {
@@ -4399,7 +4534,12 @@ window.__ModuleLoader__.load({
 				if (top < margin) top = bRect.bottom + 6
 				left = Math.max(margin, Math.min(left, vw - menuW - margin))
 				top = Math.max(margin, Math.min(top, vh - menuH - margin))
-				setMenuPos({ left: Math.round(left), top: Math.round(top), width: Math.round(menuW), maxHeight: Math.round(Math.max(180, vh - 96)) })
+				const next = { left: Math.round(left), top: Math.round(top), width: Math.round(menuW), maxHeight: Math.round(Math.max(180, vh - 96)) }
+				setMenuPos((prev) => (
+					prev && prev.left === next.left && prev.top === next.top && prev.width === next.width && prev.maxHeight === next.maxHeight
+						? prev
+						: next
+				))
 			}, [])
 
 			useLayoutEffect(() => {
@@ -4613,6 +4753,7 @@ window.__ModuleLoader__.load({
 				),
 			)
 		}
+		const MemoPresetRow = typeof React.memo === 'function' ? React.memo(PresetRow) : PresetRow
 
 		/** 宿主 5.7 导入 / 导出预设包对话框（支持预设 + 自包含团队包 + 权限审计 + 模型重映射）。 */
 		function PackDialog(props) {
@@ -4625,11 +4766,12 @@ window.__ModuleLoader__.load({
 			const [stripHighRisk, setStripHighRisk] = useState(false)
 			const fileInputRef = useRef(null)
 
+			const lang = getLang()
 			const availableModels = props.availableModels || []
-			const remapOptions = [
+			const remapOptions = useMemo(() => [
 				{ value: '', label: t('inheritMainModelFull'), sub: '' },
 				...availableModels.map((m) => ({ value: m.value, label: m.label, sub: m.value })),
-			]
+			], [availableModels, lang])
 
 			const handleExportAll = async () => {
 				setBusy(true)
@@ -4675,8 +4817,9 @@ window.__ModuleLoader__.load({
 						modelMap,
 						stripHighRisk,
 						importTeams: true,
+						returnState: true,
 					})
-					await props.onImported?.()
+					await props.onImported?.(res.state)
 					props.onToast?.(t('importedToast', {
 						p: (res.imported || []).length,
 						t: (res.importedTeams || []).length,
@@ -4794,8 +4937,8 @@ window.__ModuleLoader__.load({
 				setBusy(true)
 				setError('')
 				try {
-					await api({ action: 'restoreTrash', trashId: item.trashId })
-					await props.onChanged?.()
+					const res = await api({ action: 'restoreTrash', trashId: item.trashId, returnState: true })
+					await props.onChanged?.(res.state)
 					await load()
 					props.onToast?.(t('restoredToast', { name: item.name || item.id }))
 				} catch (err) {
@@ -4809,8 +4952,8 @@ window.__ModuleLoader__.load({
 				setBusy(true)
 				setError('')
 				try {
-					await api(trashId ? { action: 'purgeTrash', trashId } : { action: 'purgeTrash' })
-					await props.onChanged?.()
+					const res = await api(trashId ? { action: 'purgeTrash', trashId, returnState: true } : { action: 'purgeTrash', returnState: true })
+					await props.onChanged?.(res.state)
 					await load()
 					if (!trashId) props.onToast?.(t('purgedToast'))
 				} catch (err) {
@@ -4940,23 +5083,29 @@ window.__ModuleLoader__.load({
 				: (Array.isArray(teamsByLang.zh) ? teamsByLang.zh : [])
 			const isTeams = tab === 'teams'
 			const items = isTeams ? starterTeams : starters
-			const importedIds = new Set(isTeams ? (props.existingTeamIds || []) : (props.existingIds || []))
-			const existingPresetIds = new Set(props.existingIds || [])
+			const importedIds = useMemo(
+				() => new Set(isTeams ? (props.existingTeamIds || []) : (props.existingIds || [])),
+				[isTeams, props.existingTeamIds, props.existingIds],
+			)
+			const existingPresetIds = useMemo(() => new Set(props.existingIds || []), [props.existingIds])
 			const workspaceAvailable = props.workspaceAvailable === true
 
-			const categories = []
-			for (const s of items) {
-				const c = s.category || ''
-				if (c !== '' && !categories.includes(c)) categories.push(c)
-			}
-			const categoryOptions = [
-				{ value: STARTER_CATEGORY_ALL, label: t('starterCatAll'), sub: '' },
-				...categories.map((c) => ({ value: c, label: c, sub: '' })),
-			]
+			const categoryOptions = useMemo(() => {
+				const categories = []
+				const seen = new Set()
+				for (const s of items) {
+					const c = s.category || ''
+					if (c !== '' && !seen.has(c)) {
+						seen.add(c)
+						categories.push({ value: c, label: c, sub: '' })
+					}
+				}
+				return [{ value: STARTER_CATEGORY_ALL, label: t('starterCatAll'), sub: '' }, ...categories]
+			}, [items, lang])
 			const activeCategory = categoryOptions.some((o) => o.value === category) ? category : STARTER_CATEGORY_ALL
 
 			const keyword = query.trim().toLowerCase()
-			const visible = items.filter((s) => {
+			const visible = useMemo(() => items.filter((s) => {
 				if (activeCategory !== STARTER_CATEGORY_ALL && (s.category || '') !== activeCategory) return false
 				if (hideImported && importedIds.has(s.id)) return false
 				if (keyword !== '') {
@@ -4968,7 +5117,7 @@ window.__ModuleLoader__.load({
 					return fields.some((field) => typeof field === 'string' && field.toLowerCase().includes(keyword))
 				}
 				return true
-			})
+			}), [items, activeCategory, hideImported, importedIds, keyword, isTeams])
 			const active = items.find((s) => s.id === activeId) || visible[0] || null
 			const selectedSet = isTeams ? selectedTeams : selected
 			const setSelectedSet = isTeams ? setSelectedTeams : setSelected
@@ -5009,10 +5158,11 @@ window.__ModuleLoader__.load({
 						scope: scope === 'workspace' && workspaceAvailable ? 'workspace' : 'user',
 						conflictMode,
 						inheritReasoningEffort: inheritEffort,
+						returnState: true,
 					}
 					if (isTeams) {
 						const res = await api({ action: 'importStarterTeams', ids: selectedIds, ...common })
-						await props.onImported?.()
+						await props.onImported?.(res.state)
 						props.onToast?.(t('starterTeamImportedToast', {
 							p: (res.importedTeams || []).length,
 							s: (res.skippedTeams || []).length,
@@ -5020,7 +5170,7 @@ window.__ModuleLoader__.load({
 						}))
 					} else {
 						const res = await api({ action: 'importStarters', ids: selectedIds, ...common })
-						await props.onImported?.()
+						await props.onImported?.(res.state)
 						props.onToast?.(t('starterImportedToast', {
 							p: (res.imported || []).length,
 							s: (res.skipped || []).length,
@@ -5193,16 +5343,18 @@ window.__ModuleLoader__.load({
 					error ? h('div', { className: 'af-inline-error', role: 'alert' }, error) : null,
 					h('div', { className: 'af-starter-main' },
 						h('div', { className: 'af-starter-list' },
-							visible.length === 0
-								? h('div', { className: 'af-starter-empty' },
-									h('p', { className: 'af-empty-text' }, items.length === 0
-										? (isTeams ? t('starterTeamEmptyAll') : t('starterEmptyAll'))
-										: (isTeams ? t('starterTeamEmpty') : t('starterEmpty'))),
-									items.length > 0
-										? h(Button, { outline: true, small: true, onClick: resetFilters }, t('resetFilters'))
-										: null,
-								)
-								: visible.map((s) => {
+							props.loading && items.length === 0
+								? h('div', { className: 'af-starter-empty' }, '…')
+								: visible.length === 0
+									? h('div', { className: 'af-starter-empty' },
+										h('p', { className: 'af-empty-text' }, items.length === 0
+											? (isTeams ? t('starterTeamEmptyAll') : t('starterEmptyAll'))
+											: (isTeams ? t('starterTeamEmpty') : t('starterEmpty'))),
+										items.length > 0
+											? h(Button, { outline: true, small: true, onClick: resetFilters }, t('resetFilters'))
+											: null,
+									)
+									: visible.map((s) => {
 									const checked = selectedSet.has(s.id)
 									return h('div', {
 										key: s.id,
@@ -5319,6 +5471,9 @@ window.__ModuleLoader__.load({
 			)
 		}
 
+		/** 模板库静态数据进程级缓存：首次打开模板库拉取一次后整个会话复用。 */
+		let cachedStartersData = null
+
 		/** 中央精密双 Tab 工作台（子智能体｜预设团队 + 右侧极简编排开关）。 */
 		function Panel() {
 			useStyle()
@@ -5328,8 +5483,8 @@ window.__ModuleLoader__.load({
 				availableModels: [], platform: '', capabilities: { mcpServers: [] },
 				storageMode: 'config', presetMeta: {}, trashCount: 0, workspaceAvailable: false,
 				teams: [], teamMeta: {}, teamHealth: {}, presetTeamRefs: {}, availableSkills: [],
-				startersByLang: { zh: [], en: [] },
-				starterTeamsByLang: { zh: [], en: [] },
+				startersByLang: cachedStartersData ? cachedStartersData.startersByLang : { zh: [], en: [] },
+				starterTeamsByLang: cachedStartersData ? cachedStartersData.starterTeamsByLang : { zh: [], en: [] },
 			})
 			const [activeTab, setActiveTab] = useState('presets')
 			const [editingPreset, setEditingPreset] = useState(null)
@@ -5344,6 +5499,7 @@ window.__ModuleLoader__.load({
 			const [trashOpen, setTrashOpen] = useState(false)
 			const [starterOpen, setStarterOpen] = useState(false)
 			const [starterTab, setStarterTab] = useState('presets')
+			const [startersLoading, setStartersLoading] = useState(false)
 			const [starterPrefs, setStarterPrefs] = useState(readStarterPrefs)
 			const setHideImported = useCallback((value) => {
 				setStarterPrefs((old) => {
@@ -5356,6 +5512,9 @@ window.__ModuleLoader__.load({
 			const [toast, setToast] = useState(null)
 			const toastSeq = useRef(0)
 			const searchInputRef = useRef(null)
+			const loadedRef = useRef(false)
+			const startersLoadingRef = useRef(false)
+			const stateRef = useRef({ presetMeta: {}, teamMeta: {}, existingPresetIds: [] })
 
 			const showToast = useCallback((text) => {
 				setToast({ id: ++toastSeq.current, text })
@@ -5364,14 +5523,49 @@ window.__ModuleLoader__.load({
 				setToast((cur) => (cur && cur.id === id ? null : cur))
 			}, [])
 
+			const applyStatePatch = useCallback((patch) => {
+				if (!patch || typeof patch !== 'object') return
+				setState((old) => ({
+					...old,
+					loading: false,
+					loaded: true,
+					error: '',
+					presets: Array.isArray(patch.presets) ? patch.presets : old.presets,
+					orchestration: typeof patch.orchestration === 'boolean' ? patch.orchestration : old.orchestration,
+					presetMeta: patch.presetMeta || old.presetMeta,
+					trashCount: typeof patch.trashCount === 'number' ? patch.trashCount : old.trashCount,
+					teams: Array.isArray(patch.teams) ? patch.teams : old.teams,
+					teamMeta: patch.teamMeta || old.teamMeta,
+					teamHealth: patch.teamHealth || old.teamHealth,
+					presetTeamRefs: patch.presetTeamRefs || old.presetTeamRefs,
+					availableModels: Array.isArray(patch.availableModels) ? patch.availableModels : old.availableModels,
+				}))
+			}, [])
+
 			const reload = useCallback(async (opts) => {
+				if (opts && opts.refreshModels && loadedRef.current) {
+					try {
+						const res = await api({ action: 'refreshModels' })
+						if (Array.isArray(res.availableModels)) {
+							setState((old) => ({ ...old, availableModels: res.availableModels }))
+							return
+						}
+					} catch { /* 回退完整刷新 */ }
+				}
 				setState((old) => ({ ...old, loading: true, error: '' }))
 				try {
 					if (opts && opts.refreshModels) {
 						try { await api({ action: 'refreshModels' }) } catch { /* 忽略刷新缓存报错 */ }
 					}
-					const data = await api()
-					setState({
+					const data = await api(undefined, { query: 'view=panel' })
+					loadedRef.current = true
+					if (data.startersByLang && ((data.startersByLang.zh && data.startersByLang.zh.length > 0) || (data.startersByLang.en && data.startersByLang.en.length > 0))) {
+						cachedStartersData = {
+							startersByLang: data.startersByLang,
+							starterTeamsByLang: data.starterTeamsByLang || { zh: [], en: [] },
+						}
+					}
+					setState((old) => ({
 						loading: false, loaded: true, error: '',
 						presets: data.presets || [],
 						knownTools: data.knownTools || [],
@@ -5388,15 +5582,55 @@ window.__ModuleLoader__.load({
 						teamHealth: data.teamHealth || {},
 						presetTeamRefs: data.presetTeamRefs || {},
 						availableSkills: data.availableSkills || [],
-						startersByLang: data.startersByLang || { zh: data.starters || [], en: data.starters || [] },
-						starterTeamsByLang: data.starterTeamsByLang || { zh: data.starterTeams || [], en: data.starterTeams || [] },
-					})
+						startersByLang: data.startersByLang || (cachedStartersData && cachedStartersData.startersByLang) || old.startersByLang,
+						starterTeamsByLang: data.starterTeamsByLang || (cachedStartersData && cachedStartersData.starterTeamsByLang) || old.starterTeamsByLang,
+					}))
 				} catch (err) {
 					setState((old) => ({ ...old, loading: false, error: String(err.message || err) }))
 				}
 			}, [])
 
 			useEffect(() => { reload() }, [reload])
+
+			const syncAfterMutation = useCallback(async (patch) => {
+				if (patch && typeof patch === 'object') {
+					applyStatePatch(patch)
+					return
+				}
+				await reload()
+			}, [applyStatePatch, reload])
+
+			const openStarterGallery = useCallback((tab) => {
+				setStarterTab(tab === 'teams' ? 'teams' : 'presets')
+				setStarterOpen(true)
+				if (cachedStartersData) {
+					setState((old) => (old.startersByLang.zh.length > 0
+						? old
+						: {
+							...old,
+							startersByLang: cachedStartersData.startersByLang,
+							starterTeamsByLang: cachedStartersData.starterTeamsByLang,
+						}))
+					return
+				}
+				if (startersLoadingRef.current) return
+				startersLoadingRef.current = true
+				setStartersLoading(true)
+				api(undefined, { query: 'view=starters' })
+					.then((res) => {
+						const startersByLang = res.startersByLang || { zh: res.starters || [], en: res.starters || [] }
+						const starterTeamsByLang = res.starterTeamsByLang || { zh: res.starterTeams || [], en: res.starterTeams || [] }
+						cachedStartersData = { startersByLang, starterTeamsByLang }
+						setState((old) => ({ ...old, startersByLang, starterTeamsByLang }))
+					})
+					.catch((err) => {
+						showToast(String(err.message || err))
+					})
+					.finally(() => {
+						startersLoadingRef.current = false
+						setStartersLoading(false)
+					})
+			}, [showToast])
 
 			useEffect(() => {
 				const onKey = (e) => {
@@ -5424,15 +5658,15 @@ window.__ModuleLoader__.load({
 				const next = !state.orchestration
 				setOrchBusy(true)
 				try {
-					await api({ action: 'setOrchestration', enabled: next })
-					await reload()
+					const res = await api({ action: 'setOrchestration', enabled: next, returnState: true })
+					await syncAfterMutation(res.state)
 					showToast(next ? t('orchToastOn') : t('orchToastOff'))
 				} catch (err) {
 					showToast(String(err.message || err))
 				} finally {
 					setOrchBusy(false)
 				}
-			}, [orchBusy, state.loading, state.error, state.orchestration, reload, showToast])
+			}, [orchBusy, state.loading, state.error, state.orchestration, syncAfterMutation, showToast])
 
 			const keyword = query.trim().toLowerCase()
 			const visiblePresets = useMemo(() => {
@@ -5492,17 +5726,17 @@ window.__ModuleLoader__.load({
 			const runAction = useCallback(async (body, toastText) => {
 				setBusy(true)
 				try {
-					await api(body)
+					const res = await api({ ...body, returnState: true })
 					setDeleteDialog(null)
 					setSelected(new Set())
-					await reload()
+					await syncAfterMutation(res.state)
 					if (toastText) showToast(toastText)
 				} catch (err) {
 					showToast(String(err.message || err))
 				} finally {
 					setBusy(false)
 				}
-			}, [reload, showToast])
+			}, [syncAfterMutation, showToast])
 
 			const handleExportSingleTeam = useCallback(async (team) => {
 				setBusy(true)
@@ -5517,13 +5751,45 @@ window.__ModuleLoader__.load({
 				}
 			}, [showToast])
 
+			const modelMap = useMemo(() => buildModelMap(state.availableModels), [state.availableModels])
+			const existingPresetIds = useMemo(() => state.presets.map((p) => p.id), [state.presets])
+			const existingTeamIds = useMemo(() => state.teams.map((x) => x.id), [state.teams])
+			const enabledPresetCount = useMemo(() => state.presets.filter((p) => p.enabled !== false).length, [state.presets])
+
+			stateRef.current = { presetMeta: state.presetMeta, teamMeta: state.teamMeta, existingPresetIds }
+
+			const handleEditPreset = useCallback((preset) => {
+				setEditingPreset(presetToDraft(preset, stateRef.current.presetMeta[preset.id]))
+			}, [])
+			const handleClonePreset = useCallback((preset) => {
+				setEditingPreset(clonePresetToDraft(preset, stateRef.current.existingPresetIds, stateRef.current.presetMeta[preset.id]))
+				showToast(t('cloneToast', { name: preset.name }))
+			}, [showToast])
+			const handleRequestDeletePreset = useCallback((preset) => {
+				setDeleteDialog({ kind: 'preset', preset })
+			}, [])
+			const handleTogglePresetEnabled = useCallback((preset) => runAction(
+				{ action: 'setEnabled', ids: [preset.id], enabled: preset.enabled === false },
+				preset.enabled === false ? t('enabledToast', { name: preset.name }) : t('disabledToast', { name: preset.name }),
+			), [runAction])
+			const handleEditTeam = useCallback((item) => {
+				setEditingTeam(teamToDraft(item, stateRef.current.teamMeta[item.id]))
+			}, [])
+			const handleRequestDeleteTeam = useCallback((item) => {
+				setDeleteDialog({ kind: 'team', team: item })
+			}, [])
+			const handleToggleTeamEnabled = useCallback((item) => runAction(
+				{ action: 'setTeamEnabled', id: item.id, enabled: item.enabled === false },
+				item.enabled === false ? t('enabledToast', { name: item.name }) : t('disabledToast', { name: item.name }),
+			), [runAction])
+
 			const toastNode = h(Toast, { toast, onDone: clearToast })
 
 			if (editingPreset) {
 				return h(React.Fragment, null,
 					h(Editor, {
 						initial: editingPreset,
-						existingIds: state.presets.map((p) => p.id),
+						existingIds: existingPresetIds,
 						knownTools: state.knownTools,
 						availableModels: state.availableModels,
 						availableSkills: state.availableSkills,
@@ -5532,9 +5798,9 @@ window.__ModuleLoader__.load({
 						workspaceAvailable: state.workspaceAvailable,
 						onRefreshModels: () => reload({ refreshModels: true }),
 						onCancel: () => setEditingPreset(null),
-						onSaved: async (savedName) => {
+						onSaved: async (savedName, statePatch) => {
 							setEditingPreset(null)
-							await reload()
+							await syncAfterMutation(statePatch)
 							showToast(t('savedPresetToast', { name: savedName }))
 						},
 					}),
@@ -5546,14 +5812,14 @@ window.__ModuleLoader__.load({
 				return h(React.Fragment, null,
 					h(TeamEditor, {
 						initial: editingTeam,
-						existingTeamIds: state.teams.map((x) => x.id),
+						existingTeamIds,
 						presets: state.presets,
 						availableModels: state.availableModels,
 						workspaceAvailable: state.workspaceAvailable,
 						onCancel: () => setEditingTeam(null),
-						onSaved: async (savedName) => {
+						onSaved: async (savedName, statePatch) => {
 							setEditingTeam(null)
-							await reload()
+							await syncAfterMutation(statePatch)
 							showToast(t('savedTeamToast', { name: savedName }))
 						},
 					}),
@@ -5561,8 +5827,6 @@ window.__ModuleLoader__.load({
 				)
 			}
 
-			const existingPresetIds = state.presets.map((p) => p.id)
-			const existingTeamIds = state.teams.map((x) => x.id)
 			const openNewPreset = () => setEditingPreset(blankDraft(existingPresetIds))
 			const openNewTeam = () => setEditingTeam(blankTeamDraft(existingTeamIds))
 			const isFiles = state.storageMode === 'files'
@@ -5642,26 +5906,27 @@ window.__ModuleLoader__.load({
 					availableModels: state.availableModels,
 					presetCount: state.presets.length,
 					teamCount: state.teams.length,
-					onImported: reload,
+					onImported: syncAfterMutation,
 					onToast: showToast,
 					onClose: () => setPackOpen(false),
 				}) : null,
 				trashOpen ? h(TrashDialog, {
-					onChanged: reload,
+					onChanged: syncAfterMutation,
 					onToast: showToast,
 					onClose: () => setTrashOpen(false),
 				}) : null,
 				starterOpen ? h(StarterGalleryDialog, {
+					loading: startersLoading,
 					startersByLang: state.startersByLang,
 					starterTeamsByLang: state.starterTeamsByLang,
 					initialTab: starterTab,
 					hideImported: starterPrefs.hideImported === true,
 					onChangeHideImported: setHideImported,
-					existingIds: state.presets.map((p) => p.id),
-					existingTeamIds: state.teams.map((x) => x.id),
-					enabledCount: state.presets.filter((p) => p.enabled !== false).length,
+					existingIds: existingPresetIds,
+					existingTeamIds,
+					enabledCount: enabledPresetCount,
 					workspaceAvailable: state.workspaceAvailable,
-					onImported: reload,
+					onImported: syncAfterMutation,
 					onToast: showToast,
 					onClose: () => setStarterOpen(false),
 				}) : null,
@@ -5682,7 +5947,7 @@ window.__ModuleLoader__.load({
 							h(Button, {
 								outline: true,
 								disabled: state.loading || Boolean(state.error),
-								onClick: () => { setStarterTab('presets'); setStarterOpen(true) },
+								onClick: () => openStarterGallery('presets'),
 							}, h(Icon, { name: 'sparkles', size: 14 }), t('starterBtn')),
 							h(IconButton, {
 								icon: 'pack',
@@ -5762,19 +6027,19 @@ window.__ModuleLoader__.load({
 										activeTab === 'presets'
 											? h(React.Fragment, null,
 												h(Button, { primary: true, onClick: openNewPreset }, h(Icon, { name: 'plus', size: 14 }), t('newPreset')),
-												h(Button, { outline: true, onClick: () => setStarterOpen(true) }, h(Icon, { name: 'sparkles', size: 14 }), t('starterOpenBtn')),
+												h(Button, { outline: true, onClick: () => openStarterGallery('presets') }, h(Icon, { name: 'sparkles', size: 14 }), t('starterOpenBtn')),
 											)
 											: (state.presets.length === 0
 												? h(React.Fragment, null,
 													h(Button, { primary: true, onClick: () => { setActiveTab('presets'); openNewPreset() } },
 														h(Icon, { name: 'plus', size: 14 }), t('goCreatePreset')),
-													h(Button, { outline: true, onClick: () => { setStarterTab('teams'); setStarterOpen(true) } },
+													h(Button, { outline: true, onClick: () => openStarterGallery('teams') },
 														h(Icon, { name: 'sparkles', size: 14 }), t('starterTeamOpenBtn')),
 												)
 												: h(React.Fragment, null,
 													h(Button, { primary: true, onClick: openNewTeam },
 														h(Icon, { name: 'plus', size: 14 }), t('newTeam')),
-													h(Button, { outline: true, onClick: () => { setStarterTab('teams'); setStarterOpen(true) } },
+													h(Button, { outline: true, onClick: () => openStarterGallery('teams') },
 														h(Icon, { name: 'sparkles', size: 14 }), t('starterTeamOpenBtn')),
 												)),
 									),
@@ -5825,7 +6090,7 @@ window.__ModuleLoader__.load({
 											),
 											activeTab === 'teams' ? h(Button, {
 												small: true, outline: true, disabled: busy,
-												onClick: () => { setStarterTab('teams'); setStarterOpen(true) },
+												onClick: () => openStarterGallery('teams'),
 											}, h(Icon, { name: 'sparkles', size: 13 }), t('starterTeamOpenBtn')) : null,
 											activeTab === 'presets' ? h(IconButton, {
 												icon: 'selectAll',
@@ -5866,42 +6131,33 @@ window.__ModuleLoader__.load({
 										)
 										: activeTab === 'presets'
 											? h('div', { className: 'af-list', role: 'tabpanel' },
-												visiblePresets.map((p) => h(PresetRow, {
+												visiblePresets.map((p) => h(MemoPresetRow, {
 													key: p.id,
 													preset: p,
 													meta: state.presetMeta[p.id],
-													availableModels: state.availableModels,
+													availableModels: modelMap,
 													busy,
 													selectMode,
 													selected: selected.has(p.id),
 													onToggleSelect: toggleSelect,
-													onClone: (preset) => {
-														setEditingPreset(clonePresetToDraft(preset, existingPresetIds, state.presetMeta[preset.id]))
-														showToast(t('cloneToast', { name: preset.name }))
-													},
-													onEdit: (preset) => setEditingPreset(presetToDraft(preset, state.presetMeta[preset.id])),
-													onRequestDelete: (preset) => setDeleteDialog({ kind: 'preset', preset }),
-													onToggleEnabled: (preset) => runAction(
-														{ action: 'setEnabled', ids: [preset.id], enabled: preset.enabled === false },
-														preset.enabled === false ? t('enabledToast', { name: preset.name }) : t('disabledToast', { name: preset.name }),
-													),
+													onClone: handleClonePreset,
+													onEdit: handleEditPreset,
+													onRequestDelete: handleRequestDeletePreset,
+													onToggleEnabled: handleTogglePresetEnabled,
 												})),
 											)
 											: h('div', { className: 'af-list', role: 'tabpanel' },
-												visibleTeams.map((team) => h(TeamRow, {
+												visibleTeams.map((team) => h(MemoTeamRow, {
 													key: team.id,
 													team,
 													presets: state.presets,
 													health: state.teamHealth[team.id],
 													meta: state.teamMeta[team.id],
 													busy,
-													onEdit: (item) => setEditingTeam(teamToDraft(item, state.teamMeta[item.id])),
+													onEdit: handleEditTeam,
 													onExportTeam: handleExportSingleTeam,
-													onRequestDelete: (item) => setDeleteDialog({ kind: 'team', team: item }),
-													onToggleEnabled: (item) => runAction(
-														{ action: 'setTeamEnabled', id: item.id, enabled: item.enabled === false },
-														item.enabled === false ? t('enabledToast', { name: item.name }) : t('disabledToast', { name: item.name }),
-													),
+													onRequestDelete: handleRequestDeleteTeam,
+													onToggleEnabled: handleToggleTeamEnabled,
 												})),
 											),
 								),

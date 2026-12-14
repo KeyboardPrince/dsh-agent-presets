@@ -7,8 +7,11 @@
  * @module dsh-agent-presets/starters
  */
 
+const starterTemplatesCache = new Map()
+const starterTeamsCache = new Map()
+
 /**
- * 获取适配当前操作系统的精选模板列表。
+ * 获取适配当前操作系统的精选模板列表（按 platform × lang 缓存静态常量，零重复分配）。
  *
  * @param options - `{ platform?: string, lang?: 'zh' | 'en' }`
  */
@@ -16,8 +19,11 @@ export function getStarterTemplates(options = {}) {
 	const platform = options.platform || process.platform
 	const shell = platform === 'win32' ? 'pwsh' : 'bash'
 	const isEn = options.lang === 'en'
+	const cacheKey = `${shell}:${isEn ? 'en' : 'zh'}`
+	const hit = starterTemplatesCache.get(cacheKey)
+	if (hit) return hit
 
-	return [
+	const list = [
 		{
 			id: 'researcher',
 			category: isEn ? 'Research' : '调研搜集',
@@ -379,6 +385,8 @@ export function getStarterTemplates(options = {}) {
 			runtimeContext: 'auto',
 		},
 	]
+	starterTemplatesCache.set(cacheKey, list)
+	return list
 }
 
 /**
@@ -391,8 +399,11 @@ export function getStarterTemplates(options = {}) {
  */
 export function getStarterTeams(options = {}) {
 	const isEn = options.lang === 'en'
+	const cacheKey = isEn ? 'en' : 'zh'
+	const hit = starterTeamsCache.get(cacheKey)
+	if (hit) return hit
 
-	return [
+	const list = [
 		{
 			id: 'feature-delivery-squad',
 			category: isEn ? 'Engineering Delivery' : '研发交付',
@@ -723,4 +734,6 @@ export function getStarterTeams(options = {}) {
 			],
 		},
 	]
+	starterTeamsCache.set(cacheKey, list)
+	return list
 }

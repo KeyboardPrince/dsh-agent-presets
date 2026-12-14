@@ -134,18 +134,76 @@ const HTML = `<!doctype html>
       starterTeamsByLang: { zh: STARTER_DATA.zh.teams, en: STARTER_DATA.en.teams },
       trash: [],
     };
+    let mockRev = 1;
+    function buildMockMutableState() {
+      const refs = {};
+      for (const tm of mockState.teams) for (const m of tm.members) { refs[m.presetId] = refs[m.presetId] || []; refs[m.presetId].push({ id: tm.id, name: tm.name, count: 1 }); }
+      const health = {};
+      const presetMap = new Map(mockState.presets.map((p) => [p.id, p]));
+      for (const tm of mockState.teams) {
+        health[tm.id] = {
+          healthy: true,
+          missingPresets: [],
+          disabledPresets: [],
+          memberCount: tm.members.length,
+          stageCount: tm.mode === 'staged' ? 2 : 1,
+          members: tm.members.map((m) => ({ ...m, displayName: m.alias || (presetMap.get(m.presetId) && presetMap.get(m.presetId).name) || m.presetId })),
+        };
+      }
+      return {
+        rev: mockRev,
+        presets: mockState.presets,
+        orchestration: mockState.orchestration,
+        presetMeta: { coder: { scope: 'workspace', overridesUser: true } },
+        trashCount: mockState.trash.length,
+        teams: mockState.teams,
+        teamMeta: {},
+        teamHealth: health,
+        presetTeamRefs: refs,
+      };
+    }
     window.fetch = async (url, init) => {
+      const jsonRes = (obj) => new Response(JSON.stringify(obj), { status: 200, headers: { 'content-type': 'application/json' } });
       if (!init) {
-        const refs = {};
-        for (const tm of mockState.teams) for (const m of tm.members) { refs[m.presetId] = refs[m.presetId] || []; refs[m.presetId].push({ id: tm.id, name: tm.name, count: 1 }); }
-        const health = {};
-        for (const tm of mockState.teams) health[tm.id] = { healthy: true, missingPresets: [], disabledPresets: [], memberCount: tm.members.length, stageCount: tm.mode === 'staged' ? 2 : 1 };
-        return new Response(JSON.stringify({ ok: true, ...mockState, presetMeta: { coder: { scope: 'workspace', overridesUser: true } }, teamMeta: {}, teamHealth: health, presetTeamRefs: refs, trashCount: mockState.trash.length }), { status: 200, headers: { 'content-type': 'application/json' } });
+        const parsed = new URL(url, window.location.origin);
+        const view = parsed.searchParams.get('view') || '';
+        const ifRev = parsed.searchParams.get('ifRev');
+        if (view === 'starters') {
+          return jsonRes({ ok: true, startersByLang: mockState.startersByLang, starterTeamsByLang: mockState.starterTeamsByLang });
+        }
+        if (view === 'composer') {
+          if (ifRev !== null && Number(ifRev) === mockRev) return jsonRes({ ok: true, unchanged: true, rev: mockRev });
+          return jsonRes({
+            ok: true,
+            rev: mockRev,
+            presets: mockState.presets.filter((p) => p.enabled !== false).map((p) => ({ id: p.id, name: p.name, description: p.description })),
+            teams: mockState.teams.filter((tm) => tm.enabled !== false).map((tm) => ({ id: tm.id, name: tm.name, description: tm.description, mode: tm.mode, members: tm.members })),
+          });
+        }
+        const mutable = buildMockMutableState();
+        if (view === 'panel') {
+          return jsonRes({
+            ok: true,
+            ...mutable,
+            knownTools: mockState.knownTools,
+            availableModels: mockState.availableModels,
+            platform: mockState.platform,
+            capabilities: mockState.capabilities,
+            storageMode: mockState.storageMode,
+            workspaceAvailable: mockState.workspaceAvailable,
+            availableSkills: mockState.availableSkills,
+          });
+        }
+        return jsonRes({ ok: true, ...mockState, ...mutable });
       }
       const body = JSON.parse(init.body || '{}');
-      if (body.action === 'setOrchestration') mockState.orchestration = body.enabled;
-      if (body.action === 'setEnabled') mockState.presets = mockState.presets.map((p) => body.ids.includes(p.id) ? { ...p, enabled: body.enabled } : p);
-      if (body.action === 'setTeamEnabled') mockState.teams = mockState.teams.map((tm) => tm.id === body.id ? { ...tm, enabled: body.enabled } : tm);
+      const withState = (payload) => body.returnState === true ? jsonRes({ ...payload, state: buildMockMutableState() }) : jsonRes(payload);
+      if (body.action === 'refreshModels') return jsonRes({ ok: true, availableModels: mockState.availableModels });
+      if (body.action === 'setOrchestration') { mockState.orchestration = body.enabled; mockRev++; }
+      if (body.action === 'setEnabled') { mockState.presets = mockState.presets.map((p) => body.ids.includes(p.id) ? { ...p, enabled: body.enabled } : p); mockRev++; }
+      if (body.action === 'setTeamEnabled') { mockState.teams = mockState.teams.map((tm) => tm.id === body.id ? { ...tm, enabled: body.enabled } : tm); mockRev++; }
+      if (body.action === 'delete') { const ids = body.ids || (body.id ? [body.id] : []); mockState.presets = mockState.presets.filter((p) => !ids.includes(p.id)); mockRev++; }
+      if (body.action === 'deleteTeam') { mockState.teams = mockState.teams.filter((tm) => tm.id !== body.id); mockRev++; }
       if (body.action === 'importStarters') {
         const list = body.lang === 'en' ? STARTER_DATA.en.starters : STARTER_DATA.zh.starters;
         const catalog = new Map(list.map((t) => [t.id, t]));
@@ -160,7 +218,8 @@ const HTML = `<!doctype html>
           }
           mockState.presets.push({ ...tpl, enabled: true }); imported.push(tpl.id);
         }
-        return new Response(JSON.stringify({ ok: true, imported, skipped }), { status: 200, headers: { 'content-type': 'application/json' } });
+        mockRev++;
+        return withState({ ok: true, imported, skipped });
       }
       if (body.action === 'importStarterTeams') {
         const teamList = body.lang === 'en' ? STARTER_DATA.en.teams : STARTER_DATA.zh.teams;
@@ -182,11 +241,12 @@ const HTML = `<!doctype html>
           }
           mockState.teams.push({ ...tpl }); importedTeams.push({ id: tpl.id, action: 'created' });
         }
-        return new Response(JSON.stringify({ ok: true, importedTeams, skippedTeams, autoImportedPresets }), { status: 200, headers: { 'content-type': 'application/json' } });
+        mockRev++;
+        return withState({ ok: true, importedTeams, skippedTeams, autoImportedPresets });
       }
-      if (body.action === 'upsert') { const i = mockState.presets.findIndex((p) => p.id === (body.originalId || body.preset.id)); if (i >= 0) mockState.presets[i] = body.preset; else mockState.presets.push(body.preset); }
-      if (body.action === 'upsertTeam') { const i = mockState.teams.findIndex((tm) => tm.id === (body.originalId || body.team.id)); if (i >= 0) mockState.teams[i] = body.team; else mockState.teams.push(body.team); }
-      return new Response(JSON.stringify({ ok: true, items: mockState.trash }), { status: 200, headers: { 'content-type': 'application/json' } });
+      if (body.action === 'upsert') { const i = mockState.presets.findIndex((p) => p.id === (body.originalId || body.preset.id)); if (i >= 0) mockState.presets[i] = body.preset; else mockState.presets.push(body.preset); mockRev++; }
+      if (body.action === 'upsertTeam') { const i = mockState.teams.findIndex((tm) => tm.id === (body.originalId || body.team.id)); if (i >= 0) mockState.teams[i] = body.team; else mockState.teams.push(body.team); mockRev++; }
+      return withState({ ok: true, items: mockState.trash });
     };
     const slots = {};
     window.__ModuleLoader__ = {

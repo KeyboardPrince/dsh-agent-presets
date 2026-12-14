@@ -76,6 +76,8 @@ function ComposerPicker(props) {
 	const menuRef = useRef(null)
 	const searchRef = useRef(null)
 	const toastSeq = useRef(0)
+	const revRef = useRef(null)
+	const hasLoadedRef = useRef(false)
 
 	const showToast = useCallback((text) => {
 		setToast({ id: ++toastSeq.current, text })
@@ -85,9 +87,13 @@ function ComposerPicker(props) {
 	}, [])
 
 	const loadCatalog = useCallback(async () => {
-		setLoading(true)
+		if (!hasLoadedRef.current) setLoading(true)
 		try {
-			const data = await api()
+			const queryStr = revRef.current !== null ? 'view=composer&ifRev=' + revRef.current : 'view=composer'
+			const data = await api(undefined, { query: queryStr })
+			if (data.unchanged === true) return
+			if (typeof data.rev === 'number') revRef.current = data.rev
+			hasLoadedRef.current = true
 			setPresets((data.presets || []).filter((p) => p.enabled !== false))
 			setTeams((data.teams || []).filter((tm) => tm.enabled !== false))
 		} catch {
@@ -112,7 +118,12 @@ function ComposerPicker(props) {
 		if (top < margin) top = bRect.bottom + 6
 		left = Math.max(margin, Math.min(left, vw - menuW - margin))
 		top = Math.max(margin, Math.min(top, vh - menuH - margin))
-		setMenuPos({ left: Math.round(left), top: Math.round(top), width: Math.round(menuW), maxHeight: Math.round(Math.max(180, vh - 96)) })
+		const next = { left: Math.round(left), top: Math.round(top), width: Math.round(menuW), maxHeight: Math.round(Math.max(180, vh - 96)) }
+		setMenuPos((prev) => (
+			prev && prev.left === next.left && prev.top === next.top && prev.width === next.width && prev.maxHeight === next.maxHeight
+				? prev
+				: next
+		))
 	}, [])
 
 	useLayoutEffect(() => {

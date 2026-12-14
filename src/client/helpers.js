@@ -133,6 +133,37 @@ function parseMcpText(text) {
 	return result
 }
 
+function sameOrderedStrings(a, b) {
+	const len = a.length
+	if (len !== b.length) return false
+	for (let i = 0; i < len; i++) {
+		if (a[i] !== b[i]) return false
+	}
+	return true
+}
+
+function sameUnorderedStrings(a, b) {
+	const listA = a || []
+	const listB = b || []
+	const len = listA.length
+	if (len !== listB.length) return false
+	if (len === 0) return true
+	let orderedMatch = true
+	for (let i = 0; i < len; i++) {
+		if (listA[i] !== listB[i]) { orderedMatch = false; break }
+	}
+	if (orderedMatch) return true
+	const counts = new Map()
+	for (let i = 0; i < len; i++) counts.set(listA[i], (counts.get(listA[i]) || 0) + 1)
+	for (let i = 0; i < len; i++) {
+		const prev = counts.get(listB[i])
+		if (!prev) return false
+		if (prev === 1) counts.delete(listB[i])
+		else counts.set(listB[i], prev - 1)
+	}
+	return counts.size === 0
+}
+
 function isDraftDirty(draft, initial) {
 	if (!draft || !initial) return false
 	if (draft.id !== initial.id) return true
@@ -143,9 +174,10 @@ function isDraftDirty(draft, initial) {
 	if ((draft.reasoningEffort || '') !== (initial.reasoningEffort || '')) return true
 	if ((draft.scope || 'user') !== (initial.scope || 'user')) return true
 	if (Boolean(draft.enabled) !== Boolean(initial.enabled)) return true
-	if (JSON.stringify(parseMcpText(draft.mcpText || '')) !== JSON.stringify(parseMcpText(initial.mcpText || ''))) return true
-	if (JSON.stringify([...(draft.skills || [])].sort()) !== JSON.stringify([...(initial.skills || [])].sort())) return true
-	return JSON.stringify([...(draft.tools || [])].sort()) !== JSON.stringify([...(initial.tools || [])].sort())
+	if ((draft.mcpText || '') !== (initial.mcpText || '')
+		&& !sameOrderedStrings(parseMcpText(draft.mcpText || ''), parseMcpText(initial.mcpText || ''))) return true
+	if (!sameUnorderedStrings(draft.skills, initial.skills)) return true
+	return !sameUnorderedStrings(draft.tools, initial.tools)
 }
 
 function isTeamDraftDirty(draft, initial) {
@@ -157,7 +189,32 @@ function isTeamDraftDirty(draft, initial) {
 	if ((draft.notes || '') !== (initial.notes || '')) return true
 	if ((draft.scope || 'user') !== (initial.scope || 'user')) return true
 	if (Boolean(draft.enabled) !== Boolean(initial.enabled)) return true
-	return JSON.stringify(draft.members || []) !== JSON.stringify(initial.members || [])
+	const a = draft.members || []
+	const b = initial.members || []
+	if (a.length !== b.length) return true
+	for (let i = 0; i < a.length; i++) {
+		const ma = a[i]
+		const mb = b[i]
+		if (ma === mb) continue
+		if (!ma || !mb) return true
+		if (ma.memberId !== mb.memberId
+			|| ma.presetId !== mb.presetId
+			|| (ma.alias || '') !== (mb.alias || '')
+			|| (ma.roleInTeam || '') !== (mb.roleInTeam || '')
+			|| (ma.stage || 1) !== (mb.stage || 1)) return true
+	}
+	return false
+}
+
+function buildModelMap(availableModels) {
+	const map = new Map()
+	if (Array.isArray(availableModels)) {
+		for (let i = 0; i < availableModels.length; i++) {
+			const m = availableModels[i]
+			if (m && m.value) map.set(m.value, m)
+		}
+	}
+	return map
 }
 
 function groupTools(knownTools) {
@@ -224,7 +281,11 @@ function detectPresetArchetype(preset) {
 /** 生成子智能体纯排版单行元数据（用 · 分隔，彻底告别胶囊风暴）。 */
 function formatPresetMetaLine(preset, availableModels, meta) {
 	const parts = []
-	const matchedModel = preset.model ? (availableModels || []).find((m) => m.value === preset.model) : null
+	const matchedModel = preset.model
+		? (availableModels instanceof Map
+			? (availableModels.get(preset.model) || null)
+			: (availableModels || []).find((m) => m.value === preset.model))
+		: null
 	const modelLabel = matchedModel ? matchedModel.label : (preset.model || t('inheritMainModel'))
 	if (preset.reasoningEffort) {
 		const eff = matchedModel && matchedModel.reasoningEfforts
@@ -250,13 +311,16 @@ function formatPresetMetaLine(preset, availableModels, meta) {
 
 /** 生成预设团队纯排版流程摘要（并行：A + B + C；分阶段：阶段1: A → 阶段2: B + C）。 */
 function formatTeamFlowLine(team, presets, health, meta) {
-	const presetMap = new Map((presets || []).map((p) => [p.id, p]))
-	const members = (health && Array.isArray(health.members))
-		? health.members
-		: (team.members || []).map((m) => ({
+	let members
+	if (health && Array.isArray(health.members)) {
+		members = health.members
+	} else {
+		const presetMap = new Map((presets || []).map((p) => [p.id, p]))
+		members = (team.members || []).map((m) => ({
 			...m,
 			displayName: m.alias || (presetMap.get(m.presetId) && presetMap.get(m.presetId).name) || m.presetId,
 		}))
+	}
 	const parts = []
 	if (team.mode === 'staged') {
 		const byStage = new Map()

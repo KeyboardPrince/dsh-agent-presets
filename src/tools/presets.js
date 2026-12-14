@@ -63,20 +63,19 @@ export function buildListPresetsTool(presetsOrGetter, readMeta, telemetry) {
 	return {
 		name: 'list_preset_agents',
 		description:
-			'列出已保存的子智能体预设摘要（默认包含已停用预设、模型、思考强度、工具权限、标签、置顶状态与调用统计，不含完整系统提示词）。' +
-			'适合盘点全部预设、查找被停用的预设、或在预设超过 15 个时按关键词/标签召回；需要看完整系统提示词请调用 get_preset_agent。',
+			'列出预设摘要（含停用项、模型、权限、标签、置顶与统计，不含完整提示词）。适合盘点、查停用项或按关键词/标签召回；查完整提示词用 get_preset_agent。',
 		parameters: {
 			query: {
 				type: 'string',
-				description: '可选搜索词，按 ID / 名称 / 说明 / 工具名 / 标签不区分大小写过滤。',
+				description: '关键词过滤（匹配 ID/名称/说明/工具/标签，不区分大小写）。',
 			},
 			tag: {
 				type: 'string',
-				description: '可选标签过滤（精确匹配单个标签，不区分大小写）。',
+				description: '精确标签过滤（不区分大小写）。',
 			},
 			include_disabled: {
 				type: 'boolean',
-				description: '是否包含已停用的预设，默认 true。',
+				description: '含停用预设，默认 true。',
 			},
 		},
 		output: {
@@ -131,14 +130,12 @@ export function buildGetPresetTool(presetsOrGetter, readMeta, telemetry) {
 	const getMeta = typeof readMeta === 'function' ? readMeta : () => undefined
 	return {
 		name: 'get_preset_agent',
-		description:
-			'读取单个预设子智能体的完整配置（含完整 system_prompt、model、reasoning_effort、tools、mcp、tags 与最近调用统计）。' +
-			'当用户要求审查、优化、复制或排错某个预设时，先调用本工具再修改，避免盲猜覆盖。',
+		description: '按 ID 读取单份预设完整配置（含 system_prompt 与最近调用统计）。审查/修改前先调用避免盲覆盖。',
 		parameters: {
 			id: {
 				type: 'string',
 				required: true,
-				description: '要读取的预设短 ID。',
+				description: '预设 ID。',
 			},
 		},
 		output: {
@@ -175,64 +172,62 @@ export function buildGetPresetTool(presetsOrGetter, readMeta, telemetry) {
 export function buildSavePresetTool(writePresets) {
 	return {
 		name: 'save_preset_agent',
-		description:
-			'新建或修改一个可复用的子智能体预设并保存到「智能体预设」。' +
-			'保存后立即生效，面板可查看，主会话也可马上用 dispatch_preset_agent 派发；删除请用 delete_preset_agent。',
+		description: '新建或修改预设子智能体并立即生效；删除用 delete_preset_agent。',
 		parameters: {
 			id: {
 				type: 'string',
 				required: true,
-				description: '预设短 ID（小写字母开头，仅含小写字母/数字/连字符，如 unit-tester）。',
+				description: '短 ID（小写字母开头，仅含小写字母/数字/连字符）。',
 			},
 			name: {
 				type: 'string',
-				description: '预设显示名称（如 单元测试工程师）。新建时必填；修改已有预设（overwrite: true）时可省略以保留原值。',
+				description: '显示名称（新建必填；overwrite 时可省）。',
 			},
 			description: {
 				type: 'string',
-				description: '一句话用途说明，供主会话判断何时派发。新建时必填；修改已有预设（overwrite: true）时可省略以保留原值。',
+				description: '一句话用途（新建必填；overwrite 时可省）。',
 			},
 			system_prompt: {
 				type: 'string',
-				description: '子智能体的完整系统提示词（职责、流程、输出格式与边界）。新建时必填；修改已有预设（overwrite: true）时可省略以保留原值。',
+				description: '完整系统提示词（新建必填；overwrite 时可省）。',
 			},
 			tools: {
 				type: 'array',
 				items: { type: 'string' },
-				description: '允许使用的工具白名单，可选：' + KNOWN_TOOLS.join(', ') + '；省略或空数组表示纯推理（无工具）。',
+				description: '工具白名单，可选：' + KNOWN_TOOLS.join(', ') + '；空/省略=纯推理。',
 			},
 			model: {
 				type: 'string',
-				description: '可选指定模型，格式 provider/model；省略则继承主会话模型；更新时传空字符串 "" 可清除。',
+				description: '模型（provider/model）；省略继承主会话，"" 清除。',
 			},
 			reasoning_effort: {
 				type: 'string',
-				description: '可选思考强度（如 low / medium / high / max）；省略则跟随模型默认；更新时传空字符串 "" 可清除。',
+				description: '思考强度（low/medium/high/max）；省略跟随默认，"" 清除。',
 			},
 			runtime_context: {
 				type: 'string',
 				enum: RUNTIME_CONTEXT_MODES,
-				description: '可选运行时上下文注入策略：auto（默认，带本地文件/终端工具时自动注入）、always（始终注入）、never（始终关闭）。',
+				description: '运行时上下文注入：auto（默认）/always/never。',
 			},
 			persona_mode: {
 				type: 'string',
 				enum: PERSONA_MODES,
-				description: '可选人设模式：complete（默认，完全由预设提示词接管）、append（保留宿主基础规范并追加预设人设）。',
+				description: '人设模式：complete（默认完全接管）/append（追加到宿主规范）。',
 			},
 			tags: {
 				type: 'array',
 				items: { type: 'string' },
-				description: '可选分类标签数组（如 ["coding", "review"]）；传空数组 [] 可清空标签。',
+				description: '分类标签数组；[] 清空。',
 			},
 			mcp: {
 				type: 'array',
 				items: { type: 'string' },
-				description: '可选允许的 MCP Server 名称或工具前缀白名单（如 ["github", "context7", "github/*"]）；填写后白名单外的 MCP 工具会被运行时硬拦截（看不见也调不动）；留空或传空数组 [] = 不限制全局 MCP。',
+				description: 'MCP 白名单（Server 名或前缀如 github/*）；非空时硬拦截白名单外 MCP，[]/省略=不限。',
 			},
 			skills: {
 				type: 'array',
 				items: { type: 'string' },
-				description: '可选挂载的本地技能 ID 数组（仅扫描 .dsh/skills/<id>/SKILL.md，启动时自动注入正文）；传空数组 [] 可清空。',
+				description: '本地技能 ID 数组（.dsh/skills/<id>/SKILL.md）；[] 清空。',
 			},
 			extra_plugins: {
 				type: 'array',
@@ -245,7 +240,7 @@ export function buildSavePresetTool(writePresets) {
 					},
 					required: ['id', 'name'],
 				},
-				description: '可选高级透传的额外 DSH 插件行数组。',
+				description: '高级透传的额外 DSH 插件行。',
 			},
 			enabled: {
 				type: 'boolean',
@@ -253,16 +248,16 @@ export function buildSavePresetTool(writePresets) {
 			},
 			pinned: {
 				type: 'boolean',
-				description: '是否置顶（在 50+ 预设渐进式发现中优先常驻主会话清单）。',
+				description: '是否置顶（常驻主会话清单）。',
 			},
 			overwrite: {
 				type: 'boolean',
-				description: '同 ID 已存在时是否覆盖更新，默认 false（新建保持 false 防误覆盖；修改已有预设传 true）。',
+				description: '同 ID 已存在时是否覆盖，默认 false。',
 			},
 			scope: {
 				type: 'string',
 				enum: ['user', 'workspace'],
-				description: '可选存储作用域（文件存储模式下生效）：user 存全局 Profile，workspace 存当前项目 .dsh/presets。',
+				description: '文件模式存储作用域：user（全局）或 workspace（.dsh/presets）。',
 			},
 		},
 		output: {
@@ -373,14 +368,12 @@ export function buildSavePresetTool(writePresets) {
 export function buildDeletePresetTool(writePresets) {
 	return {
 		name: 'delete_preset_agent',
-		description:
-			'从「智能体预设」删除一个预设子智能体。删除不可撤销，只在用户明确要求删除时调用；' +
-			'若只是暂时不用，请改用 save_preset_agent 或 patch_preset_agents 把 enabled 设为 false。',
+		description: '永久删除预设（仅在用户明确要求时调用）；暂时不用请改设 enabled: false。',
 		parameters: {
 			id: {
 				type: 'string',
 				required: true,
-				description: '要删除的预设短 ID，见系统提示词「预定义子智能体」清单或 list_preset_agents。',
+				description: '要删除的预设 ID。',
 			},
 		},
 		output: {
@@ -432,9 +425,7 @@ export function buildSavePresetsTool(writePresets) {
 	return {
 		name: 'save_preset_agents',
 		description:
-			'一次新建或整批重写多个预设子智能体，整批校验后只写一次配置（插件只重启一次）。' +
-			'同 ID 已存在时按 overwrite 决定是否覆盖；任一份不合法则整批不写入。' +
-			'仅改部分字段（如统一换模型、改思考强度、批量启停）请优先用 patch_preset_agents；单份新建/修改用 save_preset_agent。',
+			'整批新建/重写多份预设，整批校验后单次写入（任一份非法则全批拒绝）。局部修改用 patch_preset_agents；单份用 save_preset_agent。',
 		parameters: {
 			presets: {
 				type: 'array',
@@ -443,22 +434,22 @@ export function buildSavePresetsTool(writePresets) {
 				items: {
 					type: 'object',
 					properties: {
-						id: { type: 'string', description: '预设短 ID（小写字母开头，仅含小写字母/数字/连字符）。' },
-						name: { type: 'string', description: '预设显示名称。' },
-						description: { type: 'string', description: '一句话用途说明。' },
-						system_prompt: { type: 'string', description: '子智能体的完整系统提示词（推荐字段名）。' },
-						systemPrompt: { type: 'string', description: 'system_prompt 的兼容别名。' },
-						tools: { type: 'array', items: { type: 'string' }, description: '工具白名单，可选：' + KNOWN_TOOLS.join(', ') + '；空数组表示纯推理。' },
-						model: { type: 'string', description: '可选模型，格式 provider/model；省略则继承主会话模型。' },
-						reasoning_effort: { type: 'string', description: '可选思考强度（如 low / medium / high / max）。' },
-						reasoningEffort: { type: 'string', description: 'reasoning_effort 的兼容别名。' },
-						runtime_context: { type: 'string', enum: RUNTIME_CONTEXT_MODES, description: '可选运行时上下文策略（auto / always / never）。' },
-						runtimeContext: { type: 'string', enum: RUNTIME_CONTEXT_MODES, description: 'runtime_context 的兼容别名。' },
-						persona_mode: { type: 'string', enum: PERSONA_MODES, description: '可选人设模式（complete / append）。' },
-						personaMode: { type: 'string', enum: PERSONA_MODES, description: 'persona_mode 的兼容别名。' },
-						tags: { type: 'array', items: { type: 'string' }, description: '可选分类标签数组。' },
-						mcp: { type: 'array', items: { type: 'string' }, description: '可选 MCP Server 白名单数组；填写后白名单外的 MCP 工具会被运行时硬拦截；留空 = 不限制全局 MCP。' },
-						skills: { type: 'array', items: { type: 'string' }, description: '可选挂载的本地技能 ID 数组（仅扫描 .dsh/skills/<id>/SKILL.md，启动时自动注入正文）；传空数组 [] 可清空。' },
+						id: { type: 'string', description: '预设 ID。' },
+						name: { type: 'string', description: '显示名称。' },
+						description: { type: 'string', description: '一句话用途。' },
+						system_prompt: { type: 'string', description: '完整系统提示词。' },
+						systemPrompt: { type: 'string', description: '同 system_prompt。' },
+						tools: { type: 'array', items: { type: 'string' }, description: '工具白名单（同 save_preset_agent）；[]=纯推理。' },
+						model: { type: 'string', description: 'provider/model；省略继承主会话。' },
+						reasoning_effort: { type: 'string', description: '思考强度。' },
+						reasoningEffort: { type: 'string', description: '同 reasoning_effort。' },
+						runtime_context: { type: 'string', enum: RUNTIME_CONTEXT_MODES, description: '上下文策略。' },
+						runtimeContext: { type: 'string', enum: RUNTIME_CONTEXT_MODES, description: '同 runtime_context。' },
+						persona_mode: { type: 'string', enum: PERSONA_MODES, description: '人设模式。' },
+						personaMode: { type: 'string', enum: PERSONA_MODES, description: '同 persona_mode。' },
+						tags: { type: 'array', items: { type: 'string' }, description: '分类标签。' },
+						mcp: { type: 'array', items: { type: 'string' }, description: 'MCP 白名单；留空不限。' },
+						skills: { type: 'array', items: { type: 'string' }, description: '本地技能 ID（.dsh/skills/<id>/SKILL.md）。' },
 						extra_plugins: {
 							type: 'array',
 							items: {
@@ -470,15 +461,15 @@ export function buildSavePresetsTool(writePresets) {
 								},
 								required: ['id', 'name'],
 							},
-							description: '可选高级透传的额外 DSH 插件行数组。',
+							description: '额外 DSH 插件行。',
 						},
-						enabled: { type: 'boolean', description: '是否启用，默认 true。' },
-						pinned: { type: 'boolean', description: '是否置顶（在 50+ 预设渐进式发现中优先常驻主会话清单）。' },
-						overwrite: { type: 'boolean', description: '同 ID 已存在时是否覆盖，默认 false。' },
+						enabled: { type: 'boolean', description: '默认 true。' },
+						pinned: { type: 'boolean', description: '是否置顶。' },
+						overwrite: { type: 'boolean', description: '同 ID 覆盖，默认 false。' },
 					},
 					required: ['id', 'name', 'description'],
 				},
-				description: '要保存的预设列表（至少 1 份）。overwrite 为 true 时在同 ID 预设基础上合并：未提供的可选字段沿用原值；传空字符串 ""、空数组 [] 或 false 表示显式清除。',
+				description: '预设列表（≥1）。overwrite: true 时未传字段沿用原值，"" / [] / false 显式清除。',
 			},
 		},
 		output: {
@@ -496,6 +487,8 @@ export function buildSavePresetsTool(writePresets) {
 				await writePresets((current) => {
 					const list = Array.isArray(current) ? current : []
 					const next = list.slice()
+					const idToIndex = new Map()
+					for (let i = 0; i < next.length; i++) idToIndex.set(next[i].id, i)
 					const seen = new Set()
 					const issues = []
 					incoming.forEach((raw, index) => {
@@ -514,7 +507,7 @@ export function buildSavePresetsTool(writePresets) {
 							return
 						}
 						seen.add(id)
-						const existed = next.findIndex((item) => item.id === id)
+						const existed = idToIndex.has(id) ? idToIndex.get(id) : -1
 						if (existed >= 0 && raw.overwrite !== true) {
 							issues.push(`预设 ${id} 已存在；如需覆盖请在该份上带 overwrite: true`)
 							return
@@ -560,7 +553,10 @@ export function buildSavePresetsTool(writePresets) {
 						if (Array.isArray(nextExtra) && nextExtra.length > 0) candidate.extraPlugins = nextExtra
 						if (pick(raw.pinned, base.pinned) === true) candidate.pinned = true
 						if (existed >= 0) next[existed] = candidate
-						else next.push(candidate)
+						else {
+							idToIndex.set(id, next.length)
+							next.push(candidate)
+						}
 						summary.push({ id, action: existed >= 0 ? 'updated' : 'created' })
 					})
 					if (issues.length > 0) throw new Error(issues.join('；'))
@@ -589,79 +585,77 @@ export function buildSavePresetsTool(writePresets) {
 export function buildPatchPresetsTool(writePresets) {
 	return {
 		name: 'patch_preset_agents',
-		description:
-			'批量局部更新多份预设的指定字段（如统一换模型、改思考强度、批量启停、增减工具或标签、切换运行时上下文），' +
-			'保留原有系统提示词和未指定字段，整批校验后只写一次配置。必须显式传 ids、match_tag 或 all: true 之一来圈定目标范围。',
+		description: '批量局部修改多份预设（保留系统提示词与未指定字段，单次写入）。须传 ids / match_tag / all: true 之一。',
 		parameters: {
 			ids: {
 				type: 'array',
 				minItems: 1,
 				items: { type: 'string' },
-				description: '要修改的预设 ID 列表（与 match_tag / all 至少选其一）。',
+				description: '目标预设 ID 列表。',
 			},
 			match_tag: {
 				type: 'string',
-				description: '按标签圈定目标预设（与 ids / all 至少选其一）。',
+				description: '按标签匹配目标。',
 			},
 			all: {
 				type: 'boolean',
-				description: '传 true 表示对当前全部预设生效（与 ids / match_tag 至少选其一）。',
+				description: 'true 作用于全部预设。',
 			},
 			enabled: {
 				type: 'boolean',
-				description: '可选：统一启用（true）或停用（false）。',
+				description: '统一启停。',
 			},
 			pinned: {
 				type: 'boolean',
-				description: '可选：统一置顶（true）或取消置顶（false）。',
+				description: '统一置顶/取消。',
 			},
 			model: {
 				type: 'string',
-				description: '可选：统一设置模型（provider/model），传空字符串 "" 表示恢复继承主会话模型。',
+				description: '统一设模型（provider/model，"" 清除）。',
 			},
 			reasoning_effort: {
 				type: 'string',
-				description: '可选：统一设置思考强度，传空字符串 "" 表示恢复跟随默认。',
+				description: '统一设思考强度（"" 清除）。',
 			},
 			runtime_context: {
 				type: 'string',
 				enum: RUNTIME_CONTEXT_MODES,
-				description: '可选：统一设置运行时上下文策略（auto / always / never）。',
+				description: '统一设上下文策略。',
 			},
 			persona_mode: {
 				type: 'string',
 				enum: PERSONA_MODES,
-				description: '可选：统一设置人设模式（complete / append）。',
+				description: '统一设人设模式。',
 			},
 			add_tools: {
 				type: 'array',
 				items: { type: 'string' },
-				description: '可选：为目标预设追加这些工具（自动去重）。',
+				description: '追加工具（去重）。',
 			},
 			remove_tools: {
 				type: 'array',
 				items: { type: 'string' },
-				description: '可选：从目标预设移除这些工具。',
+				description: '移除工具。',
 			},
 			add_tags: {
 				type: 'array',
 				items: { type: 'string' },
-				description: '可选：为目标预设追加标签。',
+				description: '追加标签。',
 			},
 			remove_tags: {
 				type: 'array',
 				items: { type: 'string' },
-				description: '可选：从目标预设移除标签。',
+				description: '移除标签。',
 			},
 			add_skills: {
 				type: 'array',
 				items: { type: 'string' },
-				description: '可选：为目标预设追加本地技能 ID（来自 .dsh/skills/*/SKILL.md）。',
+				description: '追加本地技能 ID。',
 			},
 			remove_skills: {
 				type: 'array',
 				items: { type: 'string' },
-				description: '可选：从目标预设移除本地技能 ID。',
+				description: '移除本地技能 ID。',
 			},
 		},
 		output: {
@@ -696,12 +690,14 @@ export function buildPatchPresetsTool(writePresets) {
 					} else if (hasIds) {
 						const requested = [...new Set(args.ids.map((id) => id.trim()).filter(Boolean))]
 						if (requested.length === 0) throw new Error('ids 不能为空。')
-						const missing = requested.filter((id) => !list.some((p) => p.id === id))
+						const listById = new Map()
+						for (const p of list) listById.set(p.id, p)
+						const missing = requested.filter((id) => !listById.has(id))
 						if (missing.length > 0) throw new Error(`找不到以下预设：${missing.join(', ')}`)
 						targetSet = new Set(requested)
 						if (hasTag) {
 							for (const id of [...targetSet]) {
-								const p = list.find((item) => item.id === id)
+								const p = listById.get(id)
 								if (!(p?.tags ?? []).includes(tagFilter)) targetSet.delete(id)
 							}
 						}

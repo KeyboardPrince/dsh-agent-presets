@@ -9,6 +9,7 @@
  */
 
 import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { appendFile, mkdir } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 
 const TELEMETRY_FILE = '_telemetry.jsonl'
@@ -31,13 +32,66 @@ export function createTelemetry(options = {}) {
 		: null
 	const maxRecords = Number.isInteger(options.maxRecords) && options.maxRecords > 0 ? options.maxRecords : MAX_RECORDS
 	const now = typeof options.now === 'function' ? options.now : () => Date.now()
+	const asyncWrite = options.asyncWrite === true
 
 	let records = []
+	/** @type {Map<string, { dispatches: number, successCount: number, errorCount: number, totalDurationMs: number, lastUsedMs: number, lastUsedAt: string | null, recentRuns: Array<object> }>} */
+	let buckets = new Map()
+	let version = 0
+	let dirEnsured = false
+	let pendingLines = []
+	let flushScheduled = false
+	let writeChain = Promise.resolve()
+	let writeGeneration = 0
+
+	function addToBucket(item) {
+		let bucket = buckets.get(item.presetId)
+		if (!bucket) {
+			bucket = {
+				dispatches: 0,
+				successCount: 0,
+				errorCount: 0,
+				totalDurationMs: 0,
+				lastUsedMs: 0,
+				lastUsedAt: null,
+				recentRuns: [],
+			}
+			buckets.set(item.presetId, bucket)
+		}
+		bucket.dispatches += 1
+		if (item.status === 'failed') bucket.errorCount += 1
+		else bucket.successCount += 1
+		bucket.totalDurationMs += item.durationMs || 0
+		if (item.ts >= bucket.lastUsedMs) {
+			bucket.lastUsedMs = item.ts
+			bucket.lastUsedAt = null
+		}
+		const runs = bucket.recentRuns
+		if (runs.length < 5) {
+			runs.push(item)
+		} else {
+			runs[0] = runs[1]
+			runs[1] = runs[2]
+			runs[2] = runs[3]
+			runs[3] = runs[4]
+			runs[4] = item
+		}
+	}
+
+	function rebuildBuckets() {
+		buckets = new Map()
+		for (let i = 0; i < records.length; i++) {
+			addToBucket(records[i])
+		}
+	}
+
 	load()
 
 	function load() {
 		if (!filePath || !existsSync(filePath)) {
 			records = []
+			buckets = new Map()
+			version++
 			return
 		}
 		try {
@@ -56,12 +110,57 @@ export function createTelemetry(options = {}) {
 		} catch {
 			records = []
 		}
+		rebuildBuckets()
+		version++
+	}
+
+	function ensureDirOnceSync() {
+		if (dirEnsured || !filePath) return
+		mkdirSync(dirname(filePath), { recursive: true })
+		dirEnsured = true
+	}
+
+	function flushSync() {
+		if (!filePath || pendingLines.length === 0) return
+		const chunk = pendingLines.join('')
+		pendingLines = []
+		flushScheduled = false
+		try {
+			ensureDirOnceSync()
+			appendFileSync(filePath, chunk, 'utf8')
+		} catch { /* ignore telemetry disk errors */ }
+	}
+
+	function scheduleAsyncFlush() {
+		if (flushScheduled || !filePath) return
+		flushScheduled = true
+		const gen = writeGeneration
+		queueMicrotask(() => {
+			flushScheduled = false
+			if (gen !== writeGeneration || pendingLines.length === 0) return
+			const chunk = pendingLines.join('')
+			pendingLines = []
+			writeChain = writeChain.then(async () => {
+				if (gen !== writeGeneration) return
+				try {
+					if (!dirEnsured) {
+						await mkdir(dirname(filePath), { recursive: true })
+						dirEnsured = true
+					}
+					if (gen !== writeGeneration) return
+					await appendFile(filePath, chunk, 'utf8')
+				} catch { /* ignore telemetry disk errors */ }
+			})
+		})
 	}
 
 	function compactOnDisk() {
 		if (!filePath) return
+		writeGeneration++
+		pendingLines = []
+		flushScheduled = false
 		try {
-			mkdirSync(dirname(filePath), { recursive: true })
+			ensureDirOnceSync()
 			const body = records.map((r) => JSON.stringify(r)).join('\n') + (records.length > 0 ? '\n' : '')
 			writeFileSync(filePath, body, 'utf8')
 		} catch { /* ignore telemetry disk errors */ }
@@ -81,75 +180,68 @@ export function createTelemetry(options = {}) {
 			...(typeof event.taskPreview === 'string' && event.taskPreview ? { taskPreview: event.taskPreview.slice(0, 140) } : {}),
 		}
 		records.push(entry)
+		version++
 		// 滞回压缩：超过上限 20% 才整体重写一次，避免满载后每次派发都全量写盘。
 		if (records.length >= Math.ceil(maxRecords * 1.2)) {
 			records = records.slice(-maxRecords)
+			rebuildBuckets()
 			compactOnDisk()
 			return
 		}
+		addToBucket(entry)
 		if (filePath) {
-			try {
-				mkdirSync(dirname(filePath), { recursive: true })
-				appendFileSync(filePath, JSON.stringify(entry) + '\n', 'utf8')
-			} catch { /* ignore */ }
+			const line = JSON.stringify(entry) + '\n'
+			if (asyncWrite) {
+				pendingLines.push(line)
+				scheduleAsyncFlush()
+			} else {
+				try {
+					ensureDirOnceSync()
+					appendFileSync(filePath, line, 'utf8')
+				} catch { /* ignore */ }
+			}
 		}
 	}
 
-	/** 按预设 ID 聚合统计信息（含调用量、成功率、均耗、最后使用时间、僵尸判定与最近 5 条记录）。 */
+	/** 按预设 ID 聚合统计信息（O(预设数) 增量读表，不再每轮全扫 JSONL 记录）。 */
 	function getStatsMap(presetIds = []) {
 		const currentMs = now()
-		const byId = new Map()
-		for (const id of presetIds) {
-			byId.set(id, {
-				dispatches: 0,
-				successCount: 0,
-				errorCount: 0,
-				totalDurationMs: 0,
-				lastUsedAt: null,
-				lastUsedMs: 0,
-				recentRuns: [],
-			})
+		const result = {}
+		const formatBucket = (b) => {
+			if (b.lastUsedMs > 0 && b.lastUsedAt === null) {
+				b.lastUsedAt = new Date(b.lastUsedMs).toISOString()
+			}
+			const dispatches = b.dispatches
+			return {
+				dispatches,
+				successCount: b.successCount,
+				errorCount: b.errorCount,
+				successRate: dispatches > 0 ? Math.round((b.successCount / dispatches) * 100) : null,
+				avgDurationMs: dispatches > 0 ? Math.round(b.totalDurationMs / dispatches) : 0,
+				lastUsedAt: b.lastUsedAt,
+				stale: dispatches > 0 && (currentMs - b.lastUsedMs) > STALE_DAYS_MS,
+				recentRuns: b.recentRuns.slice().reverse(),
+			}
 		}
-		for (const item of records) {
-			let bucket = byId.get(item.presetId)
-			if (!bucket) {
-				bucket = {
+		for (let i = 0; i < presetIds.length; i++) {
+			const id = presetIds[i]
+			const b = buckets.get(id)
+			result[id] = b
+				? formatBucket(b)
+				: {
 					dispatches: 0,
 					successCount: 0,
 					errorCount: 0,
-					totalDurationMs: 0,
+					successRate: null,
+					avgDurationMs: 0,
 					lastUsedAt: null,
-					lastUsedMs: 0,
+					stale: false,
 					recentRuns: [],
 				}
-				byId.set(item.presetId, bucket)
-			}
-			bucket.dispatches += 1
-			if (item.status === 'failed') bucket.errorCount += 1
-			else bucket.successCount += 1
-			bucket.totalDurationMs += item.durationMs || 0
-			if (item.ts >= bucket.lastUsedMs) {
-				bucket.lastUsedMs = item.ts
-				bucket.lastUsedAt = new Date(item.ts).toISOString()
-			}
-			bucket.recentRuns.push(item)
-			if (bucket.recentRuns.length > 5) bucket.recentRuns.shift()
 		}
-
-		const result = {}
-		for (const [id, b] of byId.entries()) {
-			const successRate = b.dispatches > 0 ? Math.round((b.successCount / b.dispatches) * 100) : null
-			const avgDurationMs = b.dispatches > 0 ? Math.round(b.totalDurationMs / b.dispatches) : 0
-			const stale = b.dispatches > 0 && (currentMs - b.lastUsedMs) > STALE_DAYS_MS
-			result[id] = {
-				dispatches: b.dispatches,
-				successCount: b.successCount,
-				errorCount: b.errorCount,
-				successRate,
-				avgDurationMs,
-				lastUsedAt: b.lastUsedAt,
-				stale,
-				recentRuns: b.recentRuns.slice().reverse(),
+		for (const [id, b] of buckets.entries()) {
+			if (!Object.hasOwn(result, id)) {
+				result[id] = formatBucket(b)
 			}
 		}
 		return result
@@ -157,12 +249,17 @@ export function createTelemetry(options = {}) {
 
 	function clear() {
 		records = []
+		buckets = new Map()
+		version++
 		compactOnDisk()
 	}
 
 	return {
 		record,
 		getStatsMap,
+		getDispatchCount: (presetId) => buckets.get(presetId)?.dispatches ?? 0,
+		getVersion: () => version,
+		flushSync,
 		getRecentRuns: (presetId, limit = 10) =>
 			records.filter((r) => r.presetId === presetId).slice(-limit).reverse(),
 		clear,

@@ -46,6 +46,20 @@ const MAX_TAG_LENGTH = 32
  */
 export const DEFAULT_PRESETS = []
 
+const ALLOWED_PRESET_KEYS_LIST = [
+	'id', 'name', 'description', 'systemPrompt',
+	'model', 'reasoningEffort', 'tools', 'enabled',
+	'runtimeContext', 'personaMode', 'tags',
+	'mcp', 'skills', 'extraPlugins', 'pinned',
+]
+const ALLOWED_PRESET_KEYS = new Set(ALLOWED_PRESET_KEYS_LIST)
+const LEGACY_PRESET_KEYS = new Set(['outputContract'])
+const ALLOWED_CONFIG_KEYS_LIST = [
+	'presets', 'orchestration', 'orchestrationPolicy', 'customOrchestrationPrompt',
+	'storageMode', 'storageDir', 'workspaceDir',
+]
+const ALLOWED_CONFIG_KEYS = new Set(ALLOWED_CONFIG_KEYS_LIST)
+
 /**
  * 校验一个预设对象；返回 `{ value }` 或 `{ issues }`。
  *
@@ -56,18 +70,10 @@ export function validatePreset(raw, seen) {
 	if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
 		return { issues: [{ message: '每个预设必须是一个对象' }] }
 	}
-	const allowed = [
-		'id', 'name', 'description', 'systemPrompt',
-		'model', 'reasoningEffort', 'tools', 'enabled',
-		'runtimeContext', 'personaMode', 'tags',
-		'mcp', 'skills', 'extraPlugins', 'pinned',
-	]
-	// 已下线的历史字段：读取时一次性并入系统提示词，不再校验、也不再写回。
-	const legacyFields = ['outputContract']
 	const issues = []
 	for (const key of Object.keys(raw)) {
-		if (!allowed.includes(key) && !legacyFields.includes(key)) {
-			issues.push({ message: `预设不认识字段 ${JSON.stringify(key)}，只接受 ${allowed.join(', ')}` })
+		if (!ALLOWED_PRESET_KEYS.has(key) && !LEGACY_PRESET_KEYS.has(key)) {
+			issues.push({ message: `预设不认识字段 ${JSON.stringify(key)}，只接受 ${ALLOWED_PRESET_KEYS_LIST.join(', ')}` })
 		}
 	}
 	const str = (key, required) => {
@@ -333,13 +339,9 @@ export function validateConfig(value) {
 	if (typeof value !== 'object' || Array.isArray(value)) {
 		return { issues: [{ message: 'agent-presets config 必须是对象' }] }
 	}
-	const allowedConfigKeys = [
-		'presets', 'orchestration', 'orchestrationPolicy', 'customOrchestrationPrompt',
-		'storageMode', 'storageDir', 'workspaceDir',
-	]
-	const unknown = Object.keys(value).filter((key) => !allowedConfigKeys.includes(key))
+	const unknown = Object.keys(value).filter((key) => !ALLOWED_CONFIG_KEYS.has(key))
 	if (unknown.length > 0) {
-		return { issues: [{ message: `agent-presets config 只接受 ${allowedConfigKeys.join(' / ')} 字段，不认识 ${unknown.join(', ')}` }] }
+		return { issues: [{ message: `agent-presets config 只接受 ${ALLOWED_CONFIG_KEYS_LIST.join(' / ')} 字段，不认识 ${unknown.join(', ')}` }] }
 	}
 	const issues = []
 	let orchestration

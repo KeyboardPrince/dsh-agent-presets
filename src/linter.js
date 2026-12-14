@@ -16,14 +16,17 @@ const EDIT_INTENT = /修改代码|修改文件|编辑代码|编辑文件|写入�
 const SHELL_INTENT = /运行测试|跑单测|执行命令|跑测试|终端命令|命令行|npm\s+test|pytest|cargo\s+test|run\s+tests?|execute\s+commands?|shell\s+command/i
 const WEB_INTENT = /联网搜索|搜索资料|查网页|抓取网页|访问链接|竞品调研|最新文档|web\s+search|fetch\s+url|browse\s+online|search\s+the\s+web/i
 
-/** 估算文本 Token 数（中英文混合启发式：CJK ~1.5 字/token，ASCII ~4 字符/token）。 */
+/** 估算文本 Token 数（中英文混合启发式：CJK ~1.5 字/token，ASCII ~4 字符/token；charCodeAt 零单字符分配）。 */
 export function estimateTokens(text) {
 	if (typeof text !== 'string' || text === '') return 0
 	let cjk = 0
 	let other = 0
-	for (const ch of text) {
-		const code = ch.codePointAt(0)
-		if (
+	for (let i = 0, len = text.length; i < len; i++) {
+		const code = text.charCodeAt(i)
+		if (code >= 0xD800 && code <= 0xDBFF && i + 1 < len) {
+			other++
+			i++
+		} else if (
 			(code >= 0x4e00 && code <= 0x9fff) ||
 			(code >= 0x3400 && code <= 0x4dbf) ||
 			(code >= 0x3000 && code <= 0x303f) ||
@@ -35,6 +38,17 @@ export function estimateTokens(text) {
 		}
 	}
 	return Math.max(1, Math.ceil(cjk / 1.5 + other / 4))
+}
+
+const similarityTokensCache = new WeakMap()
+
+function getCachedSimilarityTokens(preset) {
+	const desc = preset.description || ''
+	const cached = similarityTokensCache.get(preset)
+	if (cached && cached.desc === desc) return cached.tokens
+	const tokens = tokenizeForSimilarity(desc)
+	similarityTokensCache.set(preset, { desc, tokens })
+	return tokens
 }
 
 /** 切分中英文字符 2-gram + 词集合，用于计算两句用途说明的重叠度。 */
@@ -144,7 +158,7 @@ export function lintPreset(preset, options = {}) {
 		const myTokens = tokenizeForSimilarity(description)
 		for (const other of options.allPresets) {
 			if (!other || other.id === preset?.id || other.enabled === false) continue
-			const sim = jaccard(myTokens, tokenizeForSimilarity(other.description || ''))
+			const sim = jaccard(myTokens, getCachedSimilarityTokens(other))
 			if (sim >= 0.55) {
 				findings.push({
 					code: 'description_overlap',

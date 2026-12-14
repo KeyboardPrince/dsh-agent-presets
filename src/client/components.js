@@ -349,26 +349,49 @@ function OptionSelect(props) {
 	const groups = props.groups || []
 	const disabled = props.disabled === true
 
-	const allFlat = [...topOptions]
-	for (const g of groups) {
-		for (const item of g.items || []) allFlat.push(item)
+	let currentItem = null
+	let firstItem = null
+	for (let i = 0; i < topOptions.length; i++) {
+		const item = topOptions[i]
+		if (!firstItem) firstItem = item
+		if (item.value === value) { currentItem = item; break }
 	}
-	const searchable = props.searchable !== false && allFlat.length > 6
-	const kw = filter.trim().toLowerCase()
-	const matchesFilter = (item) => !kw
-		|| String(item.label || '').toLowerCase().includes(kw)
-		|| String(item.sub || '').toLowerCase().includes(kw)
-		|| String(item.value || '').toLowerCase().includes(kw)
+	if (!currentItem) {
+		outer: for (let g = 0; g < groups.length; g++) {
+			const list = groups[g].items || []
+			for (let i = 0; i < list.length; i++) {
+				const item = list[i]
+				if (!firstItem) firstItem = item
+				if (item.value === value) { currentItem = item; break outer }
+			}
+		}
+	}
+	if (!currentItem) currentItem = firstItem || { value: '', label: '', sub: '' }
 
-	const filteredTop = topOptions.filter(matchesFilter)
-	const filteredGroups = groups
-		.map((g) => ({ label: g.label, items: (g.items || []).filter(matchesFilter) }))
-		.filter((g) => g.items.length > 0)
-	const flatItems = [...filteredTop]
-	for (const g of filteredGroups) {
-		for (const item of g.items) flatItems.push(item)
+	let searchable = false
+	let filteredTop = []
+	let filteredGroups = []
+	let flatItems = []
+	if (open) {
+		let totalCount = topOptions.length
+		for (let g = 0; g < groups.length; g++) totalCount += (groups[g].items || []).length
+		searchable = props.searchable !== false && totalCount > 6
+		const kw = filter.trim().toLowerCase()
+		const matchesFilter = (item) => !kw
+			|| String(item.label || '').toLowerCase().includes(kw)
+			|| String(item.sub || '').toLowerCase().includes(kw)
+			|| String(item.value || '').toLowerCase().includes(kw)
+
+		filteredTop = kw ? topOptions.filter(matchesFilter) : topOptions
+		filteredGroups = kw
+			? groups.map((g) => ({ label: g.label, items: (g.items || []).filter(matchesFilter) })).filter((g) => g.items.length > 0)
+			: groups.filter((g) => Array.isArray(g.items) && g.items.length > 0)
+		flatItems = filteredTop.slice()
+		for (let g = 0; g < filteredGroups.length; g++) {
+			const list = filteredGroups[g].items
+			for (let i = 0; i < list.length; i++) flatItems.push(list[i])
+		}
 	}
-	const currentItem = allFlat.find((item) => item.value === value) || allFlat[0] || { value: '', label: '', sub: '' }
 
 	const updatePosition = useCallback(() => {
 		const trigger = triggerRef.current
@@ -392,13 +415,19 @@ function OptionSelect(props) {
 		vpLeft = Math.max(margin, Math.min(vpLeft, vw - menuW - margin))
 		vpTop = Math.max(margin, Math.min(vpTop, vh - menuH - margin))
 
-		setMenuPos({
+		const next = {
 			left: Math.round(vpLeft),
 			top: Math.round(vpTop),
 			width: Math.round(tRect.width),
 			maxWidth: Math.round(vw - margin * 2),
 			maxHeight: Math.round(maxHeight),
-		})
+		}
+		setMenuPos((prev) => (
+			prev && prev.left === next.left && prev.top === next.top
+				&& prev.width === next.width && prev.maxWidth === next.maxWidth && prev.maxHeight === next.maxHeight
+				? prev
+				: next
+		))
 	}, [])
 
 	useLayoutEffect(() => {
@@ -408,18 +437,26 @@ function OptionSelect(props) {
 			return
 		}
 		updatePosition()
+		let rafId = 0
+		const scheduleUpdate = () => {
+			if (rafId) return
+			rafId = typeof requestAnimationFrame === 'function'
+				? requestAnimationFrame(() => { rafId = 0; updatePosition() })
+				: (updatePosition(), 0)
+		}
 		let observer = null
 		if (typeof ResizeObserver !== 'undefined') {
-			observer = new ResizeObserver(updatePosition)
+			observer = new ResizeObserver(scheduleUpdate)
 			if (triggerRef.current) observer.observe(triggerRef.current)
 			if (menuRef.current) observer.observe(menuRef.current)
 		}
-		window.addEventListener('resize', updatePosition)
-		window.addEventListener('scroll', updatePosition, true)
+		window.addEventListener('resize', scheduleUpdate)
+		window.addEventListener('scroll', scheduleUpdate, true)
 		return () => {
+			if (rafId && typeof cancelAnimationFrame === 'function') cancelAnimationFrame(rafId)
 			if (observer) observer.disconnect()
-			window.removeEventListener('resize', updatePosition)
-			window.removeEventListener('scroll', updatePosition, true)
+			window.removeEventListener('resize', scheduleUpdate)
+			window.removeEventListener('scroll', scheduleUpdate, true)
 		}
 	}, [open, updatePosition])
 

@@ -235,7 +235,8 @@ export function applyImportPayload(incomingPresets, options = {}) {
 	const stripHighRisk = options.stripHighRisk === true
 
 	const next = current.slice()
-	const idSet = new Set(next.map((p) => p.id))
+	const idToIndex = new Map()
+	for (let i = 0; i < next.length; i++) idToIndex.set(next[i].id, i)
 	const imported = []
 	const skipped = []
 
@@ -260,8 +261,8 @@ export function applyImportPayload(incomingPresets, options = {}) {
 			delete item.extraPlugins
 		}
 
-		const existsIdx = next.findIndex((p) => p.id === item.id)
-		if (existsIdx >= 0) {
+		const existsIdx = idToIndex.get(item.id)
+		if (existsIdx !== undefined) {
 			if (conflictMode === 'skip') {
 				skipped.push(item.id)
 				continue
@@ -274,17 +275,17 @@ export function applyImportPayload(incomingPresets, options = {}) {
 			// rename
 			let finalId = `${item.id}-imported`
 			let seq = 2
-			while (idSet.has(finalId)) {
+			while (idToIndex.has(finalId)) {
 				finalId = `${item.id}-imported-${seq++}`
 			}
 			item.id = finalId
-			idSet.add(finalId)
+			idToIndex.set(finalId, next.length)
 			next.push(item)
 			imported.push({ id: finalId, action: 'renamed', from: src.id })
 			continue
 		}
 
-		idSet.add(item.id)
+		idToIndex.set(item.id, next.length)
 		next.push(item)
 		imported.push({ id: item.id, action: 'created' })
 	}
@@ -305,7 +306,8 @@ export function applyTeamImportPayload(incomingTeams, options = {}) {
 	const presetIdRemap = options.presetIdRemap && typeof options.presetIdRemap === 'object' ? options.presetIdRemap : {}
 
 	const next = current.slice()
-	const idSet = new Set(next.map((t) => t.id))
+	const idToIndex = new Map()
+	for (let i = 0; i < next.length; i++) idToIndex.set(next[i].id, i)
 	const imported = []
 	const skipped = []
 
@@ -316,8 +318,8 @@ export function applyTeamImportPayload(incomingTeams, options = {}) {
 				presetIdRemap[m.presetId] ? { ...m, presetId: presetIdRemap[m.presetId] } : m
 			))
 		}
-		const existsIdx = next.findIndex((t) => t.id === item.id)
-		if (existsIdx >= 0) {
+		const existsIdx = idToIndex.get(item.id)
+		if (existsIdx !== undefined) {
 			if (conflictMode === 'skip') {
 				skipped.push(item.id)
 				continue
@@ -329,16 +331,16 @@ export function applyTeamImportPayload(incomingTeams, options = {}) {
 			}
 			let finalId = `${item.id}-imported`
 			let seq = 2
-			while (idSet.has(finalId)) {
+			while (idToIndex.has(finalId)) {
 				finalId = `${item.id}-imported-${seq++}`
 			}
 			item.id = finalId
-			idSet.add(finalId)
+			idToIndex.set(finalId, next.length)
 			next.push(item)
 			imported.push({ id: finalId, action: 'renamed', from: src.id })
 			continue
 		}
-		idSet.add(item.id)
+		idToIndex.set(item.id, next.length)
 		next.push(item)
 		imported.push({ id: item.id, action: 'created' })
 	}

@@ -9,7 +9,7 @@ function Editor(props) {
 	const saveRef = useRef(null)
 	const cancelRef = useRef(null)
 
-	const dirty = isDraftDirty(draft, props.initial)
+	const dirty = useMemo(() => isDraftDirty(draft, props.initial), [draft, props.initial])
 
 	useEffect(() => {
 		const onKeyDown = (e) => {
@@ -38,41 +38,61 @@ function Editor(props) {
 		props.onCancel()
 	}
 
+	const lang = getLang()
 	const knownTools = props.knownTools || []
-	const toolGroups = groupTools(knownTools)
+	const toolGroups = useMemo(() => groupTools(knownTools), [knownTools, lang])
 	const availableModels = props.availableModels || []
-	const modelGroups = groupModelsByProvider(availableModels)
+	const modelMap = useMemo(() => buildModelMap(availableModels), [availableModels])
+	const modelGroups = useMemo(() => groupModelsByProvider(availableModels), [availableModels])
 	const discoveredMcp = (props.capabilities && Array.isArray(props.capabilities.mcpServers)) ? props.capabilities.mcpServers : []
 	const availableSkills = Array.isArray(props.availableSkills) ? props.availableSkills : []
-	const selectedModel = draft.model ? availableModels.find((m) => m.value === draft.model) : null
+	const selectedModel = draft.model ? (modelMap.get(draft.model) || null) : null
 	const missingCurrentModel = Boolean(draft.model) && !selectedModel
 
-	const modelTopOptions = [{ value: '', label: t('inheritMainModelFull'), sub: '' }]
-	if (missingCurrentModel) {
-		modelTopOptions.push({ value: draft.model, label: draft.model + ' (not found)', sub: draft.model })
-	}
-	const modelSelectGroups = modelGroups.length > 1
-		? modelGroups.map((g) => ({
-			label: g.providerName,
-			items: g.models.map((m) => ({ value: m.value, label: m.label, sub: m.value })),
-		}))
-		: [{
-			label: '',
-			items: availableModels.map((m) => ({ value: m.value, label: m.label, sub: m.value })),
-		}]
+	const modelTopOptions = useMemo(() => {
+		const opts = [{ value: '', label: t('inheritMainModelFull'), sub: '' }]
+		if (missingCurrentModel) {
+			opts.push({ value: draft.model, label: draft.model + ' (not found)', sub: draft.model })
+		}
+		return opts
+	}, [missingCurrentModel, draft.model, lang])
 
-	const baseEfforts = selectedModel ? (selectedModel.reasoningEfforts || []) : collectUnionEfforts(availableModels)
+	const modelSelectGroups = useMemo(() => (
+		modelGroups.length > 1
+			? modelGroups.map((g) => ({
+				label: g.providerName,
+				items: g.models.map((m) => ({ value: m.value, label: m.label, sub: m.value })),
+			}))
+			: [{
+				label: '',
+				items: availableModels.map((m) => ({ value: m.value, label: m.label, sub: m.value })),
+			}]
+	), [modelGroups, availableModels])
+
+	const unionEfforts = useMemo(() => collectUnionEfforts(availableModels), [availableModels])
+	const baseEfforts = selectedModel ? (selectedModel.reasoningEfforts || []) : unionEfforts
 	const effortDisabled = busy || (Boolean(selectedModel) && baseEfforts.length === 0 && !draft.reasoningEffort)
-	const effortOptions = [{ value: '', label: t('fieldEffortDefault'), sub: '' }]
-	if (draft.reasoningEffort && !baseEfforts.some((e) => e.id === draft.reasoningEffort)) {
-		effortOptions.push({ value: draft.reasoningEffort, label: draft.reasoningEffort, sub: '' })
-	}
-	for (const e of baseEfforts) {
-		effortOptions.push({ value: e.id, label: e.name || e.id, sub: '' })
-	}
+	const effortOptions = useMemo(() => {
+		const opts = [{ value: '', label: t('fieldEffortDefault'), sub: '' }]
+		if (draft.reasoningEffort && !baseEfforts.some((e) => e.id === draft.reasoningEffort)) {
+			opts.push({ value: draft.reasoningEffort, label: draft.reasoningEffort, sub: '' })
+		}
+		for (const e of baseEfforts) {
+			opts.push({ value: e.id, label: e.name || e.id, sub: '' })
+		}
+		return opts
+	}, [baseEfforts, draft.reasoningEffort, lang])
+
+	const selectedMcpList = useMemo(() => parseMcpText(draft.mcpText || ''), [draft.mcpText])
+	const selectedMcpSet = useMemo(() => new Set(selectedMcpList), [selectedMcpList])
+	const selectedToolsSet = useMemo(() => new Set(draft.tools || []), [draft.tools])
+	const availableSkillSet = useMemo(() => new Set(availableSkills.map((s) => s.id)), [availableSkills])
+	const selectedSkills = Array.isArray(draft.skills) ? draft.skills : []
+	const selectedSkillSet = useMemo(() => new Set(selectedSkills), [selectedSkills])
+	const missingSkills = useMemo(() => selectedSkills.filter((id) => !availableSkillSet.has(id)), [selectedSkills, availableSkillSet])
 
 	const handleModelChange = (nextModel) => {
-		const target = nextModel ? availableModels.find((m) => m.value === nextModel) : null
+		const target = nextModel ? (modelMap.get(nextModel) || null) : null
 		setDraft((old) => {
 			const next = { ...old, model: nextModel }
 			if (target && Array.isArray(target.reasoningEfforts)) {
@@ -162,12 +182,12 @@ function Editor(props) {
 			if (Array.isArray(legacy.extraPlugins) && legacy.extraPlugins.length > 0) preset.extraPlugins = legacy.extraPlugins
 			if (legacy.pinned === true) preset.pinned = true
 
-			const payload = { action: 'upsert', preset, originalId: draft.isNew ? null : props.initial.id }
+			const payload = { action: 'upsert', preset, originalId: draft.isNew ? null : props.initial.id, returnState: true }
 			if (props.workspaceAvailable && (draft.scope === 'user' || draft.scope === 'workspace')) {
 				payload.scope = draft.scope
 			}
-			await api(payload)
-			await props.onSaved(trimmedName)
+			const res = await api(payload)
+			await props.onSaved(trimmedName, res.state)
 		} catch (err) {
 			setError(String(err.message || err))
 			setBusy(false)
@@ -176,10 +196,6 @@ function Editor(props) {
 
 	saveRef.current = save
 	cancelRef.current = requestCancel
-
-	const selectedMcpList = parseMcpText(draft.mcpText || '')
-	const selectedSkills = Array.isArray(draft.skills) ? draft.skills : []
-	const missingSkills = selectedSkills.filter((id) => !availableSkills.some((s) => s.id === id))
 
 	return h('div', { className: 'af-shell' },
 		confirmDiscard ? h(ModalDialog, {
@@ -321,7 +337,7 @@ function Editor(props) {
 							h('div', { className: 'af-tool-group-label' }, group.label),
 							h('div', { className: 'af-tool-group-items', role: 'group', 'aria-label': group.label },
 								group.tools.map((tool) => {
-									const pressed = draft.tools.includes(tool)
+									const pressed = selectedToolsSet.has(tool)
 									return h('button', {
 										key: tool,
 										type: 'button',
@@ -346,7 +362,7 @@ function Editor(props) {
 					}),
 					discoveredMcp.length > 0 ? h('div', { className: 'af-tool-group-items', style: { marginTop: 8 } },
 						discoveredMcp.map((srv) => {
-							const pressed = selectedMcpList.includes(srv.id)
+							const pressed = selectedMcpSet.has(srv.id)
 							const metaBits = []
 							if (srv.transport) metaBits.push(srv.transport)
 							if (typeof srv.toolCount === 'number' && srv.toolCount > 0) metaBits.push(srv.toolCount + ' tools')
@@ -373,7 +389,7 @@ function Editor(props) {
 						? h('div', { className: 'af-field-hint', style: { marginTop: 0 } }, t('fieldSkillsEmpty'))
 						: h('div', { className: 'af-skill-list' },
 							availableSkills.map((sk) => {
-								const checked = selectedSkills.includes(sk.id)
+								const checked = selectedSkillSet.has(sk.id)
 								const showSlug = Boolean(sk.name && sk.name !== sk.id)
 								return h('div', {
 									key: sk.id,

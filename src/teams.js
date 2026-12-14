@@ -139,7 +139,9 @@ export function validateTeam(raw, seen) {
  * @param allPresets - 当前全部子智能体预设数组。
  */
 export function diagnoseTeamHealth(team, allPresets = []) {
-	const presetMap = new Map((allPresets || []).map((p) => [p.id, p]))
+	const presetMap = allPresets instanceof Map
+		? allPresets
+		: new Map((allPresets || []).map((p) => [p.id, p]))
 	const missingSet = new Set()
 	const disabledSet = new Set()
 	const stageSet = new Set()
@@ -225,8 +227,10 @@ export function compileTeamDispatchPlan(team, allPresets, options = {}) {
 	const files = Array.isArray(options.files) ? options.files : undefined
 	const acceptanceCriteria = Array.isArray(options.acceptanceCriteria) ? options.acceptanceCriteria : undefined
 
-	const health = diagnoseTeamHealth(team, allPresets)
-	const presetMap = new Map((allPresets || []).map((p) => [p.id, p]))
+	const presetMap = allPresets instanceof Map
+		? allPresets
+		: new Map((allPresets || []).map((p) => [p.id, p]))
+	const health = diagnoseTeamHealth(team, presetMap)
 
 	// 按阶段归组波次
 	const stageNumbers = team.mode === 'staged'
@@ -430,21 +434,38 @@ export function convertWorkflowToTeam(workflow) {
 	return validated.issues ? null : validated.value
 }
 
-/** 格式化主会话提示词中的单行预设团队摘要（极省 Token）。 */
-export function formatTeamCatalogLine(team, allPresets = []) {
-	const health = diagnoseTeamHealth(team, allPresets)
+/** 缓存单行预设团队摘要（团队对象不可变替换，WeakMap 自动随 GC 回收）。 */
+const teamCatalogLineCache = new WeakMap()
+
+/** 格式化主会话提示词中的单行预设团队摘要（极省 Token，直接基于团队成员计算，零 PresetMap 分配）。 */
+export function formatTeamCatalogLine(team) {
+	if (team && typeof team === 'object') {
+		const cached = teamCatalogLineCache.get(team)
+		if (cached !== undefined) return cached
+	}
+	const members = Array.isArray(team?.members) ? team.members : []
+	let line
 	if (team.mode === 'staged') {
 		const byStage = new Map()
-		for (const m of health.members) {
-			if (!byStage.has(m.stage)) byStage.set(m.stage, [])
-			byStage.get(m.stage).push(m.alias ? `${m.alias}(${m.presetId})` : m.presetId)
+		for (let i = 0; i < members.length; i++) {
+			const m = members[i]
+			const stage = m.stage || 1
+			let list = byStage.get(stage)
+			if (!list) {
+				list = []
+				byStage.set(stage, list)
+			}
+			list.push(m.alias ? `${m.alias}(${m.presetId})` : m.presetId)
 		}
 		const flow = [...byStage.entries()]
 			.sort((a, b) => a[0] - b[0])
 			.map(([stage, names]) => `阶段${stage}: ${names.join('+')}`)
 			.join(' → ')
-		return `- ${team.id}｜${team.name}（${health.memberCount}人·${health.stageCount}阶段）：${team.description} [${flow}]`
+		line = `- ${team.id}｜${team.name}（${members.length}人·${byStage.size}阶段）：${team.description} [${flow}]`
+	} else {
+		const names = members.map((m) => (m.alias ? `${m.alias}(${m.presetId})` : m.presetId)).join(', ')
+		line = `- ${team.id}｜${team.name}（${members.length}人·并行）：${team.description} [成员: ${names}]`
 	}
-	const names = health.members.map((m) => (m.alias ? `${m.alias}(${m.presetId})` : m.presetId)).join(', ')
-	return `- ${team.id}｜${team.name}（${health.memberCount}人·并行）：${team.description} [成员: ${names}]`
+	if (team && typeof team === 'object') teamCatalogLineCache.set(team, line)
+	return line
 }

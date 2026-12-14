@@ -63,6 +63,7 @@ function PresetRow(props) {
 		),
 	)
 }
+const MemoPresetRow = typeof React.memo === 'function' ? React.memo(PresetRow) : PresetRow
 
 /** 宿主 5.7 导入 / 导出预设包对话框（支持预设 + 自包含团队包 + 权限审计 + 模型重映射）。 */
 function PackDialog(props) {
@@ -75,11 +76,12 @@ function PackDialog(props) {
 	const [stripHighRisk, setStripHighRisk] = useState(false)
 	const fileInputRef = useRef(null)
 
+	const lang = getLang()
 	const availableModels = props.availableModels || []
-	const remapOptions = [
+	const remapOptions = useMemo(() => [
 		{ value: '', label: t('inheritMainModelFull'), sub: '' },
 		...availableModels.map((m) => ({ value: m.value, label: m.label, sub: m.value })),
-	]
+	], [availableModels, lang])
 
 	const handleExportAll = async () => {
 		setBusy(true)
@@ -125,8 +127,9 @@ function PackDialog(props) {
 				modelMap,
 				stripHighRisk,
 				importTeams: true,
+				returnState: true,
 			})
-			await props.onImported?.()
+			await props.onImported?.(res.state)
 			props.onToast?.(t('importedToast', {
 				p: (res.imported || []).length,
 				t: (res.importedTeams || []).length,
@@ -244,8 +247,8 @@ function TrashDialog(props) {
 		setBusy(true)
 		setError('')
 		try {
-			await api({ action: 'restoreTrash', trashId: item.trashId })
-			await props.onChanged?.()
+			const res = await api({ action: 'restoreTrash', trashId: item.trashId, returnState: true })
+			await props.onChanged?.(res.state)
 			await load()
 			props.onToast?.(t('restoredToast', { name: item.name || item.id }))
 		} catch (err) {
@@ -259,8 +262,8 @@ function TrashDialog(props) {
 		setBusy(true)
 		setError('')
 		try {
-			await api(trashId ? { action: 'purgeTrash', trashId } : { action: 'purgeTrash' })
-			await props.onChanged?.()
+			const res = await api(trashId ? { action: 'purgeTrash', trashId, returnState: true } : { action: 'purgeTrash', returnState: true })
+			await props.onChanged?.(res.state)
 			await load()
 			if (!trashId) props.onToast?.(t('purgedToast'))
 		} catch (err) {
@@ -390,23 +393,29 @@ function StarterGalleryDialog(props) {
 		: (Array.isArray(teamsByLang.zh) ? teamsByLang.zh : [])
 	const isTeams = tab === 'teams'
 	const items = isTeams ? starterTeams : starters
-	const importedIds = new Set(isTeams ? (props.existingTeamIds || []) : (props.existingIds || []))
-	const existingPresetIds = new Set(props.existingIds || [])
+	const importedIds = useMemo(
+		() => new Set(isTeams ? (props.existingTeamIds || []) : (props.existingIds || [])),
+		[isTeams, props.existingTeamIds, props.existingIds],
+	)
+	const existingPresetIds = useMemo(() => new Set(props.existingIds || []), [props.existingIds])
 	const workspaceAvailable = props.workspaceAvailable === true
 
-	const categories = []
-	for (const s of items) {
-		const c = s.category || ''
-		if (c !== '' && !categories.includes(c)) categories.push(c)
-	}
-	const categoryOptions = [
-		{ value: STARTER_CATEGORY_ALL, label: t('starterCatAll'), sub: '' },
-		...categories.map((c) => ({ value: c, label: c, sub: '' })),
-	]
+	const categoryOptions = useMemo(() => {
+		const categories = []
+		const seen = new Set()
+		for (const s of items) {
+			const c = s.category || ''
+			if (c !== '' && !seen.has(c)) {
+				seen.add(c)
+				categories.push({ value: c, label: c, sub: '' })
+			}
+		}
+		return [{ value: STARTER_CATEGORY_ALL, label: t('starterCatAll'), sub: '' }, ...categories]
+	}, [items, lang])
 	const activeCategory = categoryOptions.some((o) => o.value === category) ? category : STARTER_CATEGORY_ALL
 
 	const keyword = query.trim().toLowerCase()
-	const visible = items.filter((s) => {
+	const visible = useMemo(() => items.filter((s) => {
 		if (activeCategory !== STARTER_CATEGORY_ALL && (s.category || '') !== activeCategory) return false
 		if (hideImported && importedIds.has(s.id)) return false
 		if (keyword !== '') {
@@ -418,7 +427,7 @@ function StarterGalleryDialog(props) {
 			return fields.some((field) => typeof field === 'string' && field.toLowerCase().includes(keyword))
 		}
 		return true
-	})
+	}), [items, activeCategory, hideImported, importedIds, keyword, isTeams])
 	const active = items.find((s) => s.id === activeId) || visible[0] || null
 	const selectedSet = isTeams ? selectedTeams : selected
 	const setSelectedSet = isTeams ? setSelectedTeams : setSelected
@@ -459,10 +468,11 @@ function StarterGalleryDialog(props) {
 				scope: scope === 'workspace' && workspaceAvailable ? 'workspace' : 'user',
 				conflictMode,
 				inheritReasoningEffort: inheritEffort,
+				returnState: true,
 			}
 			if (isTeams) {
 				const res = await api({ action: 'importStarterTeams', ids: selectedIds, ...common })
-				await props.onImported?.()
+				await props.onImported?.(res.state)
 				props.onToast?.(t('starterTeamImportedToast', {
 					p: (res.importedTeams || []).length,
 					s: (res.skippedTeams || []).length,
@@ -470,7 +480,7 @@ function StarterGalleryDialog(props) {
 				}))
 			} else {
 				const res = await api({ action: 'importStarters', ids: selectedIds, ...common })
-				await props.onImported?.()
+				await props.onImported?.(res.state)
 				props.onToast?.(t('starterImportedToast', {
 					p: (res.imported || []).length,
 					s: (res.skipped || []).length,
@@ -643,16 +653,18 @@ function StarterGalleryDialog(props) {
 			error ? h('div', { className: 'af-inline-error', role: 'alert' }, error) : null,
 			h('div', { className: 'af-starter-main' },
 				h('div', { className: 'af-starter-list' },
-					visible.length === 0
-						? h('div', { className: 'af-starter-empty' },
-							h('p', { className: 'af-empty-text' }, items.length === 0
-								? (isTeams ? t('starterTeamEmptyAll') : t('starterEmptyAll'))
-								: (isTeams ? t('starterTeamEmpty') : t('starterEmpty'))),
-							items.length > 0
-								? h(Button, { outline: true, small: true, onClick: resetFilters }, t('resetFilters'))
-								: null,
-						)
-						: visible.map((s) => {
+					props.loading && items.length === 0
+						? h('div', { className: 'af-starter-empty' }, '…')
+						: visible.length === 0
+							? h('div', { className: 'af-starter-empty' },
+								h('p', { className: 'af-empty-text' }, items.length === 0
+									? (isTeams ? t('starterTeamEmptyAll') : t('starterEmptyAll'))
+									: (isTeams ? t('starterTeamEmpty') : t('starterEmpty'))),
+								items.length > 0
+									? h(Button, { outline: true, small: true, onClick: resetFilters }, t('resetFilters'))
+									: null,
+							)
+							: visible.map((s) => {
 							const checked = selectedSet.has(s.id)
 							return h('div', {
 								key: s.id,
@@ -769,6 +781,9 @@ function SkeletonList() {
 	)
 }
 
+/** 模板库静态数据进程级缓存：首次打开模板库拉取一次后整个会话复用。 */
+let cachedStartersData = null
+
 /** 中央精密双 Tab 工作台（子智能体｜预设团队 + 右侧极简编排开关）。 */
 function Panel() {
 	useStyle()
@@ -778,8 +793,8 @@ function Panel() {
 		availableModels: [], platform: '', capabilities: { mcpServers: [] },
 		storageMode: 'config', presetMeta: {}, trashCount: 0, workspaceAvailable: false,
 		teams: [], teamMeta: {}, teamHealth: {}, presetTeamRefs: {}, availableSkills: [],
-		startersByLang: { zh: [], en: [] },
-		starterTeamsByLang: { zh: [], en: [] },
+		startersByLang: cachedStartersData ? cachedStartersData.startersByLang : { zh: [], en: [] },
+		starterTeamsByLang: cachedStartersData ? cachedStartersData.starterTeamsByLang : { zh: [], en: [] },
 	})
 	const [activeTab, setActiveTab] = useState('presets')
 	const [editingPreset, setEditingPreset] = useState(null)
@@ -794,6 +809,7 @@ function Panel() {
 	const [trashOpen, setTrashOpen] = useState(false)
 	const [starterOpen, setStarterOpen] = useState(false)
 	const [starterTab, setStarterTab] = useState('presets')
+	const [startersLoading, setStartersLoading] = useState(false)
 	const [starterPrefs, setStarterPrefs] = useState(readStarterPrefs)
 	const setHideImported = useCallback((value) => {
 		setStarterPrefs((old) => {
@@ -806,6 +822,9 @@ function Panel() {
 	const [toast, setToast] = useState(null)
 	const toastSeq = useRef(0)
 	const searchInputRef = useRef(null)
+	const loadedRef = useRef(false)
+	const startersLoadingRef = useRef(false)
+	const stateRef = useRef({ presetMeta: {}, teamMeta: {}, existingPresetIds: [] })
 
 	const showToast = useCallback((text) => {
 		setToast({ id: ++toastSeq.current, text })
@@ -814,14 +833,49 @@ function Panel() {
 		setToast((cur) => (cur && cur.id === id ? null : cur))
 	}, [])
 
+	const applyStatePatch = useCallback((patch) => {
+		if (!patch || typeof patch !== 'object') return
+		setState((old) => ({
+			...old,
+			loading: false,
+			loaded: true,
+			error: '',
+			presets: Array.isArray(patch.presets) ? patch.presets : old.presets,
+			orchestration: typeof patch.orchestration === 'boolean' ? patch.orchestration : old.orchestration,
+			presetMeta: patch.presetMeta || old.presetMeta,
+			trashCount: typeof patch.trashCount === 'number' ? patch.trashCount : old.trashCount,
+			teams: Array.isArray(patch.teams) ? patch.teams : old.teams,
+			teamMeta: patch.teamMeta || old.teamMeta,
+			teamHealth: patch.teamHealth || old.teamHealth,
+			presetTeamRefs: patch.presetTeamRefs || old.presetTeamRefs,
+			availableModels: Array.isArray(patch.availableModels) ? patch.availableModels : old.availableModels,
+		}))
+	}, [])
+
 	const reload = useCallback(async (opts) => {
+		if (opts && opts.refreshModels && loadedRef.current) {
+			try {
+				const res = await api({ action: 'refreshModels' })
+				if (Array.isArray(res.availableModels)) {
+					setState((old) => ({ ...old, availableModels: res.availableModels }))
+					return
+				}
+			} catch { /* 回退完整刷新 */ }
+		}
 		setState((old) => ({ ...old, loading: true, error: '' }))
 		try {
 			if (opts && opts.refreshModels) {
 				try { await api({ action: 'refreshModels' }) } catch { /* 忽略刷新缓存报错 */ }
 			}
-			const data = await api()
-			setState({
+			const data = await api(undefined, { query: 'view=panel' })
+			loadedRef.current = true
+			if (data.startersByLang && ((data.startersByLang.zh && data.startersByLang.zh.length > 0) || (data.startersByLang.en && data.startersByLang.en.length > 0))) {
+				cachedStartersData = {
+					startersByLang: data.startersByLang,
+					starterTeamsByLang: data.starterTeamsByLang || { zh: [], en: [] },
+				}
+			}
+			setState((old) => ({
 				loading: false, loaded: true, error: '',
 				presets: data.presets || [],
 				knownTools: data.knownTools || [],
@@ -838,15 +892,55 @@ function Panel() {
 				teamHealth: data.teamHealth || {},
 				presetTeamRefs: data.presetTeamRefs || {},
 				availableSkills: data.availableSkills || [],
-				startersByLang: data.startersByLang || { zh: data.starters || [], en: data.starters || [] },
-				starterTeamsByLang: data.starterTeamsByLang || { zh: data.starterTeams || [], en: data.starterTeams || [] },
-			})
+				startersByLang: data.startersByLang || (cachedStartersData && cachedStartersData.startersByLang) || old.startersByLang,
+				starterTeamsByLang: data.starterTeamsByLang || (cachedStartersData && cachedStartersData.starterTeamsByLang) || old.starterTeamsByLang,
+			}))
 		} catch (err) {
 			setState((old) => ({ ...old, loading: false, error: String(err.message || err) }))
 		}
 	}, [])
 
 	useEffect(() => { reload() }, [reload])
+
+	const syncAfterMutation = useCallback(async (patch) => {
+		if (patch && typeof patch === 'object') {
+			applyStatePatch(patch)
+			return
+		}
+		await reload()
+	}, [applyStatePatch, reload])
+
+	const openStarterGallery = useCallback((tab) => {
+		setStarterTab(tab === 'teams' ? 'teams' : 'presets')
+		setStarterOpen(true)
+		if (cachedStartersData) {
+			setState((old) => (old.startersByLang.zh.length > 0
+				? old
+				: {
+					...old,
+					startersByLang: cachedStartersData.startersByLang,
+					starterTeamsByLang: cachedStartersData.starterTeamsByLang,
+				}))
+			return
+		}
+		if (startersLoadingRef.current) return
+		startersLoadingRef.current = true
+		setStartersLoading(true)
+		api(undefined, { query: 'view=starters' })
+			.then((res) => {
+				const startersByLang = res.startersByLang || { zh: res.starters || [], en: res.starters || [] }
+				const starterTeamsByLang = res.starterTeamsByLang || { zh: res.starterTeams || [], en: res.starterTeams || [] }
+				cachedStartersData = { startersByLang, starterTeamsByLang }
+				setState((old) => ({ ...old, startersByLang, starterTeamsByLang }))
+			})
+			.catch((err) => {
+				showToast(String(err.message || err))
+			})
+			.finally(() => {
+				startersLoadingRef.current = false
+				setStartersLoading(false)
+			})
+	}, [showToast])
 
 	useEffect(() => {
 		const onKey = (e) => {
@@ -874,15 +968,15 @@ function Panel() {
 		const next = !state.orchestration
 		setOrchBusy(true)
 		try {
-			await api({ action: 'setOrchestration', enabled: next })
-			await reload()
+			const res = await api({ action: 'setOrchestration', enabled: next, returnState: true })
+			await syncAfterMutation(res.state)
 			showToast(next ? t('orchToastOn') : t('orchToastOff'))
 		} catch (err) {
 			showToast(String(err.message || err))
 		} finally {
 			setOrchBusy(false)
 		}
-	}, [orchBusy, state.loading, state.error, state.orchestration, reload, showToast])
+	}, [orchBusy, state.loading, state.error, state.orchestration, syncAfterMutation, showToast])
 
 	const keyword = query.trim().toLowerCase()
 	const visiblePresets = useMemo(() => {
@@ -942,17 +1036,17 @@ function Panel() {
 	const runAction = useCallback(async (body, toastText) => {
 		setBusy(true)
 		try {
-			await api(body)
+			const res = await api({ ...body, returnState: true })
 			setDeleteDialog(null)
 			setSelected(new Set())
-			await reload()
+			await syncAfterMutation(res.state)
 			if (toastText) showToast(toastText)
 		} catch (err) {
 			showToast(String(err.message || err))
 		} finally {
 			setBusy(false)
 		}
-	}, [reload, showToast])
+	}, [syncAfterMutation, showToast])
 
 	const handleExportSingleTeam = useCallback(async (team) => {
 		setBusy(true)
@@ -967,13 +1061,45 @@ function Panel() {
 		}
 	}, [showToast])
 
+	const modelMap = useMemo(() => buildModelMap(state.availableModels), [state.availableModels])
+	const existingPresetIds = useMemo(() => state.presets.map((p) => p.id), [state.presets])
+	const existingTeamIds = useMemo(() => state.teams.map((x) => x.id), [state.teams])
+	const enabledPresetCount = useMemo(() => state.presets.filter((p) => p.enabled !== false).length, [state.presets])
+
+	stateRef.current = { presetMeta: state.presetMeta, teamMeta: state.teamMeta, existingPresetIds }
+
+	const handleEditPreset = useCallback((preset) => {
+		setEditingPreset(presetToDraft(preset, stateRef.current.presetMeta[preset.id]))
+	}, [])
+	const handleClonePreset = useCallback((preset) => {
+		setEditingPreset(clonePresetToDraft(preset, stateRef.current.existingPresetIds, stateRef.current.presetMeta[preset.id]))
+		showToast(t('cloneToast', { name: preset.name }))
+	}, [showToast])
+	const handleRequestDeletePreset = useCallback((preset) => {
+		setDeleteDialog({ kind: 'preset', preset })
+	}, [])
+	const handleTogglePresetEnabled = useCallback((preset) => runAction(
+		{ action: 'setEnabled', ids: [preset.id], enabled: preset.enabled === false },
+		preset.enabled === false ? t('enabledToast', { name: preset.name }) : t('disabledToast', { name: preset.name }),
+	), [runAction])
+	const handleEditTeam = useCallback((item) => {
+		setEditingTeam(teamToDraft(item, stateRef.current.teamMeta[item.id]))
+	}, [])
+	const handleRequestDeleteTeam = useCallback((item) => {
+		setDeleteDialog({ kind: 'team', team: item })
+	}, [])
+	const handleToggleTeamEnabled = useCallback((item) => runAction(
+		{ action: 'setTeamEnabled', id: item.id, enabled: item.enabled === false },
+		item.enabled === false ? t('enabledToast', { name: item.name }) : t('disabledToast', { name: item.name }),
+	), [runAction])
+
 	const toastNode = h(Toast, { toast, onDone: clearToast })
 
 	if (editingPreset) {
 		return h(React.Fragment, null,
 			h(Editor, {
 				initial: editingPreset,
-				existingIds: state.presets.map((p) => p.id),
+				existingIds: existingPresetIds,
 				knownTools: state.knownTools,
 				availableModels: state.availableModels,
 				availableSkills: state.availableSkills,
@@ -982,9 +1108,9 @@ function Panel() {
 				workspaceAvailable: state.workspaceAvailable,
 				onRefreshModels: () => reload({ refreshModels: true }),
 				onCancel: () => setEditingPreset(null),
-				onSaved: async (savedName) => {
+				onSaved: async (savedName, statePatch) => {
 					setEditingPreset(null)
-					await reload()
+					await syncAfterMutation(statePatch)
 					showToast(t('savedPresetToast', { name: savedName }))
 				},
 			}),
@@ -996,14 +1122,14 @@ function Panel() {
 		return h(React.Fragment, null,
 			h(TeamEditor, {
 				initial: editingTeam,
-				existingTeamIds: state.teams.map((x) => x.id),
+				existingTeamIds,
 				presets: state.presets,
 				availableModels: state.availableModels,
 				workspaceAvailable: state.workspaceAvailable,
 				onCancel: () => setEditingTeam(null),
-				onSaved: async (savedName) => {
+				onSaved: async (savedName, statePatch) => {
 					setEditingTeam(null)
-					await reload()
+					await syncAfterMutation(statePatch)
 					showToast(t('savedTeamToast', { name: savedName }))
 				},
 			}),
@@ -1011,8 +1137,6 @@ function Panel() {
 		)
 	}
 
-	const existingPresetIds = state.presets.map((p) => p.id)
-	const existingTeamIds = state.teams.map((x) => x.id)
 	const openNewPreset = () => setEditingPreset(blankDraft(existingPresetIds))
 	const openNewTeam = () => setEditingTeam(blankTeamDraft(existingTeamIds))
 	const isFiles = state.storageMode === 'files'
@@ -1092,26 +1216,27 @@ function Panel() {
 			availableModels: state.availableModels,
 			presetCount: state.presets.length,
 			teamCount: state.teams.length,
-			onImported: reload,
+			onImported: syncAfterMutation,
 			onToast: showToast,
 			onClose: () => setPackOpen(false),
 		}) : null,
 		trashOpen ? h(TrashDialog, {
-			onChanged: reload,
+			onChanged: syncAfterMutation,
 			onToast: showToast,
 			onClose: () => setTrashOpen(false),
 		}) : null,
 		starterOpen ? h(StarterGalleryDialog, {
+			loading: startersLoading,
 			startersByLang: state.startersByLang,
 			starterTeamsByLang: state.starterTeamsByLang,
 			initialTab: starterTab,
 			hideImported: starterPrefs.hideImported === true,
 			onChangeHideImported: setHideImported,
-			existingIds: state.presets.map((p) => p.id),
-			existingTeamIds: state.teams.map((x) => x.id),
-			enabledCount: state.presets.filter((p) => p.enabled !== false).length,
+			existingIds: existingPresetIds,
+			existingTeamIds,
+			enabledCount: enabledPresetCount,
 			workspaceAvailable: state.workspaceAvailable,
-			onImported: reload,
+			onImported: syncAfterMutation,
 			onToast: showToast,
 			onClose: () => setStarterOpen(false),
 		}) : null,
@@ -1132,7 +1257,7 @@ function Panel() {
 					h(Button, {
 						outline: true,
 						disabled: state.loading || Boolean(state.error),
-						onClick: () => { setStarterTab('presets'); setStarterOpen(true) },
+						onClick: () => openStarterGallery('presets'),
 					}, h(Icon, { name: 'sparkles', size: 14 }), t('starterBtn')),
 					h(IconButton, {
 						icon: 'pack',
@@ -1212,19 +1337,19 @@ function Panel() {
 								activeTab === 'presets'
 									? h(React.Fragment, null,
 										h(Button, { primary: true, onClick: openNewPreset }, h(Icon, { name: 'plus', size: 14 }), t('newPreset')),
-										h(Button, { outline: true, onClick: () => setStarterOpen(true) }, h(Icon, { name: 'sparkles', size: 14 }), t('starterOpenBtn')),
+										h(Button, { outline: true, onClick: () => openStarterGallery('presets') }, h(Icon, { name: 'sparkles', size: 14 }), t('starterOpenBtn')),
 									)
 									: (state.presets.length === 0
 										? h(React.Fragment, null,
 											h(Button, { primary: true, onClick: () => { setActiveTab('presets'); openNewPreset() } },
 												h(Icon, { name: 'plus', size: 14 }), t('goCreatePreset')),
-											h(Button, { outline: true, onClick: () => { setStarterTab('teams'); setStarterOpen(true) } },
+											h(Button, { outline: true, onClick: () => openStarterGallery('teams') },
 												h(Icon, { name: 'sparkles', size: 14 }), t('starterTeamOpenBtn')),
 										)
 										: h(React.Fragment, null,
 											h(Button, { primary: true, onClick: openNewTeam },
 												h(Icon, { name: 'plus', size: 14 }), t('newTeam')),
-											h(Button, { outline: true, onClick: () => { setStarterTab('teams'); setStarterOpen(true) } },
+											h(Button, { outline: true, onClick: () => openStarterGallery('teams') },
 												h(Icon, { name: 'sparkles', size: 14 }), t('starterTeamOpenBtn')),
 										)),
 							),
@@ -1275,7 +1400,7 @@ function Panel() {
 									),
 									activeTab === 'teams' ? h(Button, {
 										small: true, outline: true, disabled: busy,
-										onClick: () => { setStarterTab('teams'); setStarterOpen(true) },
+										onClick: () => openStarterGallery('teams'),
 									}, h(Icon, { name: 'sparkles', size: 13 }), t('starterTeamOpenBtn')) : null,
 									activeTab === 'presets' ? h(IconButton, {
 										icon: 'selectAll',
@@ -1316,42 +1441,33 @@ function Panel() {
 								)
 								: activeTab === 'presets'
 									? h('div', { className: 'af-list', role: 'tabpanel' },
-										visiblePresets.map((p) => h(PresetRow, {
+										visiblePresets.map((p) => h(MemoPresetRow, {
 											key: p.id,
 											preset: p,
 											meta: state.presetMeta[p.id],
-											availableModels: state.availableModels,
+											availableModels: modelMap,
 											busy,
 											selectMode,
 											selected: selected.has(p.id),
 											onToggleSelect: toggleSelect,
-											onClone: (preset) => {
-												setEditingPreset(clonePresetToDraft(preset, existingPresetIds, state.presetMeta[preset.id]))
-												showToast(t('cloneToast', { name: preset.name }))
-											},
-											onEdit: (preset) => setEditingPreset(presetToDraft(preset, state.presetMeta[preset.id])),
-											onRequestDelete: (preset) => setDeleteDialog({ kind: 'preset', preset }),
-											onToggleEnabled: (preset) => runAction(
-												{ action: 'setEnabled', ids: [preset.id], enabled: preset.enabled === false },
-												preset.enabled === false ? t('enabledToast', { name: preset.name }) : t('disabledToast', { name: preset.name }),
-											),
+											onClone: handleClonePreset,
+											onEdit: handleEditPreset,
+											onRequestDelete: handleRequestDeletePreset,
+											onToggleEnabled: handleTogglePresetEnabled,
 										})),
 									)
 									: h('div', { className: 'af-list', role: 'tabpanel' },
-										visibleTeams.map((team) => h(TeamRow, {
+										visibleTeams.map((team) => h(MemoTeamRow, {
 											key: team.id,
 											team,
 											presets: state.presets,
 											health: state.teamHealth[team.id],
 											meta: state.teamMeta[team.id],
 											busy,
-											onEdit: (item) => setEditingTeam(teamToDraft(item, state.teamMeta[item.id])),
+											onEdit: handleEditTeam,
 											onExportTeam: handleExportSingleTeam,
-											onRequestDelete: (item) => setDeleteDialog({ kind: 'team', team: item }),
-											onToggleEnabled: (item) => runAction(
-												{ action: 'setTeamEnabled', id: item.id, enabled: item.enabled === false },
-												item.enabled === false ? t('enabledToast', { name: item.name }) : t('disabledToast', { name: item.name }),
-											),
+											onRequestDelete: handleRequestDeleteTeam,
+											onToggleEnabled: handleToggleTeamEnabled,
 										})),
 									),
 						),

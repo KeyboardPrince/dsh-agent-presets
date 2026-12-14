@@ -21,50 +21,49 @@ export function buildDispatchTeamTool(ctx, teamsOrGetter, presetsOrGetter, telem
 	return {
 		name: 'dispatch_preset_team',
 		description:
-			'一键派发一个「预设团队」中的子智能体成员。并行模式一次拉起全队；分阶段模式默认拉起第 1 阶段，后续可传 stage 与 handoff_summary 推进下一波。' +
-			'每位成员自动获得队友分工上下文以防重复劳动或互相改文件；支持 dry_run: true 预览计划不启动。',
+			'一键派发预设团队：parallel 同时拉起全队，staged 默认拉第 1 阶段（后续传 stage 与 handoff_summary 推进）。自动注入队友分工防冲突；dry_run: true 仅预览。',
 		parameters: {
 			team_id: {
 				type: 'string',
 				required: true,
-				description: '预设团队 ID（见系统提示词「可用预设团队」清单或用 manage_preset_teams 查询）。',
+				description: '团队 ID（见清单或 manage_preset_teams）。',
 			},
 			goal: {
 				type: 'string',
 				required: true,
-				description: '本次交给团队的总目标与背景范围（子智能体看不到主会话历史，请写自包含）。',
+				description: '团队总目标与背景（须自包含）。',
 			},
 			stage: {
 				type: 'number',
-				description: '可选：分阶段团队要派发的阶段号（如 1 / 2 / 3）；省略默认启动首个阶段。',
+				description: '分阶段派发的阶段号（默认首阶段）。',
 			},
 			handoff_summary: {
 				type: 'string',
-				description: '可选：分阶段团队推进到下一阶段时，传入上一阶段的汇总结论或改动文件清单。',
+				description: '上一阶段汇总结论或改动清单。',
 			},
 			member_tasks: {
 				type: 'object',
 				additionalProperties: { type: 'string' },
-				description: '可选：按 memberId 或 presetId 为个别成员补充专属子任务。',
+				description: '按 memberId/presetId 补充的专属子任务。',
 			},
 			files: {
 				type: 'array',
 				items: { type: 'string' },
-				description: '可选：团队重点关注的文件或目录清单。',
+				description: '重点文件/目录清单。',
 			},
 			acceptance_criteria: {
 				type: 'array',
 				items: { type: 'string' },
-				description: '可选：团队最终验收标准清单。',
+				description: '最终验收标准。',
 			},
 			vars: {
 				type: 'object',
 				additionalProperties: { type: 'string' },
-				description: '可选：模板变量表（替换提示词或分工里的 {{var}} 占位符）。',
+				description: '模板变量表（替换 {{var}}）。',
 			},
 			dry_run: {
 				type: 'boolean',
-				description: '传 true 仅返回编译好的波次与成员任务计划，不实际启动子智能体。',
+				description: 'true 仅返回编译计划不启动。',
 			},
 		},
 		output: {
@@ -159,9 +158,7 @@ export function buildManageTeamsTool(teamsOrGetter, writeTeams, presetsOrGetter)
 	const readPresets = asPresetReader(presetsOrGetter)
 	return {
 		name: 'manage_preset_teams',
-		description:
-			'管理「预设团队」：列出全部团队与健康状态（list）、查看详情（get）、新建或更新团队（save）、删除团队（delete）、' +
-			'以及向团队快速添加（add_member）或移除（remove_member）已有子智能体预设成员。',
+		description: '管理预设团队：list（列团队与健康态）/ get / save / delete / add_member / remove_member。',
 		parameters: {
 			action: {
 				type: 'string',
@@ -171,17 +168,17 @@ export function buildManageTeamsTool(teamsOrGetter, writeTeams, presetsOrGetter)
 			},
 			id: {
 				type: 'string',
-				description: '团队 ID（get / save / delete / add_member / remove_member 时必填）。',
+				description: '团队 ID（list 外必填）。',
 			},
-			name: { type: 'string', description: '团队显示名称（save 时必填）。' },
-			description: { type: 'string', description: '适用场景说明（save 时必填）。' },
+			name: { type: 'string', description: '团队名称（save 必填）。' },
+			description: { type: 'string', description: '适用场景（save 必填）。' },
 			mode: {
 				type: 'string',
 				enum: TEAM_MODES,
-				description: '协作模式：parallel（默认，同时并行）或 staged（分阶段 1/2/3）。',
+				description: 'parallel（默认并行）或 staged（分阶段）。',
 			},
-			notes: { type: 'string', description: '可选团队协作说明。' },
-			enabled: { type: 'boolean', description: '是否启用，默认 true。' },
+			notes: { type: 'string', description: '团队协作说明。' },
+			enabled: { type: 'boolean', description: '默认 true。' },
 			members: {
 				type: 'array',
 				items: {
@@ -195,15 +192,15 @@ export function buildManageTeamsTool(teamsOrGetter, writeTeams, presetsOrGetter)
 					},
 					required: ['preset_id'],
 				},
-				description: '团队成员列表（save 时必填，每项引用已有子智能体 preset_id）。',
+				description: '成员列表（save 必填，引用已有 preset_id）。',
 			},
-			preset_id: { type: 'string', description: 'add_member 时要拉入团队的已有预设 ID。' },
-			alias: { type: 'string', description: 'add_member 时的可选队内称呼。' },
-			role_in_team: { type: 'string', description: 'add_member 时的可选队内分工。' },
-			stage: { type: 'number', description: 'add_member 时在分阶段团队里的阶段号（默认 1）。' },
-			member_id: { type: 'string', description: 'remove_member 时要移除的成员槽位 ID（或传 preset_id 移除对应成员）。' },
-			overwrite: { type: 'boolean', description: 'save 时若同 ID 团队已存在是否覆盖，默认 false。' },
-			scope: { type: 'string', enum: ['user', 'workspace'], description: '可选存储作用域。' },
+			preset_id: { type: 'string', description: 'add_member/remove_member 目标预设 ID。' },
+			alias: { type: 'string', description: 'add_member 队内称呼。' },
+			role_in_team: { type: 'string', description: 'add_member 队内分工。' },
+			stage: { type: 'number', description: 'add_member 阶段号（默认 1）。' },
+			member_id: { type: 'string', description: 'remove_member 槽位 ID（或传 preset_id）。' },
+			overwrite: { type: 'boolean', description: 'save 同 ID 覆盖，默认 false。' },
+			scope: { type: 'string', enum: ['user', 'workspace'], description: '存储作用域。' },
 		},
 		output: {
 			schema: { type: 'object' },
@@ -214,9 +211,10 @@ export function buildManageTeamsTool(teamsOrGetter, writeTeams, presetsOrGetter)
 			try {
 				const allPresets = readPresets()
 				if (args.action === 'list') {
+					const presetMap = new Map(allPresets.map((p) => [p.id, p]))
 					const list = readTeams().map((team) => ({
 						...team,
-						health: diagnoseTeamHealth(team, allPresets),
+						health: diagnoseTeamHealth(team, presetMap),
 					}))
 					return { ok: true, count: list.length, teams: list }
 				}

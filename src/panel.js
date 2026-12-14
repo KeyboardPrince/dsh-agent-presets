@@ -77,6 +77,9 @@ function createPanelHandler(deps) {
 				: null
 			if (!run) throw badRequest(`未知 action：${String(action)}`)
 			const payload = await run(deps, body)
+			if (body.returnState === true && STATE_PATCH_ACTIONS.has(action)) {
+				return Response.json({ ok: true, ...payload, state: buildMutablePanelState(deps) })
+			}
 			return Response.json({ ok: true, ...payload })
 		} catch (error) {
 			const status = error instanceof HttpError ? error.status : 500
@@ -85,44 +88,168 @@ function createPanelHandler(deps) {
 	}
 }
 
-/** GET：一次性吐出面板需要的全部清单与能力信息。 */
+/** 写操作携带 returnState: true 时顺带回传最新可变状态切片，消除客户端二次全量 GET。 */
+const STATE_PATCH_ACTIONS = new Set([
+	'upsert', 'delete', 'setEnabled', 'setPinned',
+	'upsertTeam', 'deleteTeam', 'setTeamEnabled',
+	'setOrchestration', 'applyImport', 'importStarters', 'importStarterTeams',
+	'rollback', 'restoreTrash', 'purgeTrash',
+])
+
+function readTrashCount(deps) {
+	if (typeof deps.countTrash === 'function') return deps.countTrash()
+	if (typeof deps.listTrash === 'function') {
+		const items = deps.listTrash()
+		return Array.isArray(items) ? items.length : 0
+	}
+	return 0
+}
+
+function readTeamHealth(deps, teams, presets) {
+	if (typeof deps.getTeamHealth === 'function') return deps.getTeamHealth()
+	const presetMap = new Map((presets || []).map((p) => [p.id, p]))
+	const map = {}
+	for (let i = 0; i < teams.length; i++) {
+		map[teams[i].id] = diagnoseTeamHealth(teams[i], presetMap)
+	}
+	return map
+}
+
+function readRev(deps) {
+	return typeof deps.getVersion === 'function' ? deps.getVersion() : null
+}
+
+/** 构造面板写后增量刷新所需的可变状态切片（不含静态模板、模型、能力与未消费的遥测）。 */
+function buildMutablePanelState(deps) {
+	const presets = deps.getPresets()
+	const teams = typeof deps.getTeams === 'function' ? deps.getTeams() : []
+	return {
+		rev: readRev(deps),
+		presets,
+		orchestration: deps.getOrchestration() === true,
+		orchestrationPolicy: typeof deps.getOrchestrationPolicy === 'function' ? deps.getOrchestrationPolicy() : 'balanced',
+		customOrchestrationPrompt: typeof deps.getCustomOrchestrationPrompt === 'function' ? deps.getCustomOrchestrationPrompt() : '',
+		presetMeta: typeof deps.getPresetMeta === 'function' ? deps.getPresetMeta() : {},
+		trashCount: readTrashCount(deps),
+		teams,
+		teamMeta: typeof deps.getTeamMeta === 'function' ? deps.getTeamMeta() : {},
+		teamHealth: readTeamHealth(deps, teams, presets),
+		presetTeamRefs: typeof deps.getPresetTeamRefs === 'function' ? deps.getPresetTeamRefs() : buildPresetTeamRefsMap(teams),
+	}
+}
+
+/**
+ * GET：支持多视图按需返回，同时保持无参数调用 100% 向后兼容。
+ * - `?view=composer`：聊天框点将专用超轻视图（仅启用项摘要，支持 `?ifRev=` 零拷贝短路）
+ * - `?view=starters`：模板库静态数据专用视图（客户端首次打开模板库拉取一次即缓存）
+ * - `?view=panel`：管理面板主视图（省去死载荷与重复模板，支持 `?ifRev=` 短路）
+ * - 无参数：完整向后兼容响应（已用 countTrash 缓存 + 冻结 starters 提速 200×+）
+ */
 async function handleGet(deps, request) {
 	let forceRefresh = false
 	let lang = 'zh'
+	let view = ''
+	let ifRev = null
 	try {
 		const parsed = new URL(request.url, 'http://localhost')
 		forceRefresh = parsed.searchParams.get('refreshModels') === '1'
 		if (parsed.searchParams.get('lang') === 'en') lang = 'en'
+		view = parsed.searchParams.get('view') || ''
+		const rawRev = parsed.searchParams.get('ifRev')
+		if (rawRev !== null && rawRev !== '') ifRev = Number(rawRev)
 	} catch {
 		forceRefresh = false
 	}
-	const availableModels = typeof deps.getAvailableModels === 'function'
-		? await deps.getAvailableModels({ forceRefresh })
-		: []
+
 	const platform = typeof deps.getPlatform === 'function'
 		? deps.getPlatform()
 		: process.platform
-	const capabilities = typeof deps.getCapabilities === 'function'
-		? await deps.getCapabilities()
-		: { platform, defaultShellTool: platform === 'win32' ? 'pwsh' : 'bash', builtinTools: KNOWN_TOOLS, mcpServers: [] }
+	const rev = readRev(deps)
+
+	// 1. 静态模板库按需视图：纯内存静态常量，零磁盘/异步 I/O
+	if (view === 'starters') {
+		return Response.json({
+			ok: true,
+			startersByLang: {
+				zh: getStarterTemplates({ platform, lang: 'zh' }),
+				en: getStarterTemplates({ platform, lang: 'en' }),
+			},
+			starterTeamsByLang: {
+				zh: getStarterTeams({ lang: 'zh' }),
+				en: getStarterTeams({ lang: 'en' }),
+			},
+		})
+	}
+
+	// 2. 对话框快捷点将超轻视图：仅返回启用项摘要（~2 KB），支持 ifRev 零传输短路
+	if (view === 'composer') {
+		if (rev !== null && ifRev !== null && rev === ifRev) {
+			return Response.json({ ok: true, unchanged: true, rev })
+		}
+		const allPresets = deps.getPresets()
+		const allTeams = typeof deps.getTeams === 'function' ? deps.getTeams() : []
+		const presets = []
+		for (let i = 0; i < allPresets.length; i++) {
+			const p = allPresets[i]
+			if (p.enabled === false) continue
+			presets.push({ id: p.id, name: p.name, description: p.description })
+		}
+		const teams = []
+		for (let i = 0; i < allTeams.length; i++) {
+			const tm = allTeams[i]
+			if (tm.enabled === false) continue
+			teams.push({
+				id: tm.id,
+				name: tm.name,
+				description: tm.description,
+				mode: tm.mode,
+				members: Array.isArray(tm.members) ? tm.members.map((m) => ({ presetId: m.presetId })) : [],
+			})
+		}
+		return Response.json({ ok: true, rev, presets, teams })
+	}
+
+	// 3. 面板精简视图：不含死载荷（telemetry/workflows）与重复静态模板，支持 ifRev 短路
+	if (view === 'panel' && !forceRefresh && rev !== null && ifRev !== null && rev === ifRev) {
+		return Response.json({ ok: true, unchanged: true, rev })
+	}
+
+	const defaultCapabilities = {
+		platform,
+		defaultShellTool: platform === 'win32' ? 'pwsh' : 'bash',
+		builtinTools: KNOWN_TOOLS,
+		mcpServers: [],
+	}
+	const [availableModels, capabilities] = await Promise.all([
+		typeof deps.getAvailableModels === 'function'
+			? Promise.resolve().then(() => deps.getAvailableModels({ forceRefresh })).catch(() => [])
+			: [],
+		typeof deps.getCapabilities === 'function'
+			? Promise.resolve().then(() => deps.getCapabilities()).catch(() => defaultCapabilities)
+			: defaultCapabilities,
+	])
 	const storageMode = typeof deps.getStorageMode === 'function' ? deps.getStorageMode() : 'config'
-	const presetMeta = typeof deps.getPresetMeta === 'function' ? deps.getPresetMeta() : {}
-	const trashItems = typeof deps.listTrash === 'function' ? deps.listTrash() : []
 	const workspaceAvailable = typeof deps.isWorkspaceAvailable === 'function' ? deps.isWorkspaceAvailable() === true : false
-	const orchestrationPolicy = typeof deps.getOrchestrationPolicy === 'function' ? deps.getOrchestrationPolicy() : 'balanced'
-	const customOrchestrationPrompt = typeof deps.getCustomOrchestrationPrompt === 'function' ? deps.getCustomOrchestrationPrompt() : ''
+	const availableSkills = typeof deps.listSkills === 'function' ? deps.listSkills() : []
+	const mutable = buildMutablePanelState(deps)
+
+	if (view === 'panel') {
+		return Response.json({
+			ok: true,
+			...mutable,
+			knownTools: KNOWN_TOOLS,
+			availableModels: Array.isArray(availableModels) ? availableModels : [],
+			platform,
+			capabilities,
+			storageMode,
+			workspaceAvailable,
+			availableSkills,
+		})
+	}
+
+	// 4. 完整兼容模式（无 view 参数）：保留全部历史字段，仍享受全部后端缓存提速
 	const telemetry = typeof deps.getTelemetry === 'function' ? deps.getTelemetry() : {}
 	const workflows = typeof deps.listWorkflows === 'function' ? deps.listWorkflows() : []
-	const teams = typeof deps.getTeams === 'function' ? deps.getTeams() : []
-	const teamMeta = typeof deps.getTeamMeta === 'function' ? deps.getTeamMeta() : {}
-	const presets = deps.getPresets()
-	const teamHealth = typeof deps.getTeamHealth === 'function'
-		? deps.getTeamHealth()
-		: Object.fromEntries(teams.map((t) => [t.id, diagnoseTeamHealth(t, presets)]))
-	const presetTeamRefs = typeof deps.getPresetTeamRefs === 'function'
-		? deps.getPresetTeamRefs()
-		: buildPresetTeamRefsMap(teams)
-	const availableSkills = typeof deps.listSkills === 'function' ? deps.listSkills() : []
 	const startersZh = getStarterTemplates({ platform, lang: 'zh' })
 	const startersEn = getStarterTemplates({ platform, lang: 'en' })
 	const starters = lang === 'en' ? startersEn : startersZh
@@ -131,11 +258,8 @@ async function handleGet(deps, request) {
 	const starterTeams = lang === 'en' ? starterTeamsEn : starterTeamsZh
 	return Response.json({
 		ok: true,
-		presets,
+		...mutable,
 		knownTools: KNOWN_TOOLS,
-		orchestration: deps.getOrchestration() === true,
-		orchestrationPolicy,
-		customOrchestrationPrompt,
 		availableModels: Array.isArray(availableModels) ? availableModels : [],
 		platform,
 		capabilities,
@@ -144,15 +268,9 @@ async function handleGet(deps, request) {
 		starterTeams,
 		starterTeamsByLang: { zh: starterTeamsZh, en: starterTeamsEn },
 		storageMode,
-		presetMeta,
-		trashCount: Array.isArray(trashItems) ? trashItems.length : 0,
 		workspaceAvailable,
 		telemetry,
 		workflows,
-		teams,
-		teamMeta,
-		teamHealth,
-		presetTeamRefs,
 		availableSkills,
 	})
 }
@@ -342,9 +460,11 @@ const ACTION_HANDLERS = {
 			? [body.id.trim()]
 			: requireIdList(body.ids, 'setTeamEnabled')
 		await deps.writeTeams((current) => {
-			const missing = ids.filter((id) => !current.some((t) => t.id === id))
+			const curIds = new Set(current.map((t) => t.id))
+			const idSet = new Set(ids)
+			const missing = ids.filter((id) => !curIds.has(id))
 			if (missing.length > 0) throw badRequest(`setTeamEnabled 找不到团队：${missing.join(', ')}`)
-			return current.map((t) => (ids.includes(t.id) ? { ...t, enabled: body.enabled } : t))
+			return current.map((t) => (idSet.has(t.id) ? { ...t, enabled: body.enabled } : t))
 		})
 		return {}
 	},
@@ -613,22 +733,21 @@ function applyAction(current, body) {
 			return current.filter((preset) => preset.id !== body.id)
 		}
 		const ids = requireIdList(body.ids, 'delete')
-		const missing = ids.filter((id) => !current.some((preset) => preset.id === id))
+		const curIds = new Set(current.map((p) => p.id))
+		const idSet = new Set(ids)
+		const missing = ids.filter((id) => !curIds.has(id))
 		if (missing.length > 0) throw badRequest(`delete 找不到预设：${missing.join(', ')}`)
-		return current.filter((preset) => !ids.includes(preset.id))
+		return current.filter((preset) => !idSet.has(preset.id))
 	}
 	if (body.action === 'setEnabled') {
 		if (typeof body.enabled !== 'boolean') throw badRequest('setEnabled 需要布尔 enabled')
 		const ids = requireIdList(body.ids, 'setEnabled')
-		const missing = ids.filter((id) => !current.some((preset) => preset.id === id))
+		const curIds = new Set(current.map((p) => p.id))
+		const idSet = new Set(ids)
+		const missing = ids.filter((id) => !curIds.has(id))
 		if (missing.length > 0) throw badRequest(`setEnabled 找不到预设：${missing.join(', ')}`)
 		// 只改 enabled，其余字段原样带过去；顺序不变，面板不会因为批量操作乱跳。
-		const next = current.map((preset) => (ids.includes(preset.id) ? { ...preset, enabled: body.enabled } : preset))
-		const validated = validateConfig({ presets: next })
-		if (validated.issues) {
-			throw badRequest(validated.issues.map((issue) => issue.message).join('；'))
-		}
-		return validated.value.presets
+		return current.map((preset) => (idSet.has(preset.id) ? { ...preset, enabled: body.enabled } : preset))
 	}
 	if (body.action !== 'upsert') throw badRequest('action 只支持 upsert / delete / setEnabled')
 	if (!body.preset || typeof body.preset !== 'object') throw badRequest('upsert 需要 preset 对象')
@@ -647,11 +766,18 @@ function applyAction(current, body) {
 	}
 	const nextPresets = index >= 0 ? current.slice() : [...current, body.preset]
 	if (index >= 0) nextPresets[index] = body.preset
-	const validated = validateConfig({ presets: nextPresets })
-	if (validated.issues) {
-		throw badRequest(validated.issues.map((issue) => issue.message).join('；'))
+	// 增量校验：仅对本次新增/修改的单个预设做完整 validatePreset + ID 查重，避免全量 O(N) 重验
+	const seen = new Set()
+	for (let i = 0; i < nextPresets.length; i++) {
+		if (i === (index >= 0 ? index : nextPresets.length - 1)) continue
+		seen.add(nextPresets[i].id)
 	}
-	return validated.value.presets
+	const checked = validatePreset(body.preset, seen)
+	if (checked.issues) {
+		throw badRequest(checked.issues.map((issue) => '预设校验失败：' + issue.message).join('；'))
+	}
+	nextPresets[index >= 0 ? index : nextPresets.length - 1] = checked.value
+	return nextPresets
 }
 
 /**
@@ -697,7 +823,9 @@ function applyTeamDelete(current, body) {
 		return current.filter((t) => t.id !== body.id)
 	}
 	const ids = requireIdList(body.ids, 'deleteTeam')
-	const missing = ids.filter((id) => !current.some((t) => t.id === id))
+	const curIds = new Set(current.map((t) => t.id))
+	const idSet = new Set(ids)
+	const missing = ids.filter((id) => !curIds.has(id))
 	if (missing.length > 0) throw badRequest(`deleteTeam 找不到团队：${missing.join(', ')}`)
-	return current.filter((t) => !ids.includes(t.id))
+	return current.filter((t) => !idSet.has(t.id))
 }

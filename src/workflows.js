@@ -212,16 +212,23 @@ export function createWorkflowStore(options = {}) {
 		? join(options.dir, WORKFLOWS_FILE)
 		: null
 	let workflows = []
+	let enabledCache = []
+	let version = 0
+	const refreshDerived = () => {
+		enabledCache = workflows.filter((w) => w.enabled !== false)
+		version++
+	}
 	load()
 
 	function load() {
 		if (!filePath || !existsSync(filePath)) {
 			workflows = []
+			refreshDerived()
 			return
 		}
 		try {
 			const raw = JSON.parse(readFileSync(filePath, 'utf8'))
-			if (!Array.isArray(raw)) { workflows = []; return }
+			if (!Array.isArray(raw)) { workflows = []; refreshDerived(); return }
 			const accepted = []
 			const seen = new Set()
 			for (const item of raw) {
@@ -235,6 +242,7 @@ export function createWorkflowStore(options = {}) {
 		} catch {
 			workflows = []
 		}
+		refreshDerived()
 	}
 
 	function persist() {
@@ -252,6 +260,8 @@ export function createWorkflowStore(options = {}) {
 
 	return {
 		list: () => workflows.slice(),
+		listEnabled: () => enabledCache,
+		getVersion: () => version,
 		get: (id) => workflows.find((w) => w.id === id),
 		upsert(raw, { overwrite = false } = {}) {
 			const validated = validateWorkflow(raw)
@@ -265,6 +275,7 @@ export function createWorkflowStore(options = {}) {
 			if (idx >= 0) next[idx] = wf
 			else next.push(wf)
 			workflows = next
+			refreshDerived()
 			persist()
 			return { action: idx >= 0 ? 'updated' : 'created', workflow: wf }
 		},
@@ -273,6 +284,7 @@ export function createWorkflowStore(options = {}) {
 			if (idx < 0) throw new Error(`找不到工作流：${id}`)
 			const removed = workflows[idx]
 			workflows = workflows.filter((w) => w.id !== id)
+			refreshDerived()
 			persist()
 			return removed
 		},

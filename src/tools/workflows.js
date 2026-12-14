@@ -22,18 +22,17 @@ export function buildWorkflowTool(ctx, workflowStore, presetsOrGetter, telemetry
 	return {
 		name: 'preset_workflow',
 		description:
-			'管理与运行可复用的多智能体编排剧本（Workflow / Playbook）：查看全部剧本（list）、读取详情（get）、保存新剧本（save）、删除剧本（delete）、' +
-			'以及按目标编译拓扑波次执行计划（plan，可选 launch_first_wave: true 立即并行派发第一波子智能体）。',
+			'管理与执行多智能体编排剧本（Workflow）：list / get / save / delete / plan（编译波次计划，launch_first_wave: true 立即派发第 1 波）。',
 		parameters: {
 			action: {
 				type: 'string',
 				required: true,
 				enum: ['list', 'get', 'save', 'delete', 'plan'],
-				description: '操作类型：list / get / save / delete / plan。',
+				description: '操作类型。',
 			},
 			id: {
 				type: 'string',
-				description: '工作流 ID（get / delete / plan 时必填；save 时也可放在 workflow.id）。',
+				description: '工作流 ID（get/delete/plan 必填）。',
 			},
 			workflow: {
 				type: 'object',
@@ -59,24 +58,24 @@ export function buildWorkflowTool(ctx, workflowStore, presetsOrGetter, telemetry
 					},
 				},
 				required: ['id', 'name', 'description', 'stages'],
-				description: 'action 为 save 时要保存的工作流定义（含 stages DAG 阶段）。',
+				description: 'save 时的工作流定义（含 stages DAG）。',
 			},
 			overwrite: {
 				type: 'boolean',
-				description: 'action 为 save 且同 ID 已存在时是否覆盖，默认 false。',
+				description: 'save 同 ID 覆盖，默认 false。',
 			},
 			goal: {
 				type: 'string',
-				description: 'action 为 plan 时的总体任务目标，会注入到每个阶段的派发指令中。',
+				description: 'plan 总体目标。',
 			},
 			vars: {
 				type: 'object',
 				additionalProperties: { type: 'string' },
-				description: 'action 为 plan 时传递给阶段目标与预设模板的变量键值表。',
+				description: 'plan 模板变量表。',
 			},
 			launch_first_wave: {
 				type: 'boolean',
-				description: 'action 为 plan 时是否立即并行派发第 1 波全部子智能体，默认 false（仅输出执行计划）。',
+				description: 'plan 时是否立即并行启动第 1 波，默认 false。',
 			},
 		},
 		output: {
@@ -125,8 +124,9 @@ export function buildWorkflowTool(ctx, workflowStore, presetsOrGetter, telemetry
 					}
 					const firstWave = plan.waves[0]
 					const dispatchList = firstWave ? firstWave.stages.flatMap((s) => s.dispatches) : []
+					const presetMap = new Map(allPresets.map((p) => [p.id, p]))
 					const launched = await Promise.all(dispatchList.map(async (item) => {
-						const preset = allPresets.find((p) => p.id === item.preset_id)
+						const preset = presetMap.get(item.preset_id)
 						const compiled = compileDispatchTask(preset, {
 							task_scope: item.task_scope,
 							task_label: item.task_label,

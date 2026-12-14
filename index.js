@@ -128,7 +128,7 @@ export function apply(ctx, config) {
 	const storageMode = store ? 'files' : 'config'
 	let telemetry
 	try {
-		telemetry = createTelemetry({ dir: store?.userDir ?? null })
+		telemetry = createTelemetry({ dir: store?.userDir ?? null, asyncWrite: true })
 	} catch {
 		telemetry = createTelemetry()
 	}
@@ -138,18 +138,25 @@ export function apply(ctx, config) {
 	} catch {
 		workflowStore = createWorkflowStore()
 	}
+	const initialPresetMap = new Map(initialPresets.map((p) => [p.id, p]))
+	const initialEnabledPresets = initialPresets.filter((p) => p.enabled !== false)
 	const readPresets = () => (store ? store.getAll() : initialPresets)
-	const readEnabled = () => readPresets().filter((preset) => preset.enabled !== false)
+	const readPresetById = (id) => (store ? store.getById(id) : initialPresetMap.get(id))
+	const readPresetMap = () => (store ? store.getPresetMap() : initialPresetMap)
+	const readEnabled = () => (store ? store.getEnabled() : initialEnabledPresets)
 	let memoryTeams = []
+	let memoryEnabledTeams = []
+	let memoryRev = 0
+	const readStoreRev = () => (store ? store.getVersion() : memoryRev)
 	const readTeams = () => (store ? store.getTeams() : memoryTeams)
-	const readEnabledTeams = () => readTeams().filter((team) => team.enabled !== false)
+	const readEnabledTeams = () => (store ? store.getEnabledTeams() : memoryEnabledTeams)
 	const readTeamMetaMap = () => (store ? store.getTeamMetaMap() : {})
 	const readPresetTeamRefs = () => (store ? store.getPresetTeamRefsMap() : buildPresetTeamRefsMap(memoryTeams))
 	const readTeamHealthMap = () => {
-		const allP = readPresets()
+		const presetMap = readPresetMap()
 		const map = {}
 		for (const team of readTeams()) {
-			map[team.id] = diagnoseTeamHealth(team, allP)
+			map[team.id] = diagnoseTeamHealth(team, presetMap)
 		}
 		return map
 	}
@@ -174,6 +181,8 @@ export function apply(ctx, config) {
 			valid.push(checked.value)
 		}
 		memoryTeams = valid
+		memoryEnabledTeams = valid.filter((t) => t.enabled !== false)
+		memoryRev++
 	}
 
 	const readOrchestration = () => (store ? store.getOrchestration() : initialOrchestration)
@@ -187,10 +196,14 @@ export function apply(ctx, config) {
 	// 受影响的 preset，无需重启插件；清理时同样严格等待 pending 注册完成。
 	const hotRegistrar = createHotRegistrar(ctx, { resolveSkills })
 	if (store) {
-		store.setOnChange((nextPresets) => hotRegistrar.sync(nextPresets))
+		store.setOnChange((nextPresets, meta) => {
+			// 仅团队或编排设置变更时无需重扫技能与哈希预设
+			if (meta && meta.presetsChanged === false && meta.skillsChanged !== true) return
+			return hotRegistrar.sync(nextPresets, { skillsVersion: meta?.skillsVersion })
+		})
 	}
 	ctx.effect(() => {
-		hotRegistrar.sync(readPresets())
+		hotRegistrar.sync(readPresets(), store ? { skillsVersion: store.getSkillsVersion() } : undefined)
 		return () => hotRegistrar.disposeAll()
 	}, 'agent-presets: hot preset registrar')
 
@@ -199,7 +212,8 @@ export function apply(ctx, config) {
 	}
 
 	// ── 2. 主会话发现：提示词里注入精简清单（不含完整 systemPrompt）────
-	// text() 动态读取实时清单：热存储模式下增删改下一轮立即反映，无需重启插件。
+	// 按数据版本戳记忆化：预设/团队/编排/遥测未变时，每轮对话 O(1) 返回缓存字符串。
+	const promptSectionCache = new Map()
 	ctx.effect(
 		() => ctx.systemPrompt.section({
 			name: 'agent-presets:presets',
@@ -207,16 +221,24 @@ export function apply(ctx, config) {
 			interpolate: false,
 			text: (params) => {
 				if (params?.agent?.session?.header?.origin === 'subagent') return ''
+				const teamMode = isTeamModeEnabled(ctx, params?.agent)
 				const enabledList = readEnabled()
-				return presetListText(enabledList, readOrchestration(), {
-					teamMode: isTeamModeEnabled(ctx, params?.agent),
+				const needTelemetry = enabledList.length > 15
+				const cacheKey = `${readStoreRev()}:${workflowStore.getVersion()}:${needTelemetry ? telemetry.getVersion() : 0}:${teamMode ? 1 : 0}`
+				const hit = promptSectionCache.get(cacheKey)
+				if (hit !== undefined) return hit
+				const rendered = presetListText(enabledList, readOrchestration(), {
+					teamMode,
 					storageMode,
 					orchestrationPolicy: readPolicy(),
 					customOrchestrationPrompt: readCustomPrompt(),
-					telemetryStats: telemetry.getStatsMap(enabledList.map((p) => p.id)),
+					telemetryStats: needTelemetry ? (id) => telemetry.getDispatchCount(id) : null,
 					teams: readEnabledTeams(),
-					workflows: workflowStore.list().filter((w) => w.enabled !== false),
+					workflows: workflowStore.listEnabled(),
 				})
+				if (promptSectionCache.size >= 4) promptSectionCache.clear()
+				promptSectionCache.set(cacheKey, rendered)
+				return rendered
 			},
 		}),
 		'agent-presets: preset list section',
@@ -306,6 +328,7 @@ export function apply(ctx, config) {
 	// 「只给主会话挂工具」的工具镜像互不相干，所以单独一个 effect。
 	ctx.effect(() => {
 		const locks = new Map()
+		const mcpSpecWrapCache = new WeakMap()
 		const resolveSpec = (agent) => {
 			const key = agent?.session?.header?.agentPreset
 				?? (typeof ctx.agentPresets?.presetForSession === 'function'
@@ -317,11 +340,16 @@ export function apply(ctx, config) {
 			const tempSpec = getTempMcpSpec(key)
 			if (tempSpec) return tempSpec
 			const id = key.slice(PRESET_KEY_PREFIX.length)
-			const preset = readPresets().find((item) => item.id === id)
-			const whitelist = Array.isArray(preset?.mcp) ? preset.mcp : []
+			const preset = readPresetById(id)
+			const whitelist = Array.isArray(preset?.mcp) ? preset.mcp : null
 			// 留空 = 不限制全局 MCP（保持既有语义与 24 套内置模板行为不变）。
-			if (whitelist.length === 0) return null
-			return { whitelist }
+			if (!whitelist || whitelist.length === 0) return null
+			let wrapped = mcpSpecWrapCache.get(whitelist)
+			if (!wrapped) {
+				wrapped = { whitelist }
+				mcpSpecWrapCache.set(whitelist, wrapped)
+			}
+			return wrapped
 		}
 		const attach = (agent) => {
 			if (!agent || locks.has(agent.id)) return
@@ -363,6 +391,7 @@ export function apply(ctx, config) {
 					scanLocalFiles: true,
 				}),
 				getStorageMode: () => storageMode,
+				getVersion: readStoreRev,
 				getPresetMeta: () => (store ? store.getMetaMap() : {}),
 				getTelemetry: () => telemetry.getStatsMap(readPresets().map((p) => p.id)),
 				clearTelemetry: () => telemetry.clear(),
@@ -382,6 +411,7 @@ export function apply(ctx, config) {
 				...(store ? {
 					listHistory: (id) => store.listHistory(id),
 					rollback: (id, versionId, scopeHint) => store.rollback(id, versionId, scopeHint),
+					countTrash: () => store.countTrash(),
 					listTrash: () => store.listTrash(),
 					restoreTrash: (trashId, opts) => store.restoreTrash(trashId, opts),
 					purgeTrash: (trashId) => store.purgeTrash(trashId),
@@ -390,6 +420,8 @@ export function apply(ctx, config) {
 			'agent-presets: panel route',
 		)
 	})
+
+	ctx.effect(() => () => telemetry.flushSync(), 'agent-presets: telemetry flush')
 
 	/**
 	 * 在串行写回调里基于最新 presets 计算下一份清单，避免并发覆盖。

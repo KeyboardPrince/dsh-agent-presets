@@ -17,6 +17,16 @@ import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { KNOWN_TOOLS } from './config.js'
+import { safeProp } from './models.js'
+
+function safeGet(ctx, name) {
+	if (!ctx || typeof ctx.get !== 'function') return undefined
+	try {
+		return ctx.get(name)
+	} catch {
+		return undefined
+	}
+}
 
 const SAFE_SERVER_ID = /^[A-Za-z0-9._-]+$/
 
@@ -105,34 +115,39 @@ export function extractMcpServerFromTool(item) {
 	return SAFE_SERVER_ID.test(stripped) ? stripped : null
 }
 
-/** 从工具服务对象（兼容多种 Cordis / DSH 注册表接口形态）安全读取工具清单。 */
+/** 从工具服务对象（兼容多种 Cordis / DSH 注册表接口形态）安全读取工具清单（零闭包数组分配）。 */
 function collectToolsFromService(toolsService) {
 	if (!toolsService || typeof toolsService !== 'object') return []
-	const candidates = [
-		() => (typeof toolsService.list === 'function' ? toolsService.list() : null),
-		() => (typeof toolsService.all === 'function' ? toolsService.all() : null),
-		() => (typeof toolsService.definitions === 'function' ? toolsService.definitions() : null),
-		() => (typeof toolsService.getAll === 'function' ? toolsService.getAll() : null),
-		() => (typeof toolsService.values === 'function' ? [...toolsService.values()] : null),
-		() => (Array.isArray(toolsService.entries) ? toolsService.entries : null),
-		() => (toolsService.entries instanceof Map ? [...toolsService.entries.values()] : null),
-		() => (Array.isArray(toolsService.tools) ? toolsService.tools : null),
-		() => (toolsService.tools instanceof Map ? [...toolsService.tools.values()] : null),
-		() => (toolsService.map instanceof Map ? [...toolsService.map.values()] : null),
-		() => (toolsService.registry instanceof Map ? [...toolsService.registry.values()] : null),
-		() => (typeof toolsService[Symbol.iterator] === 'function' ? [...toolsService] : null),
-	]
-	for (const read of candidates) {
-		try {
-			const res = read()
-			if (res && (Array.isArray(res) || typeof res[Symbol.iterator] === 'function')) {
-				const arr = Array.isArray(res) ? res : [...res]
-				if (arr.length > 0) return arr
-			}
-		} catch {
-			// 尝试下一种接口形态
+	const tryExtract = (res) => {
+		if (!res) return null
+		if (Array.isArray(res)) return res.length > 0 ? res : null
+		if (typeof res[Symbol.iterator] === 'function') {
+			const arr = [...res]
+			return arr.length > 0 ? arr : null
 		}
+		return null
 	}
+	for (const method of ['list', 'all', 'definitions', 'getAll', 'values']) {
+		try {
+			if (typeof toolsService[method] !== 'function') continue
+			const arr = tryExtract(toolsService[method]())
+			if (arr) return arr
+		} catch { /* try next */ }
+	}
+	for (const prop of ['entries', 'tools', 'map', 'registry']) {
+		try {
+			const val = toolsService[prop]
+			if (!val) continue
+			const arr = val instanceof Map ? [...val.values()] : (Array.isArray(val) ? val : null)
+			if (arr && arr.length > 0) return arr
+		} catch { /* try next */ }
+	}
+	try {
+		if (typeof toolsService[Symbol.iterator] === 'function') {
+			const arr = [...toolsService]
+			if (arr.length > 0) return arr
+		}
+	} catch { /* ignore */ }
 	return []
 }
 
@@ -388,12 +403,16 @@ function scanLocalMcpConfigs(mcpMap, options = {}) {
 
 /** 本地配置文件扫描结果的短 TTL 缓存，避免每次面板 GET 都在主线程同步遍历所有 profile。 */
 const LOCAL_SCAN_TTL_MS = 20_000
+const CAPABILITIES_TTL_MS = 10_000
 /** @type {{ key: string, at: number, servers: Array<object> } | null} */
 let localScanCache = null
+/** 按 ctx 对象缓存整体探测结果，短 TTL 内面板重复 GET 零重复枚举。 */
+let ctxCapabilitiesCache = new WeakMap()
 
-/** 显式清空本地扫描缓存（需要立即反映磁盘改动时使用）。 */
+/** 显式清空本地扫描与能力探测缓存（需要立即反映磁盘改动时使用）。 */
 export function invalidateCapabilitiesCache() {
 	localScanCache = null
+	ctxCapabilitiesCache = new WeakMap()
 }
 
 /** 带短 TTL 缓存的本地扫描：同一组扫描根在 TTL 内只读盘一次。 */
@@ -417,10 +436,18 @@ function scanLocalMcpConfigsCached(options = {}) {
  * @param options - 可选探测配置（`scanLocalFiles`、`dshHome`、`workspaceRoot`）。
  */
 export async function discoverCapabilities(ctx, options = {}) {
+	const cacheKey = `${options.scanLocalFiles === true ? '1' : options.scanLocalFiles === false ? '0' : 'a'}|${typeof options.dshHome === 'string' ? options.dshHome : ''}|${typeof options.workspaceRoot === 'string' ? options.workspaceRoot : ''}`
+	if (ctx && typeof ctx === 'object' && options.forceRefresh !== true) {
+		const byKey = ctxCapabilitiesCache.get(ctx)
+		const cached = byKey?.get(cacheKey)
+		if (cached && (Date.now() - cached.at) < CAPABILITIES_TTL_MS) {
+			return cached.value
+		}
+	}
 	const mcpMap = new Map()
 
 	// 1. 尝试从可选 mcp 服务读取已配置 Server 清单
-	const mcpService = ctx?.get?.('mcp')
+	const mcpService = safeGet(ctx, 'mcp')
 	if (mcpService) {
 		try {
 			const rawServers = typeof mcpService.listServers === 'function'
@@ -448,7 +475,7 @@ export async function discoverCapabilities(ctx, options = {}) {
 	}
 
 	// 2. 尝试从 Cordis configEditor.configuration() 读取实时生效的 @deepseek-ai/dsh-mcp-client 插件项
-	const configEditor = ctx?.get?.('configEditor')
+	const configEditor = safeGet(ctx, 'configEditor')
 	if (configEditor && typeof configEditor.configuration === 'function') {
 		try {
 			collectMcpFromConfigRows(configEditor.configuration(), mcpMap)
@@ -472,21 +499,22 @@ export async function discoverCapabilities(ctx, options = {}) {
 		}
 	}
 
-	const toolsService = ctx?.get?.('tools')
+	const toolsService = safeGet(ctx, 'tools')
 	if (toolsService) {
 		ingestTools(collectToolsFromService(toolsService))
 	}
 
 	// 部分 DSH 工具仅镜像在根 Agent 的子作用域（agent.ctx.tools），安全补扫活跃根 Agent
 	try {
-		const agentsList = typeof ctx?.agents?.list === 'function' ? ctx.agents.list() : []
+		const agentsService = safeGet(ctx, 'agents') ?? safeProp(ctx, 'agents')
+		const agentsList = typeof agentsService?.list === 'function' ? agentsService.list() : []
 		if (Array.isArray(agentsList)) {
 			let checked = 0
 			for (const agent of agentsList) {
 				if (checked >= 8) break
 				if (!agent || agent.session?.header?.origin === 'subagent') continue
 				checked++
-				const agentTools = agent.ctx?.get?.('tools') ?? agent.ctx?.tools
+				const agentTools = safeGet(agent.ctx, 'tools') ?? safeProp(agent.ctx, 'tools')
 				if (agentTools && agentTools !== toolsService) {
 					ingestTools(collectToolsFromService(agentTools))
 				}
@@ -501,21 +529,30 @@ export async function discoverCapabilities(ctx, options = {}) {
 	}
 
 	// 4. 真实 DSH 宿主环境下（或显式开启时）只读补扫本地 ~/.dsh/profiles/*/cordis*.yml 与 mcp.json
-	const isLiveHost = Boolean(ctx?.root || ctx?.get?.('connection'))
+	// 注意：Cordis 严格代理禁止未 inject 直接读 ctx.root，必须走 safeProp 防护。
 	const shouldScanLocal = options.scanLocalFiles === true
 		|| Boolean(options.dshHome)
-		|| (options.scanLocalFiles !== false && isLiveHost)
+		|| (options.scanLocalFiles !== false && Boolean(safeProp(ctx, 'root') || safeGet(ctx, 'connection')))
 	if (shouldScanLocal) {
 		for (const server of scanLocalMcpConfigsCached(options)) {
 			mergeMcpServer(mcpMap, server)
 		}
 	}
 
-	return {
+	const result = {
 		platform: process.platform,
 		defaultShellTool: process.platform === 'win32' ? 'pwsh' : 'bash',
 		builtinTools: KNOWN_TOOLS,
 		mcpServers: [...mcpMap.values()].sort((a, b) => a.id.localeCompare(b.id)),
 		discoveredToolCount: seenToolNames.size,
 	}
+	if (ctx && typeof ctx === 'object') {
+		let byKey = ctxCapabilitiesCache.get(ctx)
+		if (!byKey) {
+			byKey = new Map()
+			ctxCapabilitiesCache.set(ctx, byKey)
+		}
+		byKey.set(cacheKey, { at: Date.now(), value: result })
+	}
+	return result
 }
