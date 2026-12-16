@@ -180,20 +180,25 @@ function applyHarness({ presets = [], liveAgents = [], register, agentTeams, orc
 }
 
 const orchestratedPrompt = presetListText([preset], true)
-assert('编排提示词要求并行派发与验收', orchestratedPrompt.includes('编排模式（已启用）') && orchestratedPrompt.includes('并行调用') && orchestratedPrompt.includes('验收'))
-assert('关闭编排时不注入编排约束', !presetListText([preset], false).includes('编排模式（已启用）'))
+assert('主动派单提示词包含 3 条库级路由偏好且不复述宿主规则',
+	orchestratedPrompt.includes('## 主动派单') &&
+	orchestratedPrompt.includes('1. 分流：') &&
+	orchestratedPrompt.includes('2. 优先整队：') &&
+	orchestratedPrompt.includes('3. 原人返工：') &&
+	orchestratedPrompt.includes('send_message') &&
+	!orchestratedPrompt.includes('并行调用') &&
+	!orchestratedPrompt.includes('team_task_*'))
+assert('关闭主动派单时不注入派单约束', !presetListText([preset], false).includes('## 主动派单'))
 assert('点名预设时要求直接派发', presetListText([preset], false).includes('点名') && presetListText([preset], false).includes('勿代劳'))
 assert('主会话清单不含完整执行提示词', !orchestratedPrompt.includes('你是测试员'))
 
 const teamPrompt = presetListText([preset], true, { teamMode: true })
-assert('协同团队编排提示词包含协同标题与任务板/续派指引',
-	teamPrompt.includes('编排模式（已启用｜协同智能体团队）') &&
-	teamPrompt.includes('team_task_*') &&
+assert('开启原生智能体团队时不重复注入宿主已接管的 team_task_* 规则',
+	teamPrompt.includes('## 主动派单') &&
 	teamPrompt.includes('send_message') &&
+	!teamPrompt.includes('team_task_*') &&
+	!teamPrompt.includes('协同智能体团队') &&
 	!teamPrompt.includes('你是测试员'))
-assert('普通编排提示词不含团队任务板且包含续派指引',
-	!orchestratedPrompt.includes('team_task_*') &&
-	orchestratedPrompt.includes('send_message'))
 
 const toolsListPrompt = presetListText([
 	{ ...preset, id: 'p-tools', tools: ['read', 'web_search'] },
@@ -203,7 +208,7 @@ assert('主会话清单精简展示能力标签（不堆冗余工具全名）',
 	toolsListPrompt.includes('[只读+联网]') &&
 	!toolsListPrompt.includes('（工具：'))
 
-// apply() 通过可选 agentTeams 服务动态切换协同提示词，且异常时安全降级；子智能体不注入清单和编排文案。
+// apply() 无论原生 agentTeams 状态如何均保持统一的主动派单文案；子智能体不注入清单与派单文案。
 {
 	const root = fakeAgent('root')
 	const child = fakeAgent('child', 'subagent')
@@ -213,9 +218,9 @@ assert('主会话清单精简展示能力标签（不堆冗余工具全名）',
 		agentTeams: { isEnabled: (agent) => agent?.id === 'root' || agent?.id === 'child' },
 	})
 	const onText = onHarness.sections[0]?.text({ agent: root }) ?? ''
-	assert('agentTeams 开启时注入协同智能体团队编排文案', onText.includes('编排模式（已启用｜协同智能体团队）'))
+	assert('agentTeams 开启时仅注入精简主动派单文案且不重复任务板规则', onText.includes('## 主动派单') && !onText.includes('team_task_*'))
 	const childText = onHarness.sections[0]?.text({ agent: child }) ?? ''
-	assert('子智能体不注入预设清单与编排提示词', childText === '')
+	assert('子智能体不注入预设清单与主动派单提示词', childText === '')
 
 	const offHarness = applyHarness({
 		presets: [preset],
@@ -223,7 +228,7 @@ assert('主会话清单精简展示能力标签（不堆冗余工具全名）',
 		agentTeams: { isEnabled: () => false },
 	})
 	const offText = offHarness.sections[0]?.text({ agent: root }) ?? ''
-	assert('agentTeams 关闭时注入普通编排文案', offText.includes('## 编排模式（已启用）') && !offText.includes('协同智能体团队'))
+	assert('agentTeams 关闭时注入相同的主动派单文案', offText === onText)
 
 	const errHarness = applyHarness({
 		presets: [preset],
@@ -231,7 +236,7 @@ assert('主会话清单精简展示能力标签（不堆冗余工具全名）',
 		agentTeams: { isEnabled: () => { throw new Error('UNAUTHORIZED') } },
 	})
 	const errText = errHarness.sections[0]?.text({ agent: root }) ?? ''
-	assert('agentTeams 抛错时安全降级为普通编排文案', errText.includes('## 编排模式（已启用）') && !errText.includes('协同智能体团队'))
+	assert('agentTeams 抛错时不受影响且返回相同文案', errText === onText)
 }
 
 // listAvailableModels 从可选 llm 服务读取模型清单与思考强度，单个 provider/模型异常不影响其他。
@@ -689,6 +694,97 @@ assert('无启用预设时仍提示可用 manage_presets 创建预设', emptyPro
 		verifyLandedPresets([{ id: 'a', name: '甲' }], [{ name: '甲', id: 'a' }]) === null)
 	assert('对账能识别真实差异',
 		typeof verifyLandedPresets([{ id: 'a', name: '甲' }], [{ id: 'b', name: '乙' }]) === 'string')
+}
+
+// ── /preset 统一斜杠命令回归 ──────────────────────────────────────────
+{
+	const { registerPresetCommands } = await import('../src/commands.js')
+	const registered = new Map()
+	const dispose = registerPresetCommands(
+		{
+			register: (def) => {
+				registered.set(def.name, def)
+				return () => registered.delete(def.name)
+			},
+		},
+		{
+			readPresets: () => [{ id: 'reviewer', name: '代码审查员' }],
+			readTeams: () => [{ id: 'dev-squad', name: '开发小队' }],
+		},
+	)
+	assert('仅注册统一的 /preset 一个斜杠命令', registered.size === 1 && registered.has('preset'))
+
+	const emptyPreset = registered.get('preset').handler({ rawInput: '   ', agent: { followup: () => {} } })
+	assert('/preset 空参数返回用法提示且不触发模型', emptyPreset.kind === 'error' && emptyPreset.text.includes('/preset'))
+
+	const sent = []
+	const okPreset = registered.get('preset').handler({
+		rawInput: '建一个先调研再开发的团队',
+		attachments: [{ type: 'text', text: 'attach' }],
+		agent: { followup: (msg) => sent.push(msg) },
+	})
+	assert('/preset 传入需求时透传附件并触发主会话按需建预设或团队',
+		okPreset.kind === 'success' && sent.length === 1 && sent[0].role === 'user'
+		&& sent[0].content.length === 2
+		&& sent[0].content[1].text.includes('manage_presets')
+		&& sent[0].content[1].text.includes('save_team')
+		&& sent[0].content[1].text.includes('建一个先调研再开发的团队'))
+
+	dispose()
+	assert('注销清理函数移除 /preset 命令', registered.size === 0)
+}
+
+// ── 思考强度不兼容目标模型时：自动就近降级 + 兜底剥离重试 ──────────────
+{
+	const { pickClosestEffort, resolveCompatibleAgentOptions } = await import('../src/models.js')
+	const { dispatchSingleActivation } = await import('../src/utils.js')
+
+	assert('pickClosestEffort: medium 在 [low, high, max] 中就近选 high',
+		pickClosestEffort('medium', ['low', 'high', 'max']) === 'high')
+	assert('pickClosestEffort: minimal 在 [low, high] 中就近选 low',
+		pickClosestEffort('minimal', ['low', 'high']) === 'low')
+	assert('pickClosestEffort: 模型不支持任何档位时返回 undefined',
+		pickClosestEffort('medium', []) === undefined)
+
+	const fakeCtx = {
+		get: (svc) => (svc === 'llm'
+			? {
+				resolveModelInfo: async () => ({
+					reasoning: { efforts: [{ id: 'low' }, { id: 'high' }, { id: 'max' }], defaultEffort: 'high' },
+				}),
+			}
+			: undefined),
+	}
+	const adapted = await resolveCompatibleAgentOptions(
+		fakeCtx,
+		{ reasoningEffort: 'medium' },
+		{ model: { provider: 'magpie', model: 'kimi-k3' } },
+	)
+	assert('resolveCompatibleAgentOptions 自动把不兼容的 medium 降级为 high', adapted?.reasoningEffort === 'high')
+
+	// 二次兜底：即便拿不到 resolveModelInfo，宿主因 reasoningEffort 报错时自动剥离重试一次
+	const calls = []
+	const retryRes = await dispatchSingleActivation(
+		{
+			get: () => undefined,
+			subagents: {
+				resolveMaxDepth: () => 2,
+				startActivation: async (req) => {
+					calls.push(req.agentOptions)
+					if (req.agentOptions?.reasoningEffort) {
+						throw new Error('Unsupported reasoning_effort "medium" for this model')
+					}
+					return { name: 'researcher-1', childId: 'c-1' }
+				},
+			},
+		},
+		null,
+		{ id: 'researcher', name: '调研员', model: undefined },
+		{ label: '调研员', promptText: 'hi', agentOptions: { reasoningEffort: 'medium' } },
+		{},
+	)
+	assert('宿主因 reasoningEffort 报错时自动剥离重试并成功派发',
+		retryRes.ok === true && calls.length === 2 && calls[0]?.reasoningEffort === 'medium' && calls[1] === undefined)
 }
 
 console.log('done')

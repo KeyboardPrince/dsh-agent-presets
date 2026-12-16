@@ -180,3 +180,85 @@ export function agentOptionsOf(model, reasoningEffort) {
 	}
 	return Object.keys(options).length > 0 ? options : undefined
 }
+
+const EFFORT_RANK = ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max']
+
+/**
+ * 在目标模型实际支持的思考强度列表里，为 requested 挑选最接近的兼容档位。
+ *
+ * - 已在支持列表内：原样返回；
+ * - 目标模型支持列表为空（不支持思考强度）：返回 undefined（自动剥离）；
+ * - 不在列表内：按强弱阶梯挑距离最近的档位（等距时优先偏高一档，如 medium → high）；
+ * - 非标准档位名：优先回退到模型 defaultEffort，否则返回列表首项。
+ */
+export function pickClosestEffort(requested, supportedIds, defaultEffort) {
+	if (typeof requested !== 'string' || requested.trim() === '') return undefined
+	const target = requested.trim()
+	if (!Array.isArray(supportedIds)) return target
+	const clean = supportedIds.filter((x) => typeof x === 'string' && x !== '')
+	if (clean.length === 0) return undefined
+	if (clean.includes(target)) return target
+	const reqRank = EFFORT_RANK.indexOf(target.toLowerCase())
+	if (reqRank >= 0) {
+		let best = null
+		let bestDist = Infinity
+		let bestRank = -1
+		for (const id of clean) {
+			const r = EFFORT_RANK.indexOf(id.toLowerCase())
+			if (r < 0) continue
+			const dist = Math.abs(r - reqRank)
+			if (dist < bestDist || (dist === bestDist && r > bestRank)) {
+				best = id
+				bestDist = dist
+				bestRank = r
+			}
+		}
+		if (best !== null) return best
+	}
+	if (typeof defaultEffort === 'string' && clean.includes(defaultEffort)) return defaultEffort
+	return clean[0]
+}
+
+/** 从父会话对象上尽力读取当前生效的 provider/model（仅用于思考强度兼容探测）。 */
+function inferTargetModelRef(agentOptions, parentAgent) {
+	if (agentOptions?.provider && agentOptions?.model) {
+		return { provider: agentOptions.provider, model: agentOptions.model }
+	}
+	const candidates = [
+		parentAgent?.model,
+		parentAgent?.options,
+		parentAgent?.session?.header?.model,
+		parentAgent?.session?.header,
+	]
+	for (const c of candidates) {
+		if (c && typeof c.provider === 'string' && c.provider && typeof c.model === 'string' && c.model) {
+			return { provider: c.provider, model: c.model }
+		}
+	}
+	return null
+}
+
+/**
+ * 派发前对 `agentOptions.reasoningEffort` 做模型兼容校验与就近降级，
+ * 避免预设写入 `medium` 而在仅支持 `low/high/max` 的模型上直接 `dispatch_failed`。
+ */
+export async function resolveCompatibleAgentOptions(ctx, agentOptions, parentAgent) {
+	if (!agentOptions || typeof agentOptions.reasoningEffort !== 'string' || agentOptions.reasoningEffort === '') {
+		return agentOptions
+	}
+	const llm = ctx?.get?.('llm')
+	if (typeof llm?.resolveModelInfo !== 'function') return agentOptions
+	const ref = inferTargetModelRef(agentOptions, parentAgent)
+	if (!ref) return agentOptions
+	const info = await callWithTimeout(() => llm.resolveModelInfo(ref.provider, ref.model), 1000, null)
+	if (!info || !info.reasoning) return agentOptions
+	const supportedIds = Array.isArray(info.reasoning.efforts)
+		? info.reasoning.efforts.map((e) => (typeof e === 'string' ? e : e?.id)).filter((x) => typeof x === 'string' && x !== '')
+		: []
+	const resolved = pickClosestEffort(agentOptions.reasoningEffort, supportedIds, info.reasoning.defaultEffort)
+	if (resolved === agentOptions.reasoningEffort) return agentOptions
+	const next = { ...agentOptions }
+	if (resolved === undefined) delete next.reasoningEffort
+	else next.reasoningEffort = resolved
+	return Object.keys(next).length > 0 ? next : undefined
+}

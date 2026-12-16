@@ -19,6 +19,7 @@ import { lintPreset } from './linter.js'
 import { applyImportPayload, applyTeamImportPayload, exportPresetPack, inspectImportPayload } from './pack.js'
 import { getStarterTeams, getStarterTemplates } from './starters.js'
 import { buildPresetTeamRefsMap, diagnoseTeamHealth, validateTeam } from './teams.js'
+import { classifyToolCapabilities } from './tools-map.js'
 
 /** 面板调用的唯一路由。 */
 export const PANEL_ROUTE = '/api/agent-presets/presets'
@@ -90,9 +91,10 @@ function createPanelHandler(deps) {
 
 /** 写操作携带 returnState: true 时顺带回传最新可变状态切片，消除客户端二次全量 GET。 */
 const STATE_PATCH_ACTIONS = new Set([
-	'upsert', 'delete', 'setEnabled', 'setPinned',
+	'upsert', 'delete', 'setEnabled', 'batchPatch', 'setPinned',
 	'upsertTeam', 'deleteTeam', 'setTeamEnabled',
-	'setOrchestration', 'applyImport', 'importStarters', 'importStarterTeams',
+	'setOrchestration', 'updateSettings', 'clearTelemetry',
+	'applyImport', 'importStarters', 'importStarterTeams',
 	'rollback', 'restoreTrash', 'purgeTrash',
 ])
 
@@ -128,15 +130,60 @@ function stripPresetPrompt(preset) {
 	}
 }
 
+function readSettings(deps) {
+	const base = {
+		orchestration: deps.getOrchestration() === true,
+		defaultScope: 'user',
+		defaultModel: '',
+		defaultReasoningEffort: '',
+		showUsageStats: true,
+		projectScopedRecent: true,
+	}
+	if (typeof deps.getSettings !== 'function') return base
+	const raw = deps.getSettings()
+	if (!raw || typeof raw !== 'object') return base
+	return {
+		orchestration: typeof raw.orchestration === 'boolean' ? raw.orchestration : base.orchestration,
+		defaultScope: raw.defaultScope === 'workspace' ? 'workspace' : 'user',
+		defaultModel: typeof raw.defaultModel === 'string' ? raw.defaultModel : '',
+		defaultReasoningEffort: typeof raw.defaultReasoningEffort === 'string' ? raw.defaultReasoningEffort : '',
+		showUsageStats: raw.showUsageStats !== false,
+		projectScopedRecent: raw.projectScopedRecent !== false,
+	}
+}
+
+/** 构造极轻量使用统计摘要（仅含计数与最近时间，不含 recentRuns 详情，零体积负担）。 */
+function readUsageSummary(deps) {
+	if (typeof deps.getTelemetry !== 'function') return { totalDispatches: 0, byPreset: {} }
+	const raw = deps.getTelemetry()
+	if (!raw || typeof raw !== 'object') return { totalDispatches: 0, byPreset: {} }
+	const byPreset = {}
+	let totalDispatches = 0
+	for (const [id, item] of Object.entries(raw)) {
+		if (!item || typeof item.dispatches !== 'number' || item.dispatches <= 0) continue
+		totalDispatches += item.dispatches
+		byPreset[id] = {
+			dispatches: item.dispatches,
+			successRate: typeof item.successRate === 'number' ? item.successRate : null,
+			lastUsedAt: item.lastUsedAt || null,
+			stale: item.stale === true,
+		}
+	}
+	return { totalDispatches, byPreset }
+}
+
 /** 构造面板写后增量刷新所需的可变状态切片（不含静态模板、模型、能力与未消费的遥测）。 */
 function buildMutablePanelState(deps, options = {}) {
 	const rawPresets = deps.getPresets()
 	const presets = options.omitPrompt === true ? rawPresets.map(stripPresetPrompt) : rawPresets
 	const teams = typeof deps.getTeams === 'function' ? deps.getTeams() : []
+	const settings = readSettings(deps)
 	return {
 		rev: readRev(deps),
 		presets,
-		orchestration: deps.getOrchestration() === true,
+		orchestration: settings.orchestration,
+		settings,
+		usageSummary: readUsageSummary(deps),
 		presetMeta: typeof deps.getPresetMeta === 'function' ? deps.getPresetMeta() : {},
 		trashCount: readTrashCount(deps),
 		teams,
@@ -210,11 +257,23 @@ async function handleGet(deps, request) {
 		}
 		const allPresets = deps.getPresets()
 		const allTeams = typeof deps.getTeams === 'function' ? deps.getTeams() : []
+		const presetMeta = typeof deps.getPresetMeta === 'function' ? deps.getPresetMeta() : {}
+		const usage = readUsageSummary(deps)
 		const presets = []
 		for (let i = 0; i < allPresets.length; i++) {
 			const p = allPresets[i]
 			if (p.enabled === false) continue
-			presets.push({ id: p.id, name: p.name, description: p.description })
+			const item = {
+				id: p.id,
+				name: p.name,
+				description: p.description,
+				caps: classifyToolCapabilities(p.tools, p.mcp),
+			}
+			if (p.pinned === true) item.pinned = true
+			if (p.model) item.model = p.model
+			if (presetMeta[p.id]?.scope === 'workspace') item.scope = 'workspace'
+			if (usage.byPreset[p.id]?.dispatches > 0) item.dispatches = usage.byPreset[p.id].dispatches
+			presets.push(item)
 		}
 		const teams = []
 		for (let i = 0; i < allTeams.length; i++) {
@@ -228,7 +287,17 @@ async function handleGet(deps, request) {
 				members: Array.isArray(tm.members) ? tm.members.map((m) => ({ presetId: m.presetId })) : [],
 			})
 		}
-		return Response.json({ ok: true, rev, presets, teams })
+		const settings = readSettings(deps)
+		const workspaceKey = typeof deps.getWorkspaceKey === 'function' ? deps.getWorkspaceKey() : ''
+		return Response.json({
+			ok: true,
+			rev,
+			presets,
+			teams,
+			orchestration: settings.orchestration,
+			projectScopedRecent: settings.projectScopedRecent !== false,
+			workspaceKey,
+		})
 	}
 
 	// 3. 面板精简视图：不含死载荷（telemetry/workflows）与重复静态模板，支持 ifRev 短路
@@ -255,6 +324,11 @@ async function handleGet(deps, request) {
 	const availableSkills = typeof deps.listSkills === 'function' ? deps.listSkills() : []
 	const mutable = buildMutablePanelState(deps, { omitPrompt: view === 'panel' })
 
+	const workspaceKey = typeof deps.getWorkspaceKey === 'function' ? deps.getWorkspaceKey() : ''
+	const storageInfo = typeof deps.getStorageInfo === 'function'
+		? deps.getStorageInfo()
+		: { storageMode, userDir: '', workspaceDir: '' }
+
 	if (view === 'panel') {
 		return Response.json({
 			ok: true,
@@ -264,7 +338,9 @@ async function handleGet(deps, request) {
 			platform,
 			capabilities,
 			storageMode,
+			storageInfo,
 			workspaceAvailable,
+			workspaceKey,
 			availableSkills,
 		})
 	}
@@ -344,6 +420,47 @@ const ACTION_HANDLERS = {
 		if (typeof body.enabled !== 'boolean') throw badRequest('setOrchestration 需要布尔 enabled')
 		await deps.writeOrchestration(body.enabled)
 		return {}
+	},
+
+	async updateSettings(deps, body) {
+		if (!body.settings || typeof body.settings !== 'object' || Array.isArray(body.settings)) {
+			throw badRequest('updateSettings 需要 settings 对象')
+		}
+		const patch = {}
+		if (body.settings.orchestration !== undefined) {
+			if (typeof body.settings.orchestration !== 'boolean') throw badRequest('settings.orchestration 必须是布尔值')
+			patch.orchestration = body.settings.orchestration
+		}
+		if (body.settings.defaultScope !== undefined) {
+			if (body.settings.defaultScope !== 'user' && body.settings.defaultScope !== 'workspace') {
+				throw badRequest('settings.defaultScope 必须是 user 或 workspace')
+			}
+			patch.defaultScope = body.settings.defaultScope
+		}
+		if (body.settings.defaultModel !== undefined) {
+			if (typeof body.settings.defaultModel !== 'string') throw badRequest('settings.defaultModel 必须是字符串')
+			patch.defaultModel = body.settings.defaultModel.trim()
+		}
+		if (body.settings.defaultReasoningEffort !== undefined) {
+			if (typeof body.settings.defaultReasoningEffort !== 'string') throw badRequest('settings.defaultReasoningEffort 必须是字符串')
+			patch.defaultReasoningEffort = body.settings.defaultReasoningEffort.trim()
+		}
+		if (body.settings.showUsageStats !== undefined) {
+			if (typeof body.settings.showUsageStats !== 'boolean') throw badRequest('settings.showUsageStats 必须是布尔值')
+			patch.showUsageStats = body.settings.showUsageStats
+		}
+		if (body.settings.projectScopedRecent !== undefined) {
+			if (typeof body.settings.projectScopedRecent !== 'boolean') throw badRequest('settings.projectScopedRecent 必须是布尔值')
+			patch.projectScopedRecent = body.settings.projectScopedRecent
+		}
+		if (typeof deps.writeSettings === 'function') {
+			const settings = await deps.writeSettings(patch)
+			return { settings }
+		}
+		if (typeof patch.orchestration === 'boolean' && typeof deps.writeOrchestration === 'function') {
+			await deps.writeOrchestration(patch.orchestration)
+		}
+		return { settings: readSettings(deps) }
 	},
 
 	async setPinned(deps, body) {
@@ -727,6 +844,10 @@ const ACTION_HANDLERS = {
 	async setEnabled(deps, body) {
 		return writePresetsAction(deps, body)
 	},
+
+	async batchPatch(deps, body) {
+		return writePresetsAction(deps, body)
+	},
 }
 
 /**
@@ -765,7 +886,38 @@ function applyAction(current, body) {
 		// 只改 enabled，其余字段原样带过去；顺序不变，面板不会因为批量操作乱跳。
 		return current.map((preset) => (idSet.has(preset.id) ? { ...preset, enabled: body.enabled } : preset))
 	}
-	if (body.action !== 'upsert') throw badRequest('action 只支持 upsert / delete / setEnabled')
+	if (body.action === 'batchPatch') {
+		const ids = requireIdList(body.ids, 'batchPatch')
+		const hasModel = body.model !== undefined
+		const hasEffort = body.reasoningEffort !== undefined
+		if (!hasModel && !hasEffort) throw badRequest('batchPatch 至少需要提供 model 或 reasoningEffort')
+		if (hasModel && typeof body.model !== 'string') throw badRequest('batchPatch 的 model 必须是字符串')
+		if (hasEffort && typeof body.reasoningEffort !== 'string') throw badRequest('batchPatch 的 reasoningEffort 必须是字符串')
+		const curIds = new Set(current.map((p) => p.id))
+		const idSet = new Set(ids)
+		const missing = ids.filter((id) => !curIds.has(id))
+		if (missing.length > 0) throw badRequest(`batchPatch 找不到预设：${missing.join(', ')}`)
+		return current.map((preset) => {
+			if (!idSet.has(preset.id)) return preset
+			const next = { ...preset }
+			if (hasModel) {
+				const m = body.model.trim()
+				if (m === '') delete next.model
+				else next.model = m
+			}
+			if (hasEffort) {
+				const e = body.reasoningEffort.trim()
+				if (e === '') delete next.reasoningEffort
+				else next.reasoningEffort = e
+			}
+			const checked = validatePreset(next, new Set())
+			if (checked.issues) {
+				throw badRequest(checked.issues.map((issue) => '预设校验失败：' + issue.message).join('；'))
+			}
+			return checked.value
+		})
+	}
+	if (body.action !== 'upsert') throw badRequest('action 只支持 upsert / delete / setEnabled / batchPatch')
 	if (!body.preset || typeof body.preset !== 'object') throw badRequest('upsert 需要 preset 对象')
 	// originalId：编辑已有预设时的原 ID；显式传 null 表示“新建”。
 	// 新建时手填已有 ID 必须撞名被拒，绝不能按 id 静默覆盖旧行。

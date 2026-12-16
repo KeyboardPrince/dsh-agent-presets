@@ -5,6 +5,9 @@
  */
 
 import { presetKey } from './tools-map.js'
+import { resolveCompatibleAgentOptions } from './models.js'
+
+const EFFORT_ERROR_RE = /reasoning[\s_-]*effort|unsupported[\s\w]*effort|invalid[\s\w]*effort/i
 
 /** 键序无关的稳定序列化，用于精准比对对象内容是否发生变化（避免键顺序差异造成误报）。 */
 export function stableStringify(value) {
@@ -33,7 +36,8 @@ export async function dispatchSingleActivation(ctx, telemetry, preset, compiled,
 	const exec = options.exec
 	const model = options.model !== undefined ? options.model : preset.model
 	const registrar = options.registrar
-	const runActivation = () => ctx.subagents.startActivation({
+	const effectiveAgentOptions = await resolveCompatibleAgentOptions(ctx, compiled.agentOptions, exec?.agent)
+	const startWith = (agentOptions) => ctx.subagents.startActivation({
 		provider: 'spawn',
 		label: compiled.label,
 		prompt: [{ type: 'text', text: compiled.promptText }],
@@ -42,8 +46,23 @@ export async function dispatchSingleActivation(ctx, telemetry, preset, compiled,
 		delivery: 'parent',
 		maxDepth: ctx.subagents.resolveMaxDepth(),
 		agentPreset: presetKey(preset.id),
-		agentOptions: compiled.agentOptions,
+		agentOptions,
 	})
+	const runActivation = async () => {
+		try {
+			return await startWith(effectiveAgentOptions)
+		} catch (error) {
+			// 二次兜底：若目标模型未暴露 resolveModelInfo 但宿主仍因 reasoningEffort 不兼容拒绝，
+			// 自动剥离 reasoningEffort 重试一次，绝不让档位差异把正常派发直接打挂。
+			const msg = String(error?.message ?? error)
+			if (effectiveAgentOptions?.reasoningEffort && EFFORT_ERROR_RE.test(msg)) {
+				const fallbackOpts = { ...effectiveAgentOptions }
+				delete fallbackOpts.reasoningEffort
+				return await startWith(Object.keys(fallbackOpts).length > 0 ? fallbackOpts : undefined)
+			}
+			throw error
+		}
+	}
 	try {
 		const activation = typeof registrar?.withRegistered === 'function'
 			? await registrar.withRegistered(preset, runActivation, exec?.agent)

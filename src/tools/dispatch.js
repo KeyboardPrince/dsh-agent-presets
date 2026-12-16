@@ -31,7 +31,7 @@ export function buildDispatchTool(ctx, presetsOrGetter, telemetry, registrar) {
 			task_scope: {
 				type: 'string',
 				required: true,
-				description: '具体任务范围与目标（须自包含）。',
+				description: '具体任务目标、边界与验收标准（须自包含）。',
 			},
 			context: {
 				type: 'string',

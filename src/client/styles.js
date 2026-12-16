@@ -144,6 +144,7 @@ const CSS = `
   color: var(--dsw-alias-label-secondary);
 }
 .af-orch-inline {
+  position: relative;
   display: inline-flex;
   align-items: center;
   gap: 8px;
@@ -157,6 +158,34 @@ const CSS = `
   line-height: 20px;
   color: var(--dsw-alias-label-secondary);
   cursor: default;
+}
+.af-orch-tooltip {
+  position: absolute;
+  top: calc(100% + 2px);
+  right: 0;
+  z-index: 100;
+  width: max-content;
+  max-width: min(260px, calc(100vw - 32px));
+  padding: 8px 10px;
+  border-radius: var(--dsw-radius-sm, 8px);
+  border: .5px solid var(--dsw-alias-border-primary);
+  background: var(--dsw-alias-bg-layer-2, var(--dsw-alias-bg-secondary));
+  color: var(--dsw-alias-label-primary);
+  font-size: 12px;
+  line-height: 18px;
+  font-weight: 400;
+  white-space: normal;
+  word-break: break-word;
+  text-align: left;
+  pointer-events: none;
+  opacity: 0;
+  visibility: hidden;
+  transition: opacity var(--dsh-plugin-motion) var(--dsh-plugin-ease);
+}
+.af-orch-inline:hover .af-orch-tooltip,
+.af-orch-inline:focus-within .af-orch-tooltip {
+  opacity: 1;
+  visibility: visible;
 }
 
 /* 按钮（5.1）：无过渡，禁用 opacity .4 */
@@ -1771,12 +1800,91 @@ const CSS = `
   display: flex;
   flex-direction: column;
   gap: 2px;
+  overflow: hidden;
 }
 .af-composer-head {
   display: flex;
   flex-direction: column;
   gap: 6px;
   padding: 4px;
+  flex-shrink: 0;
+}
+.af-composer-list {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.af-menu-item-active {
+  background: var(--dsw-alias-interactive-bg-hover);
+}
+.af-composer-row-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  min-width: 0;
+}
+.af-composer-row-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.af-composer-badges {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+.af-composer-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 0 5px;
+  height: 18px;
+  border-radius: var(--dsw-radius-xs, 4px);
+  border: .5px solid var(--dsw-alias-border-primary);
+  background: var(--dsw-alias-bg-layer-2, var(--dsw-alias-bg-secondary));
+  color: var(--dsw-alias-label-secondary);
+  font-size: 11px;
+  line-height: 16px;
+  white-space: nowrap;
+}
+.af-composer-badge-model {
+  max-width: 96px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--dsw-alias-label-tertiary);
+}
+.af-composer-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 2px;
+  padding: 6px 8px 4px;
+  border-top: .5px solid var(--dsw-alias-border-primary);
+  flex-shrink: 0;
+}
+.af-composer-kbd {
+  font-size: 11px;
+  line-height: 16px;
+  color: var(--dsw-alias-label-tertiary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.af-composer-orch {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+.af-composer-orch-label {
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--dsw-alias-label-secondary);
 }
 
 .af-editor-footer {
@@ -1810,6 +1918,91 @@ const CSS = `
   .af-starter-options {
     grid-template-columns: 1fr;
   }
+}
+.af-settings-section {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px 14px;
+  border-radius: var(--dsw-radius-md, 12px);
+  background: var(--dsw-alias-bg-layer-2);
+  border: .5px solid var(--dsw-alias-border-l4);
+}
+.af-settings-section-title {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 18px;
+  color: var(--dsw-alias-label-secondary);
+}
+.af-settings-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.af-settings-row-info {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.af-settings-row-title {
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 18px;
+  color: var(--dsw-alias-label-primary);
+}
+.af-settings-row-desc {
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--dsw-alias-label-tertiary);
+}
+.af-settings-path {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 8px;
+  border-radius: var(--dsw-radius-sm, 8px);
+  background: var(--dsw-alias-bg-layer-3);
+}
+.af-settings-path-text {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 11px;
+  line-height: 16px;
+  color: var(--dsw-alias-label-secondary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+.af-usage-stale {
+  display: inline-flex;
+  align-items: center;
+  padding: 0 5px;
+  height: 16px;
+  margin-left: 6px;
+  border-radius: var(--dsw-radius-xs, 4px);
+  font-size: 11px;
+  line-height: 16px;
+  color: var(--dsw-alias-label-tertiary);
+  background: var(--dsw-alias-bg-module-platform);
+}
+.af-usage-warn {
+  display: inline-flex;
+  align-items: center;
+  padding: 0 5px;
+  height: 16px;
+  margin-left: 6px;
+  border-radius: var(--dsw-radius-xs, 4px);
+  font-size: 11px;
+  line-height: 16px;
+  color: var(--dsw-alias-state-warn, var(--dsw-alias-label-secondary));
+  background: var(--dsw-alias-bg-module-platform);
+}
+.af-composer-badge-project {
+  color: var(--dsh-plugin-accent);
 }
 @media (width <= 640px) {
   .af-grid-2, .af-roster-inputs {

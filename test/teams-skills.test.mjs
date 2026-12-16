@@ -410,12 +410,13 @@ try {
 			failedRun.launched[0].code === 'missing_vars' &&
 			spawns.length === spawnsBefore)
 
-		// 5 条高信号编排提示词 + 可用预设团队清单
+		// 3 条高信号主动派单提示词 + 可用预设团队清单（不再复述宿主原生任务板规则）
 		const promptText = presetListText(presets, true, { teamMode: true, teams })
-		assert('主会话提示词包含精炼 5 条编排规则与预设团队清单',
+		assert('主会话提示词包含精炼 3 条主动派单规则与预设团队清单',
+			promptText.includes('## 主动派单') &&
 			promptText.includes('1. 分流：') &&
 			promptText.includes('dispatch_preset_team') &&
-			promptText.includes('5. 协同原生智能体团队') &&
+			!promptText.includes('team_task_*') &&
 			promptText.includes('## 可用预设团队') &&
 			promptText.includes('audit-team｜体检团'))
 

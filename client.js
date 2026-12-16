@@ -52,10 +52,10 @@ window.__ModuleLoader__.load({
 				newTeam: '新建团队',
 				packBtn: '导入 / 导出',
 				trashBtn: '回收站（{n}）',
-				orchLabel: '编排模式',
-				orchTooltip: '开启后主会话担任大管家：小事直做、复杂任务自动拆单或拉起预设团队并行协作，兼容 DSH 原生智能体团队。',
-				orchToastOn: '已开启编排模式',
-				orchToastOff: '已关闭编排模式',
+				orchLabel: '主动派单',
+				orchTooltip: '默认关闭（仅在点名或独立专项任务时派发）。开启后，遇到复杂任务主会话会更积极地拆给你的预设和团队，不自己硬扛。',
+				orchToastOn: '已开启主动派单',
+				orchToastOff: '已关闭主动派单',
 				retry: '重试',
 				filterAll: '全部',
 				filterEnabled: '已启用',
@@ -239,6 +239,14 @@ window.__ModuleLoader__.load({
 				composerTeamPrefix: '请调用预设团队「{name}」（{id}）协作处理以下任务：',
 				composerInsertedToast: '已填入召唤指令：{name}',
 				composerCopiedToast: '已复制召唤指令（Ctrl+V 粘贴）：{name}',
+				composerKbdHint: '↑↓ 选 · 回车填入 · Tab 切换',
+				bulkEditModelBtn: '换模型 / 思考',
+				bulkEditTitle: '批量修改模型与思考强度（已选 {n} 项）',
+				bulkKeepUnchanged: '保持原样不修改',
+				bulkEffortInherit: '清空（跟随默认）',
+				bulkApplyBtn: '应用到 {n} 项',
+				bulkPatchedToast: '已批量更新 {n} 项预设',
+				bulkPatchNoChange: '请至少修改模型或思考强度其中一项',
 				starterBtn: '模板库',
 				starterOpenBtn: '从模板库导入',
 				starterTitle: '模板库 · 精选子智能体模板',
@@ -293,6 +301,44 @@ window.__ModuleLoader__.load({
 				starterTeamImportBtn: '导入所选团队（{n}）',
 				starterTeamImportedToast: '团队导入完成：成功 {p} 个，跳过 {s} 个，自动补齐 {a} 个子智能体',
 				starterTeamOpenBtn: '从模板库导入团队',
+				settingsBtn: '插件设置',
+				settingsTitle: '插件设置',
+				settingsSave: '保存设置',
+				settingsSavedToast: '设置已保存',
+				settingsSectionBehavior: '派单与使用习惯',
+				settingsSectionDefaults: '新建预设默认值',
+				settingsSectionStats: '使用统计',
+				settingsSectionStorage: '存储与目录',
+				settingsDefaultScope: '默认保存位置',
+				settingsDefaultScopeHint: '新建子智能体时默认选中的保存位置。',
+				settingsDefaultModel: '新预设默认模型',
+				settingsDefaultEffort: '新预设默认思考强度',
+				settingsShowUsage: '在列表显示使用次数',
+				settingsShowUsageHint: '展示每个预设的派发次数和长期未用标记，方便清理吃灰预设。',
+				settingsProjectRecent: '按当前项目记住常用预设',
+				settingsProjectRecentHint: '开启后，不同项目的聊天框快捷点将会各自记住该项目的常用预设。',
+				settingsStatsSummary: '已记录 {n} 次派发',
+				settingsStatsClear: '清空统计',
+				settingsStatsClearedToast: '使用统计已清空',
+				settingsStorageModeLabel: '当前存储模式',
+				settingsUserDirLabel: '全局预设目录',
+				settingsWorkspaceDirLabel: '当前项目目录',
+				settingsNotAvailable: '未挂载',
+				settingsCopyPath: '复制路径',
+				settingsPathCopied: '路径已复制',
+				sortLabel: '排序方式',
+				sortDefault: '默认',
+				sortMostUsed: '最常用',
+				sortRecent: '最近使用',
+				usageCount: '已用 {n} 次',
+				usageStale: '30天未用',
+				usageLowRate: '成功率 {r}%',
+				workspaceBadge: '本项目',
+				modelEffortsTag: '档位: {list}',
+				modelEffortsNoneTag: '无思考档位',
+				fieldEffortSupported: '该模型支持档位：{list}',
+				fieldEffortSupportedDef: '该模型支持档位：{list}（默认 {def}）',
+				fieldEffortInheritHint: '按主会话模型自动适配（本机可见档位：{list}；不兼容时自动降级）',
 			},
 			en: {
 				sidebarLabel: 'Agent Presets',
@@ -304,10 +350,10 @@ window.__ModuleLoader__.load({
 				newTeam: 'New Team',
 				packBtn: 'Import / Export',
 				trashBtn: 'Trash ({n})',
-				orchLabel: 'Orchestration',
-				orchTooltip: 'Main session acts as orchestrator: handles small tasks directly, dispatches presets or teams in parallel for complex work, and coordinates with native Agent Teams.',
-				orchToastOn: 'Orchestration enabled',
-				orchToastOff: 'Orchestration disabled',
+				orchLabel: 'Auto-Dispatch',
+				orchTooltip: 'Off by default (dispatches when named or for isolated specialist work). When on, the main session proactively delegates complex tasks to your presets and teams.',
+				orchToastOn: 'Auto-Dispatch enabled',
+				orchToastOff: 'Auto-Dispatch disabled',
 				retry: 'Retry',
 				filterAll: 'All',
 				filterEnabled: 'Enabled',
@@ -491,6 +537,14 @@ window.__ModuleLoader__.load({
 				composerTeamPrefix: 'Dispatch preset team "{name}" ({id}) for this task: ',
 				composerInsertedToast: 'Inserted summon prompt: {name}',
 				composerCopiedToast: 'Copied summon prompt (paste with Ctrl+V): {name}',
+				composerKbdHint: '↑↓ Select · Enter · Tab',
+				bulkEditModelBtn: 'Model / Effort',
+				bulkEditTitle: 'Batch update model & effort ({n} selected)',
+				bulkKeepUnchanged: 'Keep unchanged',
+				bulkEffortInherit: 'Clear (use default)',
+				bulkApplyBtn: 'Apply to {n}',
+				bulkPatchedToast: 'Updated {n} presets',
+				bulkPatchNoChange: 'Change at least model or reasoning effort first',
 				starterBtn: 'Template Gallery',
 				starterOpenBtn: 'Browse Templates',
 				starterTitle: 'Template Gallery · Starter Subagents',
@@ -545,6 +599,44 @@ window.__ModuleLoader__.load({
 				starterTeamImportBtn: 'Import selected teams ({n})',
 				starterTeamImportedToast: 'Teams imported: {p} added, {s} skipped, {a} subagents auto-filled',
 				starterTeamOpenBtn: 'Browse Team Templates',
+				settingsBtn: 'Settings',
+				settingsTitle: 'Plugin Settings',
+				settingsSave: 'Save Settings',
+				settingsSavedToast: 'Settings saved',
+				settingsSectionBehavior: 'Dispatch & Habits',
+				settingsSectionDefaults: 'New Preset Defaults',
+				settingsSectionStats: 'Usage Statistics',
+				settingsSectionStorage: 'Storage & Paths',
+				settingsDefaultScope: 'Default save location',
+				settingsDefaultScopeHint: 'Pre-selected scope when creating a new subagent preset.',
+				settingsDefaultModel: 'Default model for new presets',
+				settingsDefaultEffort: 'Default reasoning effort',
+				settingsShowUsage: 'Show usage counts in list',
+				settingsShowUsageHint: 'Display dispatch counts and 30-day inactive markers to spot unused presets.',
+				settingsProjectRecent: 'Remember recent presets per project',
+				settingsProjectRecentHint: 'Keep separate composer quick-pick recents for each workspace project.',
+				settingsStatsSummary: '{n} dispatches recorded',
+				settingsStatsClear: 'Clear stats',
+				settingsStatsClearedToast: 'Usage statistics cleared',
+				settingsStorageModeLabel: 'Storage mode',
+				settingsUserDirLabel: 'Global presets folder',
+				settingsWorkspaceDirLabel: 'Workspace presets folder',
+				settingsNotAvailable: 'Not mounted',
+				settingsCopyPath: 'Copy path',
+				settingsPathCopied: 'Path copied',
+				sortLabel: 'Sort order',
+				sortDefault: 'Default',
+				sortMostUsed: 'Most used',
+				sortRecent: 'Recent',
+				usageCount: 'Used {n}x',
+				usageStale: 'Inactive 30d',
+				usageLowRate: '{r}% ok',
+				workspaceBadge: 'Project',
+				modelEffortsTag: 'Effort: {list}',
+				modelEffortsNoneTag: 'No effort tiers',
+				fieldEffortSupported: 'Supported tiers: {list}',
+				fieldEffortSupportedDef: 'Supported tiers: {list} (default {def})',
+				fieldEffortInheritHint: 'Follows main model (available tiers: {list}; auto-downgrades if unsupported)',
 			},
 		}
 
@@ -705,6 +797,7 @@ window.__ModuleLoader__.load({
 		  color: var(--dsw-alias-label-secondary);
 		}
 		.af-orch-inline {
+		  position: relative;
 		  display: inline-flex;
 		  align-items: center;
 		  gap: 8px;
@@ -718,6 +811,34 @@ window.__ModuleLoader__.load({
 		  line-height: 20px;
 		  color: var(--dsw-alias-label-secondary);
 		  cursor: default;
+		}
+		.af-orch-tooltip {
+		  position: absolute;
+		  top: calc(100% + 2px);
+		  right: 0;
+		  z-index: 100;
+		  width: max-content;
+		  max-width: min(260px, calc(100vw - 32px));
+		  padding: 8px 10px;
+		  border-radius: var(--dsw-radius-sm, 8px);
+		  border: .5px solid var(--dsw-alias-border-primary);
+		  background: var(--dsw-alias-bg-layer-2, var(--dsw-alias-bg-secondary));
+		  color: var(--dsw-alias-label-primary);
+		  font-size: 12px;
+		  line-height: 18px;
+		  font-weight: 400;
+		  white-space: normal;
+		  word-break: break-word;
+		  text-align: left;
+		  pointer-events: none;
+		  opacity: 0;
+		  visibility: hidden;
+		  transition: opacity var(--dsh-plugin-motion) var(--dsh-plugin-ease);
+		}
+		.af-orch-inline:hover .af-orch-tooltip,
+		.af-orch-inline:focus-within .af-orch-tooltip {
+		  opacity: 1;
+		  visibility: visible;
 		}
 
 		/* 按钮（5.1）：无过渡，禁用 opacity .4 */
@@ -2332,12 +2453,91 @@ window.__ModuleLoader__.load({
 		  display: flex;
 		  flex-direction: column;
 		  gap: 2px;
+		  overflow: hidden;
 		}
 		.af-composer-head {
 		  display: flex;
 		  flex-direction: column;
 		  gap: 6px;
 		  padding: 4px;
+		  flex-shrink: 0;
+		}
+		.af-composer-list {
+		  flex: 1 1 auto;
+		  min-height: 0;
+		  overflow-y: auto;
+		  display: flex;
+		  flex-direction: column;
+		  gap: 2px;
+		}
+		.af-menu-item-active {
+		  background: var(--dsw-alias-interactive-bg-hover);
+		}
+		.af-composer-row-top {
+		  display: flex;
+		  align-items: center;
+		  justify-content: space-between;
+		  gap: 6px;
+		  min-width: 0;
+		}
+		.af-composer-row-name {
+		  overflow: hidden;
+		  text-overflow: ellipsis;
+		  white-space: nowrap;
+		}
+		.af-composer-badges {
+		  display: inline-flex;
+		  align-items: center;
+		  gap: 4px;
+		  flex-shrink: 0;
+		}
+		.af-composer-badge {
+		  display: inline-flex;
+		  align-items: center;
+		  padding: 0 5px;
+		  height: 18px;
+		  border-radius: var(--dsw-radius-xs, 4px);
+		  border: .5px solid var(--dsw-alias-border-primary);
+		  background: var(--dsw-alias-bg-layer-2, var(--dsw-alias-bg-secondary));
+		  color: var(--dsw-alias-label-secondary);
+		  font-size: 11px;
+		  line-height: 16px;
+		  white-space: nowrap;
+		}
+		.af-composer-badge-model {
+		  max-width: 96px;
+		  overflow: hidden;
+		  text-overflow: ellipsis;
+		  color: var(--dsw-alias-label-tertiary);
+		}
+		.af-composer-footer {
+		  display: flex;
+		  align-items: center;
+		  justify-content: space-between;
+		  gap: 8px;
+		  margin-top: 2px;
+		  padding: 6px 8px 4px;
+		  border-top: .5px solid var(--dsw-alias-border-primary);
+		  flex-shrink: 0;
+		}
+		.af-composer-kbd {
+		  font-size: 11px;
+		  line-height: 16px;
+		  color: var(--dsw-alias-label-tertiary);
+		  white-space: nowrap;
+		  overflow: hidden;
+		  text-overflow: ellipsis;
+		}
+		.af-composer-orch {
+		  display: inline-flex;
+		  align-items: center;
+		  gap: 6px;
+		  flex-shrink: 0;
+		}
+		.af-composer-orch-label {
+		  font-size: 12px;
+		  line-height: 18px;
+		  color: var(--dsw-alias-label-secondary);
 		}
 
 		.af-editor-footer {
@@ -2371,6 +2571,91 @@ window.__ModuleLoader__.load({
 		  .af-starter-options {
 		    grid-template-columns: 1fr;
 		  }
+		}
+		.af-settings-section {
+		  display: flex;
+		  flex-direction: column;
+		  gap: 10px;
+		  padding: 12px 14px;
+		  border-radius: var(--dsw-radius-md, 12px);
+		  background: var(--dsw-alias-bg-layer-2);
+		  border: .5px solid var(--dsw-alias-border-l4);
+		}
+		.af-settings-section-title {
+		  margin: 0;
+		  font-size: 12px;
+		  font-weight: 600;
+		  line-height: 18px;
+		  color: var(--dsw-alias-label-secondary);
+		}
+		.af-settings-row {
+		  display: flex;
+		  align-items: center;
+		  justify-content: space-between;
+		  gap: 12px;
+		}
+		.af-settings-row-info {
+		  display: flex;
+		  flex-direction: column;
+		  gap: 2px;
+		  min-width: 0;
+		}
+		.af-settings-row-title {
+		  font-size: 13px;
+		  font-weight: 500;
+		  line-height: 18px;
+		  color: var(--dsw-alias-label-primary);
+		}
+		.af-settings-row-desc {
+		  font-size: 12px;
+		  line-height: 16px;
+		  color: var(--dsw-alias-label-tertiary);
+		}
+		.af-settings-path {
+		  display: flex;
+		  align-items: center;
+		  justify-content: space-between;
+		  gap: 8px;
+		  padding: 6px 8px;
+		  border-radius: var(--dsw-radius-sm, 8px);
+		  background: var(--dsw-alias-bg-layer-3);
+		}
+		.af-settings-path-text {
+		  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+		  font-size: 11px;
+		  line-height: 16px;
+		  color: var(--dsw-alias-label-secondary);
+		  overflow: hidden;
+		  text-overflow: ellipsis;
+		  white-space: nowrap;
+		  min-width: 0;
+		}
+		.af-usage-stale {
+		  display: inline-flex;
+		  align-items: center;
+		  padding: 0 5px;
+		  height: 16px;
+		  margin-left: 6px;
+		  border-radius: var(--dsw-radius-xs, 4px);
+		  font-size: 11px;
+		  line-height: 16px;
+		  color: var(--dsw-alias-label-tertiary);
+		  background: var(--dsw-alias-bg-module-platform);
+		}
+		.af-usage-warn {
+		  display: inline-flex;
+		  align-items: center;
+		  padding: 0 5px;
+		  height: 16px;
+		  margin-left: 6px;
+		  border-radius: var(--dsw-radius-xs, 4px);
+		  font-size: 11px;
+		  line-height: 16px;
+		  color: var(--dsw-alias-state-warn, var(--dsw-alias-label-secondary));
+		  background: var(--dsw-alias-bg-module-platform);
+		}
+		.af-composer-badge-project {
+		  color: var(--dsh-plugin-accent);
 		}
 		@media (width <= 640px) {
 		  .af-grid-2, .af-roster-inputs {
@@ -2835,6 +3120,63 @@ window.__ModuleLoader__.load({
 			}
 		}
 
+		function collectEffortIds(efforts) {
+			if (!Array.isArray(efforts) || efforts.length === 0) return []
+			const out = []
+			const seen = new Set()
+			for (const e of efforts) {
+				const id = typeof e === 'string' ? e : (e && typeof e.id === 'string' ? e.id : '')
+				if (!id || seen.has(id)) continue
+				seen.add(id)
+				out.push(id)
+			}
+			return out
+		}
+
+		function formatModelSub(m) {
+			if (!m) return ''
+			const ids = collectEffortIds(m.reasoningEfforts)
+			const tag = ids.length > 0 ? t('modelEffortsTag', { list: ids.join('/') }) : t('modelEffortsNoneTag')
+			return m.value + ' · ' + tag
+		}
+
+		function formatEffortHint(selectedModel, unionEfforts) {
+			if (selectedModel) {
+				const ids = collectEffortIds(selectedModel.reasoningEfforts)
+				if (ids.length === 0) return t('fieldEffortNone')
+				if (selectedModel.defaultReasoningEffort) {
+					return t('fieldEffortSupportedDef', { list: ids.join(' / '), def: selectedModel.defaultReasoningEffort })
+				}
+				return t('fieldEffortSupported', { list: ids.join(' / ') })
+			}
+			const uIds = collectEffortIds(unionEfforts)
+			if (uIds.length > 0) return t('fieldEffortInheritHint', { list: uIds.join(' / ') })
+			return t('fieldEffortHint')
+		}
+
+		async function copyText(text) {
+			if (typeof navigator !== 'undefined' && navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+				try {
+					await navigator.clipboard.writeText(text)
+					return true
+				} catch { /* fallback below */ }
+			}
+			try {
+				if (typeof document !== 'undefined') {
+					const ta = document.createElement('textarea')
+					ta.value = text
+					ta.style.position = 'fixed'
+					ta.style.opacity = '0'
+					document.body.appendChild(ta)
+					ta.select()
+					document.execCommand('copy')
+					document.body.removeChild(ta)
+					return true
+				}
+			} catch { /* ignore */ }
+			return false
+		}
+
 		// ── components.js ─────────────────────────────────────────────
 		/** 统一线条图标集（1.75 线宽，chevron / menuCheck 对齐宿主 5.5 规格）。 */
 		function Icon(props) {
@@ -2918,6 +3260,11 @@ window.__ModuleLoader__.load({
 					return h('svg', common,
 						h('circle', { cx: 12, cy: 12, r: 9 }),
 						h('path', { d: 'M12 8v4M12 16h.01' }),
+					)
+				case 'settings':
+					return h('svg', common,
+						h('circle', { cx: 12, cy: 12, r: 3 }),
+						h('path', { d: 'M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z' }),
 					)
 				case 'bot':
 				default:
@@ -3500,13 +3847,13 @@ window.__ModuleLoader__.load({
 				modelGroups.length > 1
 					? modelGroups.map((g) => ({
 						label: g.providerName,
-						items: g.models.map((m) => ({ value: m.value, label: m.label, sub: m.value })),
+						items: g.models.map((m) => ({ value: m.value, label: m.label, sub: formatModelSub(m) })),
 					}))
 					: [{
 						label: '',
-						items: availableModels.map((m) => ({ value: m.value, label: m.label, sub: m.value })),
+						items: availableModels.map((m) => ({ value: m.value, label: m.label, sub: formatModelSub(m) })),
 					}]
-			), [modelGroups, availableModels])
+			), [modelGroups, availableModels, lang])
 
 			const unionEfforts = useMemo(() => collectUnionEfforts(availableModels), [availableModels])
 			const baseEfforts = selectedModel ? (selectedModel.reasoningEfforts || []) : unionEfforts
@@ -3742,7 +4089,7 @@ window.__ModuleLoader__.load({
 							),
 							h(Field, {
 								label: t('fieldEffort'),
-								hint: effortDisabled && !busy ? t('fieldEffortNone') : t('fieldEffortHint'),
+								hint: formatEffortHint(selectedModel, unionEfforts),
 							},
 								h(OptionSelect, {
 									value: draft.reasoningEffort || '',
@@ -4477,6 +4824,61 @@ window.__ModuleLoader__.load({
 			return 'failed'
 		}
 
+		const COMPOSER_RECENT_KEY = 'dsh-agent-presets:composer-recent'
+
+		function hashWorkspaceKey(str) {
+			let h = 2166136261
+			for (let i = 0; i < str.length; i++) {
+				h ^= str.charCodeAt(i)
+				h = Math.imul(h, 16777619)
+			}
+			return (h >>> 0).toString(36)
+		}
+
+		function composerRecentKey(workspaceKey, projectScoped) {
+			if (projectScoped !== false && workspaceKey) {
+				return COMPOSER_RECENT_KEY + ':' + hashWorkspaceKey(workspaceKey)
+			}
+			return COMPOSER_RECENT_KEY
+		}
+
+		function readComposerRecent(workspaceKey, projectScoped) {
+			try {
+				if (typeof localStorage === 'undefined') return { presets: [], teams: [] }
+				const key = composerRecentKey(workspaceKey, projectScoped)
+				const raw = localStorage.getItem(key)
+				if (!raw) return { presets: [], teams: [] }
+				const parsed = JSON.parse(raw)
+				return {
+					presets: Array.isArray(parsed?.presets) ? parsed.presets.filter((x) => typeof x === 'string') : [],
+					teams: Array.isArray(parsed?.teams) ? parsed.teams.filter((x) => typeof x === 'string') : [],
+				}
+			} catch {
+				return { presets: [], teams: [] }
+			}
+		}
+
+		function recordComposerRecent(kind, id, workspaceKey, projectScoped) {
+			try {
+				if (typeof localStorage === 'undefined' || !id) return
+				const key = composerRecentKey(workspaceKey, projectScoped)
+				const cur = readComposerRecent(workspaceKey, projectScoped)
+				const list = cur[kind] || []
+				const next = [id, ...list.filter((x) => x !== id)].slice(0, 12)
+				cur[kind] = next
+				localStorage.setItem(key, JSON.stringify(cur))
+				return cur
+			} catch {
+				return null
+			}
+		}
+
+		function shortModelName(model) {
+			if (!model || typeof model !== 'string') return ''
+			const parts = model.split('/')
+			return parts[parts.length - 1] || model
+		}
+
 		function ComposerPicker(props) {
 			useStyle()
 			const [open, setOpen] = useState(false)
@@ -4485,11 +4887,18 @@ window.__ModuleLoader__.load({
 			const [query, setQuery] = useState('')
 			const [presets, setPresets] = useState([])
 			const [teams, setTeams] = useState([])
+			const [orchestration, setOrchestration] = useState(false)
+			const [orchBusy, setOrchBusy] = useState(false)
+			const [workspaceKey, setWorkspaceKey] = useState('')
+			const [projectScopedRecent, setProjectScopedRecent] = useState(true)
+			const [recent, setRecent] = useState(() => readComposerRecent('', true))
+			const [activeIdx, setActiveIdx] = useState(0)
 			const [menuPos, setMenuPos] = useState(null)
 			const [toast, setToast] = useState(null)
 			const wrapRef = useRef(null)
 			const btnRef = useRef(null)
 			const menuRef = useRef(null)
+			const listRef = useRef(null)
 			const searchRef = useRef(null)
 			const toastSeq = useRef(0)
 			const revRef = useRef(null)
@@ -4512,12 +4921,35 @@ window.__ModuleLoader__.load({
 					hasLoadedRef.current = true
 					setPresets((data.presets || []).filter((p) => p.enabled !== false))
 					setTeams((data.teams || []).filter((tm) => tm.enabled !== false))
+					if (typeof data.orchestration === 'boolean') setOrchestration(data.orchestration)
+					const nextWs = typeof data.workspaceKey === 'string' ? data.workspaceKey : ''
+					const nextScoped = data.projectScopedRecent !== false
+					setWorkspaceKey(nextWs)
+					setProjectScopedRecent(nextScoped)
+					setRecent(readComposerRecent(nextWs, nextScoped))
 				} catch {
 					// 静默兜底，不干扰主对话
 				} finally {
 					setLoading(false)
 				}
 			}, [])
+
+			const toggleOrchestration = useCallback(async () => {
+				if (orchBusy) return
+				const next = !orchestration
+				setOrchBusy(true)
+				try {
+					const res = await api({ action: 'setOrchestration', enabled: next })
+					setOrchestration(next)
+					if (typeof res?.rev === 'number') revRef.current = res.rev
+					else revRef.current = null
+					showToast(next ? t('orchToastOn') : t('orchToastOff'))
+				} catch {
+					// 静默兜底，不打断主对话
+				} finally {
+					setOrchBusy(false)
+				}
+			}, [orchBusy, orchestration, showToast])
 
 			const updatePos = useCallback(() => {
 				const btn = btnRef.current
@@ -4527,14 +4959,23 @@ window.__ModuleLoader__.load({
 				const vw = window.innerWidth
 				const vh = window.innerHeight
 				const bRect = btn.getBoundingClientRect()
+				const mRect = menu.getBoundingClientRect()
 				const menuW = Math.min(320, vw - margin * 2)
-				const menuH = Math.min(menu.getBoundingClientRect().height || 280, Math.max(180, vh - 96))
+				const menuH = Math.min(mRect.height || 280, Math.max(180, vh - 96))
 				let left = bRect.left
 				let top = bRect.top - menuH - 6
 				if (top < margin) top = bRect.bottom + 6
 				left = Math.max(margin, Math.min(left, vw - menuW - margin))
 				top = Math.max(margin, Math.min(top, vh - menuH - margin))
-				const next = { left: Math.round(left), top: Math.round(top), width: Math.round(menuW), maxHeight: Math.round(Math.max(180, vh - 96)) }
+				// 宿主输入框表面可能带 transform / backdrop-filter，会为 position:fixed 后代建立包含块，
+				// 此时 left/top 相对该包含块而非视口。用当前样式位移反推包含块原点，把视口坐标换算回去。
+				const curLeft = parseFloat(menu.style.left)
+				const curTop = parseFloat(menu.style.top)
+				const originX = mRect.left - (Number.isFinite(curLeft) ? curLeft : 0)
+				const originY = mRect.top - (Number.isFinite(curTop) ? curTop : 0)
+				left = Math.round(left - originX)
+				top = Math.round(top - originY)
+				const next = { left, top, width: Math.round(menuW), maxHeight: Math.round(Math.max(180, vh - 96)) }
 				setMenuPos((prev) => (
 					prev && prev.left === next.left && prev.top === next.top && prev.width === next.width && prev.maxHeight === next.maxHeight
 						? prev
@@ -4589,28 +5030,91 @@ window.__ModuleLoader__.load({
 			}, [open, Boolean(menuPos)])
 
 			const kw = query.trim().toLowerCase()
-			const filteredPresets = useMemo(() => (
-				!kw ? presets : presets.filter((p) => p.id.toLowerCase().includes(kw) || p.name.toLowerCase().includes(kw) || (p.description || '').toLowerCase().includes(kw))
-			), [presets, kw])
-			const filteredTeams = useMemo(() => (
-				!kw ? teams : teams.filter((tm) => tm.id.toLowerCase().includes(kw) || tm.name.toLowerCase().includes(kw) || (tm.description || '').toLowerCase().includes(kw))
-			), [teams, kw])
+			const filteredPresets = useMemo(() => {
+				const matched = !kw
+					? presets
+					: presets.filter((p) => p.id.toLowerCase().includes(kw) || p.name.toLowerCase().includes(kw) || (p.description || '').toLowerCase().includes(kw) || (p.model || '').toLowerCase().includes(kw))
+				const recentRank = new Map((recent.presets || []).map((id, i) => [id, i]))
+				return matched.slice().sort((a, b) => {
+					const pinDiff = (b.pinned === true ? 1 : 0) - (a.pinned === true ? 1 : 0)
+					if (pinDiff !== 0) return pinDiff
+					const ra = recentRank.has(a.id) ? recentRank.get(a.id) : 9999
+					const rb = recentRank.has(b.id) ? recentRank.get(b.id) : 9999
+					if (ra !== rb) return ra - rb
+					const wsDiff = (b.scope === 'workspace' ? 1 : 0) - (a.scope === 'workspace' ? 1 : 0)
+					if (wsDiff !== 0) return wsDiff
+					const da = typeof a.dispatches === 'number' ? a.dispatches : 0
+					const db = typeof b.dispatches === 'number' ? b.dispatches : 0
+					return db - da
+				})
+			}, [presets, kw, recent.presets])
+			const filteredTeams = useMemo(() => {
+				const matched = !kw
+					? teams
+					: teams.filter((tm) => tm.id.toLowerCase().includes(kw) || tm.name.toLowerCase().includes(kw) || (tm.description || '').toLowerCase().includes(kw))
+				const recentRank = new Map((recent.teams || []).map((id, i) => [id, i]))
+				return matched.slice().sort((a, b) => {
+					const ra = recentRank.has(a.id) ? recentRank.get(a.id) : 9999
+					const rb = recentRank.has(b.id) ? recentRank.get(b.id) : 9999
+					return ra - rb
+				})
+			}, [teams, kw, recent.teams])
 
-			const pickPreset = async (p) => {
+			const activeList = tab === 'presets' ? filteredPresets : filteredTeams
+
+			useEffect(() => {
+				setActiveIdx(activeList.length > 0 ? 0 : -1)
+			}, [open, tab, kw, activeList.length])
+
+			useEffect(() => {
+				if (!open || activeIdx < 0 || !listRef.current) return
+				const el = listRef.current.querySelector('[data-idx="' + activeIdx + '"]')
+				if (el && typeof el.scrollIntoView === 'function') {
+					el.scrollIntoView({ block: 'nearest' })
+				}
+			}, [open, activeIdx])
+
+			const pickPreset = useCallback(async (p) => {
+				const updated = recordComposerRecent('presets', p.id, workspaceKey, projectScopedRecent)
+				if (updated) setRecent(updated)
 				const text = t('composerPresetPrefix', { name: p.name, id: p.id })
 				const res = await insertIntoComposer(text, props)
 				setOpen(false)
 				if (res === 'copied') showToast(t('composerCopiedToast', { name: p.name }))
 				else if (res === 'inserted') showToast(t('composerInsertedToast', { name: p.name }))
-			}
+			}, [props, showToast, workspaceKey, projectScopedRecent])
 
-			const pickTeam = async (tm) => {
+			const pickTeam = useCallback(async (tm) => {
+				const updated = recordComposerRecent('teams', tm.id, workspaceKey, projectScopedRecent)
+				if (updated) setRecent(updated)
 				const text = t('composerTeamPrefix', { name: tm.name, id: tm.id })
 				const res = await insertIntoComposer(text, props)
 				setOpen(false)
 				if (res === 'copied') showToast(t('composerCopiedToast', { name: tm.name }))
 				else if (res === 'inserted') showToast(t('composerInsertedToast', { name: tm.name }))
-			}
+			}, [props, showToast, workspaceKey, projectScopedRecent])
+
+			const handleMenuKeyDown = useCallback((e) => {
+				if (e.key === 'Tab') {
+					e.preventDefault()
+					setTab((cur) => (cur === 'presets' ? 'teams' : 'presets'))
+					return
+				}
+				if (activeList.length === 0) return
+				if (e.key === 'ArrowDown') {
+					e.preventDefault()
+					setActiveIdx((i) => (i + 1) % activeList.length)
+				} else if (e.key === 'ArrowUp') {
+					e.preventDefault()
+					setActiveIdx((i) => (i <= 0 ? activeList.length - 1 : i - 1))
+				} else if (e.key === 'Enter') {
+					e.preventDefault()
+					const item = activeList[activeIdx >= 0 ? activeIdx : 0]
+					if (!item) return
+					if (tab === 'presets') void pickPreset(item)
+					else void pickTeam(item)
+				}
+			}, [activeList, activeIdx, tab, pickPreset, pickTeam])
 
 			return h('span', { ref: wrapRef, className: 'af-composer-wrap' },
 				h(Toast, { toast, onDone: clearToast }),
@@ -4629,6 +5133,7 @@ window.__ModuleLoader__.load({
 					role: 'menu',
 					'aria-label': t('composerBtnLabel'),
 					className: 'af-menu af-composer-menu',
+					onKeyDown: handleMenuKeyDown,
 					style: menuPos
 						? { left: menuPos.left + 'px', top: menuPos.top + 'px', width: menuPos.width + 'px', maxHeight: menuPos.maxHeight + 'px', visibility: 'visible' }
 						: { left: 0, top: 0, visibility: 'hidden' },
@@ -4652,37 +5157,71 @@ window.__ModuleLoader__.load({
 							onChange: (e) => setQuery(e.target.value),
 						}),
 					),
-					loading
-						? h('div', { className: 'af-menu-empty' }, '…')
-						: tab === 'presets'
-							? (filteredPresets.length === 0
-								? h('div', { className: 'af-menu-empty' }, t('composerEmptyPresets'))
-								: filteredPresets.map((p) => h('button', {
-									key: p.id,
-									type: 'button',
-									role: 'menuitem',
-									className: 'af-menu-item',
-									onClick: () => pickPreset(p),
-								},
-									h('span', { className: 'af-menu-item-main' },
-										h('span', null, p.name),
-										h('span', { className: 'af-menu-item-sub' }, p.id + (p.description ? ' · ' + p.description : '')),
-									),
-								)))
-							: (filteredTeams.length === 0
-								? h('div', { className: 'af-menu-empty' }, t('composerEmptyTeams'))
-								: filteredTeams.map((tm) => h('button', {
-									key: tm.id,
-									type: 'button',
-									role: 'menuitem',
-									className: 'af-menu-item',
-									onClick: () => pickTeam(tm),
-								},
-									h('span', { className: 'af-menu-item-main' },
-										h('span', null, tm.name),
-										h('span', { className: 'af-menu-item-sub' }, tm.id + ' · ' + (tm.members || []).length + (tm.mode === 'staged' ? ' staged' : ' parallel')),
-									),
-								))),
+					h('div', { ref: listRef, className: 'af-composer-list' },
+						loading
+							? h('div', { className: 'af-menu-empty' }, '…')
+							: tab === 'presets'
+								? (filteredPresets.length === 0
+									? h('div', { className: 'af-menu-empty' }, t('composerEmptyPresets'))
+									: filteredPresets.map((p, idx) => {
+										const caps = Array.isArray(p.caps) ? p.caps : []
+										const mShort = shortModelName(p.model)
+										return h('button', {
+											key: p.id,
+											'data-idx': idx,
+											type: 'button',
+											role: 'menuitem',
+											className: 'af-menu-item' + (idx === activeIdx ? ' af-menu-item-active' : ''),
+											onMouseEnter: () => setActiveIdx(idx),
+											onClick: () => pickPreset(p),
+										},
+											h('span', { className: 'af-menu-item-main' },
+												h('span', { className: 'af-composer-row-top' },
+													h('span', { className: 'af-composer-row-name' }, (p.pinned ? '★ ' : '') + p.name),
+													p.scope === 'workspace' || caps.length > 0 || mShort ? h('span', { className: 'af-composer-badges' },
+														p.scope === 'workspace' ? h('span', { className: 'af-composer-badge af-composer-badge-project' }, t('workspaceBadge')) : null,
+														caps.slice(0, 2).map((c) => h('span', { key: c, className: 'af-composer-badge' }, c)),
+														mShort ? h('span', { className: 'af-composer-badge af-composer-badge-model' }, mShort) : null,
+													) : null,
+												),
+												h('span', { className: 'af-menu-item-sub' }, p.id + (p.description ? ' · ' + p.description : '')),
+											),
+										)
+									}))
+								: (filteredTeams.length === 0
+									? h('div', { className: 'af-menu-empty' }, t('composerEmptyTeams'))
+									: filteredTeams.map((tm, idx) => h('button', {
+										key: tm.id,
+										'data-idx': idx,
+										type: 'button',
+										role: 'menuitem',
+										className: 'af-menu-item' + (idx === activeIdx ? ' af-menu-item-active' : ''),
+										onMouseEnter: () => setActiveIdx(idx),
+										onClick: () => pickTeam(tm),
+									},
+										h('span', { className: 'af-menu-item-main' },
+											h('span', { className: 'af-composer-row-top' },
+												h('span', { className: 'af-composer-row-name' }, tm.name),
+												h('span', { className: 'af-composer-badges' },
+													h('span', { className: 'af-composer-badge' }, (tm.members || []).length + 'p · ' + (tm.mode === 'staged' ? '1-2-3' : '∥')),
+												),
+											),
+											h('span', { className: 'af-menu-item-sub' }, tm.id + (tm.description ? ' · ' + tm.description : '')),
+										),
+									))),
+					),
+					h('div', { className: 'af-composer-footer' },
+						h('span', { className: 'af-composer-kbd' }, t('composerKbdHint')),
+						h('span', { className: 'af-composer-orch' },
+							h('span', { className: 'af-composer-orch-label' }, t('orchLabel')),
+							h(Switch, {
+								checked: orchestration,
+								disabled: orchBusy,
+								label: t('orchLabel'),
+								onChange: toggleOrchestration,
+							}),
+						),
+					),
 				) : null,
 			)
 		}
@@ -4695,6 +5234,10 @@ window.__ModuleLoader__.load({
 			const selectMode = props.selectMode === true
 			const archetype = detectPresetArchetype(p)
 			const metaLine = formatPresetMetaLine(p, props.availableModels, props.meta)
+			const usage = props.showUsageStats !== false ? props.usage : null
+			const fullMetaLine = usage && usage.dispatches > 0
+				? metaLine + ' · ' + t('usageCount', { n: usage.dispatches })
+				: metaLine
 			const toolsTip = Array.isArray(p.tools) && p.tools.length > 0 ? p.tools.join(', ') : t('pureReasoningMeta')
 
 			return h('div', {
@@ -4723,7 +5266,13 @@ window.__ModuleLoader__.load({
 						p.enabled === false ? h('span', { className: 'af-status-muted' }, t('disabledTag')) : null,
 					),
 					h('p', { className: 'af-row-desc' }, p.description),
-					h('div', { className: 'af-row-meta', title: toolsTip }, metaLine),
+					h('div', { className: 'af-row-meta', title: toolsTip },
+						fullMetaLine,
+						usage && usage.stale ? h('span', { className: 'af-usage-stale' }, t('usageStale')) : null,
+						usage && typeof usage.successRate === 'number' && usage.dispatches >= 3 && usage.successRate < 70
+							? h('span', { className: 'af-usage-warn' }, t('usageLowRate', { r: usage.successRate }))
+							: null,
+					),
 				),
 				h('div', {
 					className: 'af-row-end',
@@ -5475,11 +6024,318 @@ window.__ModuleLoader__.load({
 		let cachedStartersData = null
 
 		/** 中央精密双 Tab 工作台（子智能体｜预设团队 + 右侧极简编排开关）。 */
+		const BATCH_KEEP = '__keep__'
+
+		function BatchModelDialog(props) {
+			const ids = props.ids || []
+			const availableModels = props.availableModels || []
+			const [model, setModel] = useState(BATCH_KEEP)
+			const [effort, setEffort] = useState(BATCH_KEEP)
+			const [busy, setBusy] = useState(false)
+			const [error, setError] = useState('')
+			const lang = getLang()
+
+			const modelOptions = useMemo(() => [
+				{ value: BATCH_KEEP, label: t('bulkKeepUnchanged'), sub: '' },
+				{ value: '', label: t('inheritMainModelFull'), sub: '' },
+				...availableModels.map((m) => ({ value: m.value, label: m.label, sub: formatModelSub(m) })),
+			], [availableModels, lang])
+
+			const effortOptions = useMemo(() => {
+				const picked = model !== BATCH_KEEP && model !== '' ? availableModels.find((m) => m.value === model) : null
+				const supported = Array.isArray(picked?.reasoningEfforts) && picked.reasoningEfforts.length > 0
+					? picked.reasoningEfforts
+					: ['low', 'medium', 'high', 'max']
+				return [
+					{ value: BATCH_KEEP, label: t('bulkKeepUnchanged'), sub: '' },
+					{ value: '', label: t('bulkEffortInherit'), sub: '' },
+					...supported.map((e) => ({ value: e, label: e, sub: '' })),
+				]
+			}, [availableModels, model, lang])
+
+			const hasChanges = model !== BATCH_KEEP || effort !== BATCH_KEEP
+
+			const handleSubmit = async () => {
+				if (busy || ids.length === 0) return
+				if (!hasChanges) {
+					setError(t('bulkPatchNoChange'))
+					return
+				}
+				setBusy(true)
+				setError('')
+				try {
+					const payload = { action: 'batchPatch', ids, returnState: true }
+					if (model !== BATCH_KEEP) payload.model = model
+					if (effort !== BATCH_KEEP) payload.reasoningEffort = effort
+					const res = await api(payload)
+					await props.onApplied?.(res)
+					props.onToast?.(t('bulkPatchedToast', { n: ids.length }))
+					props.onClose?.()
+				} catch (err) {
+					setError(String(err.message || err))
+				} finally {
+					setBusy(false)
+				}
+			}
+
+			return h(ModalDialog, {
+				title: t('bulkEditTitle', { n: ids.length }),
+				busy,
+				onClose: props.onClose,
+				footer: h(React.Fragment, null,
+					h(Button, { outline: true, disabled: busy, onClick: props.onClose }, t('cancel')),
+					h(Button, {
+						primary: true,
+						disabled: busy || !hasChanges,
+						ariaBusy: busy,
+						onClick: handleSubmit,
+					}, t('bulkApplyBtn', { n: ids.length })),
+				),
+			},
+				error ? h('div', { className: 'af-alert', role: 'alert' },
+					h('div', { className: 'af-alert-body' },
+						h(Icon, { name: 'alert', size: 15 }),
+						h('span', null, error),
+					),
+				) : null,
+				h('div', { style: { display: 'flex', flexDirection: 'column', gap: 14 } },
+					h(Field, { label: t('fieldModel') },
+						h(OptionSelect, {
+							value: model,
+							options: modelOptions,
+							searchable: availableModels.length > 6,
+							ariaLabel: t('fieldModel'),
+							onChange: setModel,
+						}),
+					),
+					h(Field, { label: t('fieldEffort') },
+						h(OptionSelect, {
+							value: effort,
+							options: effortOptions,
+							ariaLabel: t('fieldEffort'),
+							onChange: setEffort,
+						}),
+					),
+				),
+			)
+		}
+
+		/** 插件设置对话框（主动派单、项目记忆、新建默认值、使用统计与存储路径）。 */
+		function SettingsDialog(props) {
+			const init = props.settings || {}
+			const [orchestration, setOrchestration] = useState(init.orchestration === true)
+			const [defaultScope, setDefaultScope] = useState(init.defaultScope === 'workspace' && props.workspaceAvailable ? 'workspace' : 'user')
+			const [defaultModel, setDefaultModel] = useState(init.defaultModel || '')
+			const [defaultEffort, setDefaultEffort] = useState(init.defaultReasoningEffort || '')
+			const [showUsageStats, setShowUsageStats] = useState(init.showUsageStats !== false)
+			const [projectScopedRecent, setProjectScopedRecent] = useState(init.projectScopedRecent !== false)
+			const [busy, setBusy] = useState(false)
+			const [clearing, setClearing] = useState(false)
+			const [error, setError] = useState('')
+			const lang = getLang()
+
+			const modelMap = useMemo(() => buildModelMap(props.availableModels), [props.availableModels])
+			const selectedModel = defaultModel ? (modelMap.get(defaultModel) || null) : null
+			const modelOptions = useMemo(() => {
+				const opts = [{ value: '', label: t('inheritMainModelFull'), sub: '' }]
+				if (defaultModel && !selectedModel) opts.push({ value: defaultModel, label: defaultModel + ' (not found)', sub: defaultModel })
+				for (const m of props.availableModels || []) {
+					opts.push({ value: m.value, label: m.label || m.value, sub: formatModelSub(m) })
+				}
+				return opts
+			}, [props.availableModels, defaultModel, selectedModel, lang])
+			const unionEfforts = useMemo(() => collectUnionEfforts(props.availableModels || []), [props.availableModels])
+
+			const effortOptions = useMemo(() => {
+				const raw = selectedModel && Array.isArray(selectedModel.reasoningEfforts) && selectedModel.reasoningEfforts.length > 0
+					? selectedModel.reasoningEfforts
+					: ['low', 'medium', 'high', 'max']
+				const opts = [{ value: '', label: t('bulkEffortInherit'), sub: '' }]
+				const seen = new Set()
+				for (const e of raw) {
+					const id = typeof e === 'string' ? e : (e && typeof e.id === 'string' ? e.id : '')
+					if (!id || seen.has(id)) continue
+					seen.add(id)
+					const label = typeof e === 'object' && e && typeof e.name === 'string' && e.name ? e.name : id
+					opts.push({ value: id, label, sub: '' })
+				}
+				if (defaultEffort && !seen.has(defaultEffort)) {
+					opts.push({ value: defaultEffort, label: defaultEffort, sub: '' })
+				}
+				return opts
+			}, [selectedModel, defaultEffort, lang])
+
+			const save = async () => {
+				setBusy(true); setError('')
+				try {
+					const res = await api({
+						action: 'updateSettings',
+						settings: {
+							orchestration,
+							defaultScope: props.workspaceAvailable ? defaultScope : 'user',
+							defaultModel,
+							defaultReasoningEffort: defaultEffort,
+							showUsageStats,
+							projectScopedRecent,
+						},
+						returnState: true,
+					})
+					await props.onSaved?.(res.state)
+					props.onToast?.(t('settingsSavedToast'))
+					props.onClose?.()
+				} catch (err) {
+					setError(String(err.message || err))
+				} finally {
+					setBusy(false)
+				}
+			}
+
+			const clearStats = async () => {
+				setClearing(true); setError('')
+				try {
+					const res = await api({ action: 'clearTelemetry', returnState: true })
+					await props.onSaved?.(res.state)
+					props.onToast?.(t('settingsStatsClearedToast'))
+				} catch (err) {
+					setError(String(err.message || err))
+				} finally {
+					setClearing(false)
+				}
+			}
+
+			const storageInfo = props.storageInfo || {}
+			const totalDispatches = props.usageSummary?.totalDispatches || 0
+
+			return h(ModalDialog, {
+				title: t('settingsTitle'),
+				wide: true,
+				busy: busy || clearing,
+				onClose: props.onClose,
+				footer: h(React.Fragment, null,
+					h(Button, { outline: true, disabled: busy || clearing, onClick: props.onClose }, t('cancel')),
+					h(Button, { primary: true, disabled: busy || clearing, ariaBusy: busy, onClick: save }, t('settingsSave')),
+				),
+			},
+				error ? h('div', { className: 'af-alert', role: 'alert' }, error) : null,
+				h('div', { className: 'af-settings-section' },
+					h('h3', { className: 'af-settings-section-title' }, t('settingsSectionBehavior')),
+					h('div', { className: 'af-settings-row' },
+						h('div', { className: 'af-settings-row-info' },
+							h('span', { className: 'af-settings-row-title' }, t('orchLabel')),
+							h('span', { className: 'af-settings-row-desc' }, t('orchTooltip')),
+						),
+						h(Switch, { checked: orchestration, disabled: busy, label: t('orchLabel'), onChange: setOrchestration }),
+					),
+					h('div', { className: 'af-settings-row' },
+						h('div', { className: 'af-settings-row-info' },
+							h('span', { className: 'af-settings-row-title' }, t('settingsProjectRecent')),
+							h('span', { className: 'af-settings-row-desc' }, t('settingsProjectRecentHint')),
+						),
+						h(Switch, { checked: projectScopedRecent, disabled: busy, label: t('settingsProjectRecent'), onChange: setProjectScopedRecent }),
+					),
+				),
+				h('div', { className: 'af-settings-section' },
+					h('h3', { className: 'af-settings-section-title' }, t('settingsSectionDefaults')),
+					props.workspaceAvailable ? h('div', { className: 'af-settings-row' },
+						h('div', { className: 'af-settings-row-info' },
+							h('span', { className: 'af-settings-row-title' }, t('settingsDefaultScope')),
+							h('span', { className: 'af-settings-row-desc' }, t('settingsDefaultScopeHint')),
+						),
+						h(SegmentedControl, {
+							value: defaultScope,
+							ariaLabel: t('settingsDefaultScope'),
+							options: [
+								{ value: 'user', label: t('scopeUser') },
+								{ value: 'workspace', label: t('scopeWorkspace') },
+							],
+							onChange: setDefaultScope,
+						}),
+					) : null,
+					h('div', { className: 'af-grid-2' },
+						h(Field, { label: t('settingsDefaultModel') },
+							h(OptionSelect, {
+								value: defaultModel,
+								options: modelOptions,
+								disabled: busy,
+								searchable: modelOptions.length > 6,
+								ariaLabel: t('settingsDefaultModel'),
+								onChange: setDefaultModel,
+							}),
+						),
+						h(Field, { label: t('settingsDefaultEffort'), hint: formatEffortHint(selectedModel, unionEfforts) },
+							h(OptionSelect, {
+								value: defaultEffort,
+								options: effortOptions,
+								disabled: busy,
+								ariaLabel: t('settingsDefaultEffort'),
+								onChange: setDefaultEffort,
+							}),
+						),
+					),
+				),
+				h('div', { className: 'af-settings-section' },
+					h('h3', { className: 'af-settings-section-title' }, t('settingsSectionStats')),
+					h('div', { className: 'af-settings-row' },
+						h('div', { className: 'af-settings-row-info' },
+							h('span', { className: 'af-settings-row-title' }, t('settingsShowUsage')),
+							h('span', { className: 'af-settings-row-desc' }, t('settingsShowUsageHint')),
+						),
+						h(Switch, { checked: showUsageStats, disabled: busy, label: t('settingsShowUsage'), onChange: setShowUsageStats }),
+					),
+					h('div', { className: 'af-settings-row' },
+						h('span', { className: 'af-settings-row-desc' }, t('settingsStatsSummary', { n: totalDispatches })),
+						h(Button, {
+							small: true, outline: true,
+							disabled: busy || clearing || totalDispatches === 0,
+							ariaBusy: clearing,
+							onClick: clearStats,
+						}, t('settingsStatsClear')),
+					),
+				),
+				h('div', { className: 'af-settings-section' },
+					h('h3', { className: 'af-settings-section-title' }, t('settingsSectionStorage')),
+					h('div', { className: 'af-settings-row' },
+						h('span', { className: 'af-settings-row-title' }, t('settingsStorageModeLabel')),
+						h('span', { className: 'af-settings-row-desc' }, storageInfo.storageMode || props.storageMode || 'config'),
+					),
+					storageInfo.userDir ? h('div', { className: 'af-settings-path' },
+						h('span', { className: 'af-settings-path-text', title: storageInfo.userDir },
+							t('settingsUserDirLabel') + ': ' + storageInfo.userDir),
+						h(Button, {
+							small: true, outline: true,
+							onClick: async () => {
+								await copyText(storageInfo.userDir)
+								props.onToast?.(t('settingsPathCopied'))
+							},
+						}, t('settingsCopyPath')),
+					) : null,
+					h('div', { className: 'af-settings-path' },
+						h('span', { className: 'af-settings-path-text', title: storageInfo.workspaceDir || '' },
+							t('settingsWorkspaceDirLabel') + ': ' + (storageInfo.workspaceDir || t('settingsNotAvailable'))),
+						storageInfo.workspaceDir ? h(Button, {
+							small: true, outline: true,
+							onClick: async () => {
+								await copyText(storageInfo.workspaceDir)
+								props.onToast?.(t('settingsPathCopied'))
+							},
+						}, t('settingsCopyPath')) : null,
+					),
+				),
+			)
+		}
+
 		function Panel() {
 			useStyle()
 			const [state, setState] = useState({
 				loading: true, loaded: false, error: '',
 				presets: [], knownTools: [], orchestration: false,
+				settings: {
+					orchestration: false, defaultScope: 'user', defaultModel: '',
+					defaultReasoningEffort: '', showUsageStats: true, projectScopedRecent: true,
+				},
+				usageSummary: { totalDispatches: 0, byPreset: {} },
+				storageInfo: { storageMode: 'config', userDir: '', workspaceDir: '' },
+				workspaceKey: '',
 				availableModels: [], platform: '', capabilities: { mcpServers: [] },
 				storageMode: 'config', presetMeta: {}, trashCount: 0, workspaceAvailable: false,
 				teams: [], teamMeta: {}, teamHealth: {}, presetTeamRefs: {}, availableSkills: [],
@@ -5491,12 +6347,14 @@ window.__ModuleLoader__.load({
 			const [editingTeam, setEditingTeam] = useState(null)
 			const [query, setQuery] = useState('')
 			const [statusFilter, setStatusFilter] = useState('all')
+			const [sortBy, setSortBy] = useState('default')
 			const [selectMode, setSelectMode] = useState(false)
 			const [selected, setSelected] = useState(() => new Set())
 			const [busy, setBusy] = useState(false)
 			const [orchBusy, setOrchBusy] = useState(false)
 			const [packOpen, setPackOpen] = useState(false)
 			const [trashOpen, setTrashOpen] = useState(false)
+			const [settingsOpen, setSettingsOpen] = useState(false)
 			const [starterOpen, setStarterOpen] = useState(false)
 			const [starterTab, setStarterTab] = useState('presets')
 			const [startersLoading, setStartersLoading] = useState(false)
@@ -5509,6 +6367,7 @@ window.__ModuleLoader__.load({
 				})
 			}, [])
 			const [deleteDialog, setDeleteDialog] = useState(null)
+			const [batchModelOpen, setBatchModelOpen] = useState(false)
 			const [toast, setToast] = useState(null)
 			const toastSeq = useRef(0)
 			const searchInputRef = useRef(null)
@@ -5532,6 +6391,8 @@ window.__ModuleLoader__.load({
 					error: '',
 					presets: Array.isArray(patch.presets) ? patch.presets : old.presets,
 					orchestration: typeof patch.orchestration === 'boolean' ? patch.orchestration : old.orchestration,
+					settings: patch.settings && typeof patch.settings === 'object' ? patch.settings : old.settings,
+					usageSummary: patch.usageSummary && typeof patch.usageSummary === 'object' ? patch.usageSummary : old.usageSummary,
 					presetMeta: patch.presetMeta || old.presetMeta,
 					trashCount: typeof patch.trashCount === 'number' ? patch.trashCount : old.trashCount,
 					teams: Array.isArray(patch.teams) ? patch.teams : old.teams,
@@ -5570,6 +6431,10 @@ window.__ModuleLoader__.load({
 						presets: data.presets || [],
 						knownTools: data.knownTools || [],
 						orchestration: data.orchestration === true,
+						settings: data.settings && typeof data.settings === 'object' ? data.settings : old.settings,
+						usageSummary: data.usageSummary && typeof data.usageSummary === 'object' ? data.usageSummary : old.usageSummary,
+						storageInfo: data.storageInfo && typeof data.storageInfo === 'object' ? data.storageInfo : old.storageInfo,
+						workspaceKey: typeof data.workspaceKey === 'string' ? data.workspaceKey : old.workspaceKey,
 						availableModels: data.availableModels || [],
 						platform: data.platform || '',
 						capabilities: data.capabilities || { mcpServers: [] },
@@ -5634,7 +6499,7 @@ window.__ModuleLoader__.load({
 
 			useEffect(() => {
 				const onKey = (e) => {
-					if (editingPreset || editingTeam || packOpen || trashOpen || starterOpen || deleteDialog) return
+					if (editingPreset || editingTeam || packOpen || trashOpen || starterOpen || deleteDialog || settingsOpen || batchModelOpen) return
 					const activeEl = document.activeElement
 					const tag = activeEl && activeEl.tagName
 					if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return
@@ -5651,7 +6516,7 @@ window.__ModuleLoader__.load({
 				}
 				window.addEventListener('keydown', onKey)
 				return () => window.removeEventListener('keydown', onKey)
-			}, [editingPreset, editingTeam, packOpen, trashOpen, starterOpen, deleteDialog])
+			}, [editingPreset, editingTeam, packOpen, trashOpen, starterOpen, deleteDialog, settingsOpen, batchModelOpen])
 
 			const toggleOrchestration = useCallback(async () => {
 				if (orchBusy || state.loading || state.error) return
@@ -5670,7 +6535,7 @@ window.__ModuleLoader__.load({
 
 			const keyword = query.trim().toLowerCase()
 			const visiblePresets = useMemo(() => {
-				return state.presets.filter((p) => {
+				const list = state.presets.filter((p) => {
 					if (statusFilter === 'enabled' && p.enabled === false) return false
 					if (statusFilter === 'disabled' && p.enabled !== false) return false
 					if (keyword !== '') {
@@ -5679,7 +6544,23 @@ window.__ModuleLoader__.load({
 					}
 					return true
 				})
-			}, [state.presets, statusFilter, keyword])
+				if (sortBy === 'default') return list
+				const byPreset = state.usageSummary?.byPreset || {}
+				return list.slice().sort((a, b) => {
+					const ua = byPreset[a.id]
+					const ub = byPreset[b.id]
+					if (sortBy === 'mostUsed') {
+						const da = ua?.dispatches || 0
+						const db = ub?.dispatches || 0
+						if (db !== da) return db - da
+					} else if (sortBy === 'recent') {
+						const ta = ua?.lastUsedAt ? Date.parse(ua.lastUsedAt) : 0
+						const tb = ub?.lastUsedAt ? Date.parse(ub.lastUsedAt) : 0
+						if (tb !== ta) return tb - ta
+					}
+					return 0
+				})
+			}, [state.presets, statusFilter, keyword, sortBy, state.usageSummary])
 
 			const visibleTeams = useMemo(() => {
 				return state.teams.filter((team) => {
@@ -5842,7 +6723,14 @@ window.__ModuleLoader__.load({
 				)
 			}
 
-			const openNewPreset = () => setEditingPreset(blankDraft(existingPresetIds))
+			const openNewPreset = () => {
+				const base = blankDraft(existingPresetIds)
+				const prefs = state.settings || {}
+				if (state.workspaceAvailable && prefs.defaultScope === 'workspace') base.scope = 'workspace'
+				if (prefs.defaultModel) base.model = prefs.defaultModel
+				if (prefs.defaultReasoningEffort) base.reasoningEffort = prefs.defaultReasoningEffort
+				setEditingPreset(base)
+			}
 			const openNewTeam = () => setEditingTeam(blankTeamDraft(existingTeamIds))
 			const isFiles = state.storageMode === 'files'
 
@@ -5917,6 +6805,16 @@ window.__ModuleLoader__.load({
 			return h('div', { className: 'af-shell' },
 				toastNode,
 				renderDeleteDialog(),
+				batchModelOpen && selectedCount > 0 ? h(BatchModelDialog, {
+					ids: selectedIds,
+					availableModels: state.availableModels,
+					onApplied: async (res) => {
+						await syncAfterMutation(res)
+						exitSelectMode()
+					},
+					onToast: showToast,
+					onClose: () => setBatchModelOpen(false),
+				}) : null,
 				packOpen ? h(PackDialog, {
 					availableModels: state.availableModels,
 					presetCount: state.presets.length,
@@ -5929,6 +6827,17 @@ window.__ModuleLoader__.load({
 					onChanged: syncAfterMutation,
 					onToast: showToast,
 					onClose: () => setTrashOpen(false),
+				}) : null,
+				settingsOpen ? h(SettingsDialog, {
+					settings: state.settings,
+					availableModels: state.availableModels,
+					workspaceAvailable: state.workspaceAvailable,
+					storageMode: state.storageMode,
+					storageInfo: state.storageInfo,
+					usageSummary: state.usageSummary,
+					onSaved: syncAfterMutation,
+					onToast: showToast,
+					onClose: () => setSettingsOpen(false),
 				}) : null,
 				starterOpen ? h(StarterGalleryDialog, {
 					loading: startersLoading,
@@ -5971,6 +6880,13 @@ window.__ModuleLoader__.load({
 								label: t('packBtn'),
 								onClick: () => setPackOpen(true),
 							}),
+							h(IconButton, {
+								icon: 'settings',
+								pressed: settingsOpen,
+								disabled: state.loading || Boolean(state.error),
+								label: t('settingsBtn'),
+								onClick: () => setSettingsOpen(true),
+							}),
 							h(Button, {
 								primary: true,
 								disabled: state.loading || Boolean(state.error),
@@ -6004,8 +6920,8 @@ window.__ModuleLoader__.load({
 								state.loaded ? h('span', { className: 'af-tab-count' }, String(state.teams.length)) : null,
 							),
 						),
-						h('div', { className: 'af-orch-inline', title: t('orchTooltip') },
-							h('span', { className: 'af-orch-label' },
+						h('div', { className: 'af-orch-inline' },
+							h('span', { className: 'af-orch-label', 'aria-describedby': 'af-orch-tip' },
 								t('orchLabel'),
 								h(Icon, { name: 'info', size: 13 }),
 							),
@@ -6013,9 +6929,9 @@ window.__ModuleLoader__.load({
 								checked: state.orchestration,
 								disabled: orchBusy || state.loading || Boolean(state.error),
 								label: t('orchLabel'),
-								title: t('orchTooltip'),
 								onChange: toggleOrchestration,
 							}),
+							h('span', { id: 'af-orch-tip', className: 'af-orch-tooltip', role: 'tooltip' }, t('orchTooltip')),
 						),
 					),
 					state.error ? h('div', { className: 'af-alert', role: 'alert' },
@@ -6080,6 +6996,16 @@ window.__ModuleLoader__.load({
 												],
 												onChange: setStatusFilter,
 											}),
+											activeTab === 'presets' ? h(SegmentedControl, {
+												value: sortBy,
+												ariaLabel: t('sortLabel'),
+												options: [
+													{ value: 'default', label: t('sortDefault') },
+													{ value: 'mostUsed', label: t('sortMostUsed') },
+													{ value: 'recent', label: t('sortRecent') },
+												],
+												onChange: setSortBy,
+											}) : null,
 										),
 										h('div', { className: 'af-toolbar-right' },
 											h('div', { className: 'af-search' },
@@ -6127,6 +7053,10 @@ window.__ModuleLoader__.load({
 												small: true, outline: true, disabled: busy,
 												onClick: () => runAction({ action: 'setEnabled', ids: selectedIds, enabled: false }, t('disable') + ' ' + selectedCount),
 											}, t('disable')),
+											h(Button, {
+												small: true, outline: true, disabled: busy,
+												onClick: () => setBatchModelOpen(true),
+											}, t('bulkEditModelBtn')),
 											h(IconButton, {
 												icon: 'trash', danger: true, disabled: busy,
 												label: t('deleteBtn'),
@@ -6150,6 +7080,8 @@ window.__ModuleLoader__.load({
 													key: p.id,
 													preset: p,
 													meta: state.presetMeta[p.id],
+													usage: state.usageSummary?.byPreset?.[p.id],
+													showUsageStats: state.settings?.showUsageStats !== false,
 													availableModels: modelMap,
 													busy,
 													selectMode,

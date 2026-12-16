@@ -322,6 +322,14 @@ export function createPresetStore(options) {
 	let trashCountCache = null
 
 	let orchestration = false
+	const DEFAULT_PREFS = {
+		defaultScope: 'user',
+		defaultModel: '',
+		defaultReasoningEffort: '',
+		showUsageStats: true,
+		projectScopedRecent: true,
+	}
+	let prefs = { ...DEFAULT_PREFS }
 	let version = 0
 	let writeChain = Promise.resolve()
 
@@ -827,13 +835,21 @@ export function createPresetStore(options) {
 		}
 
 		const prevOrch = orchestration
+		const prevPrefsJson = JSON.stringify(prefs)
 		const settings = readJsonSafe(join(userDir, SETTINGS_FILE), null)
 		if (settings && typeof settings.orchestration === 'boolean') {
 			orchestration = settings.orchestration
 		} else {
 			orchestration = options.legacyOrchestration === true
 		}
-		const settingsChanged = orchestration !== prevOrch
+		prefs = {
+			defaultScope: settings?.defaultScope === 'workspace' ? 'workspace' : 'user',
+			defaultModel: typeof settings?.defaultModel === 'string' ? settings.defaultModel.trim() : '',
+			defaultReasoningEffort: typeof settings?.defaultReasoningEffort === 'string' ? settings.defaultReasoningEffort.trim() : '',
+			showUsageStats: settings?.showUsageStats !== false,
+			projectScopedRecent: settings?.projectScopedRecent !== false,
+		}
+		const settingsChanged = orchestration !== prevOrch || JSON.stringify(prefs) !== prevPrefsJson
 
 		diskDirty = false
 		if (presetsChanged || teamsChanged || settingsChanged || version === 0) {
@@ -1287,6 +1303,56 @@ export function createPresetStore(options) {
 				skillsChanged: false,
 				skillsVersion: skillsIndex.getVersion(),
 			})
+		})
+	}
+
+	/** 读取完整用户设置（主动派单 + 新建默认值 + 统计与项目记忆开关）。 */
+	function getSettings() {
+		return { orchestration, ...prefs }
+	}
+
+	/** 批量更新用户设置到 `_settings.json`（零重启）。 */
+	function writeSettings(patch) {
+		return enqueue(async () => {
+			if (!patch || typeof patch !== 'object' || Array.isArray(patch)) {
+				throw new Error('settings 必须是对象')
+			}
+			const settingsPath = join(userDir, SETTINGS_FILE)
+			const current = readJsonSafe(settingsPath, {})
+			const base = current && typeof current === 'object' ? { ...current } : {}
+			delete base.orchestrationPolicy
+			delete base.customOrchestrationPrompt
+			const nextOrch = typeof patch.orchestration === 'boolean' ? patch.orchestration : orchestration
+			const nextPrefs = {
+				defaultScope: patch.defaultScope !== undefined
+					? (patch.defaultScope === 'workspace' ? 'workspace' : 'user')
+					: prefs.defaultScope,
+				defaultModel: patch.defaultModel !== undefined
+					? (typeof patch.defaultModel === 'string' ? patch.defaultModel.trim() : '')
+					: prefs.defaultModel,
+				defaultReasoningEffort: patch.defaultReasoningEffort !== undefined
+					? (typeof patch.defaultReasoningEffort === 'string' ? patch.defaultReasoningEffort.trim() : '')
+					: prefs.defaultReasoningEffort,
+				showUsageStats: typeof patch.showUsageStats === 'boolean'
+					? patch.showUsageStats
+					: prefs.showUsageStats,
+				projectScopedRecent: typeof patch.projectScopedRecent === 'boolean'
+					? patch.projectScopedRecent
+					: prefs.projectScopedRecent,
+			}
+			const next = { ...base, orchestration: nextOrch, ...nextPrefs }
+			await atomicWrite(settingsPath, JSON.stringify(next, null, 2) + '\n')
+			orchestration = nextOrch
+			prefs = nextPrefs
+			version++
+			await onChangeHook?.(presets, {
+				presetsChanged: false,
+				teamsChanged: false,
+				settingsChanged: true,
+				skillsChanged: false,
+				skillsVersion: skillsIndex.getVersion(),
+			})
+			return getSettings()
 		})
 	}
 
@@ -1759,6 +1825,7 @@ export function createPresetStore(options) {
 		listSkills: () => skillsIndex.list(),
 		resolveSkills: (ids) => skillsIndex.resolve(ids),
 		getOrchestration: () => orchestration,
+		getSettings,
 		setOnChange: (fn) => { onChangeHook = fn },
 		reload: () => {
 			historyCountCache.clear()
@@ -1770,6 +1837,7 @@ export function createPresetStore(options) {
 		mutatePresets,
 		mutateTeams,
 		writeOrchestration,
+		writeSettings,
 		listHistory,
 		rollback,
 		countTrash,

@@ -31,7 +31,7 @@ import { createTelemetry } from './src/telemetry.js'
 import { stableStringify } from './src/utils.js'
 import { createWorkflowStore } from './src/workflows.js'
 import { safeProp, createModelCache } from './src/models.js'
-import { isTeamModeEnabled, presetListText } from './src/prompt-catalog.js'
+import { presetListText } from './src/prompt-catalog.js'
 import { runPresetPlayground } from './src/playground.js'
 import { attachMcpLock, getTempMcpSpec } from './src/mcp-guard.js'
 import { PRESET_KEY_PREFIX } from './src/tools-map.js'
@@ -41,6 +41,7 @@ import { buildDispatchTeamTool, buildManageTeamsTool } from './src/tools/teams.j
 import { buildWorkflowTool } from './src/tools/workflows.js'
 import { buildDispatchTool } from './src/tools/dispatch.js'
 import { buildLookupPresetTool, buildManagePresetsTool } from './src/tools/unified.js'
+import { registerPresetCommands } from './src/commands.js'
 
 export { Config }
 
@@ -206,14 +207,12 @@ export function apply(ctx, config) {
 			interpolate: false,
 			text: (params) => {
 				if (params?.agent?.session?.header?.origin === 'subagent') return ''
-				const teamMode = isTeamModeEnabled(ctx, params?.agent)
 				const enabledList = readEnabled()
 				const needTelemetry = enabledList.length > 8
-				const cacheKey = `${readStoreRev()}:${workflowStore.getVersion()}:${needTelemetry ? telemetry.getVersion() : 0}:${teamMode ? 1 : 0}`
+				const cacheKey = `${readStoreRev()}:${workflowStore.getVersion()}:${needTelemetry ? telemetry.getVersion() : 0}`
 				const hit = promptSectionCache.get(cacheKey)
 				if (hit !== undefined) return hit
 				const rendered = presetListText(enabledList, readOrchestration(), {
-					teamMode,
 					telemetryStats: needTelemetry ? (id) => telemetry.getDispatchCount(id) : null,
 					teams: readEnabledTeams(),
 					workflows: workflowStore.listEnabled(),
@@ -358,6 +357,34 @@ export function apply(ctx, config) {
 			() => registerPanel(scope, {
 				getPresets: readPresets,
 				getOrchestration: readOrchestration,
+				getSettings: () => (store
+					? store.getSettings()
+					: {
+						orchestration: readOrchestration(),
+						defaultScope: 'user',
+						defaultModel: '',
+						defaultReasoningEffort: '',
+						showUsageStats: true,
+						projectScopedRecent: true,
+					}),
+				writeSettings: async (patch) => {
+					if (store) return store.writeSettings(patch)
+					if (typeof patch?.orchestration === 'boolean') await writeOrchestration(patch.orchestration)
+					return {
+						orchestration: readOrchestration(),
+						defaultScope: 'user',
+						defaultModel: '',
+						defaultReasoningEffort: '',
+						showUsageStats: true,
+						projectScopedRecent: true,
+					}
+				},
+				getWorkspaceKey: () => (store?.workspaceDir ? dirname(dirname(store.workspaceDir)) : ''),
+				getStorageInfo: () => ({
+					storageMode,
+					userDir: store?.userDir || '',
+					workspaceDir: store?.workspaceDir || '',
+				}),
 				getAvailableModels,
 				getCapabilities: () => discoverCapabilities(ctx, {
 					workspaceRoot: store?.workspaceDir ? dirname(dirname(store.workspaceDir)) : undefined,
@@ -395,6 +422,18 @@ export function apply(ctx, config) {
 	})
 
 	ctx.effect(() => () => telemetry.flushSync(), 'agent-presets: telemetry flush')
+
+	// ── 5. 斜杠命令：/preset <需求> 与 /team <需求> ──────────────────────
+	ctx.inject(['commands'], (scope) => {
+		scope.effect(
+			() => registerPresetCommands(scope.commands, {
+				readPresets,
+				readTeams,
+				logger: ctx.logger,
+			}),
+			'agent-presets: slash commands',
+		)
+	})
 
 	/**
 	 * 在串行写回调里基于最新 presets 计算下一份清单，避免并发覆盖。

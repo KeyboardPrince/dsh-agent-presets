@@ -501,4 +501,120 @@ assert('非法 JSON 请求体返回 400', rBadJson.status === 400 && (await rBad
 const rProto = await sendErr({ action: 'constructor' })
 assert('原型链上的 action 名不被当成合法动作', rProto.status === 400 && !rProto.data.ok)
 
+// ── batchPatch 批量修改模型与思考强度 + view=composer 扩展字段 ────────
+{
+	const bp = makeStarterPanel()
+	await bp.post({ action: 'importStarters', ids: ['coder', 'reviewer'], lang: 'zh' })
+	const rBatch = await bp.post({
+		action: 'batchPatch',
+		ids: ['coder', 'reviewer'],
+		model: 'magpie/auto/deepseek-v4.1-flash',
+		reasoningEffort: 'medium',
+	})
+	assert('batchPatch 批量更新模型与思考强度成功',
+		rBatch.status === 200 && rBatch.data.ok &&
+		bp.presets.every((p) => p.model === 'magpie/auto/deepseek-v4.1-flash' && p.reasoningEffort === 'medium'))
+	const rClear = await bp.post({
+		action: 'batchPatch',
+		ids: ['coder'],
+		model: '',
+		reasoningEffort: '',
+	})
+	assert('batchPatch 传空字符串清除模型与思考强度',
+		rClear.status === 200 && rClear.data.ok &&
+		bp.presets.find((p) => p.id === 'coder').model === undefined &&
+		bp.presets.find((p) => p.id === 'coder').reasoningEffort === undefined &&
+		bp.presets.find((p) => p.id === 'reviewer').model === 'magpie/auto/deepseek-v4.1-flash')
+	const rBadBatch = await bp.post({ action: 'batchPatch', ids: ['coder'] })
+	assert('batchPatch 未传 model/reasoningEffort 返回 400', rBadBatch.status === 400 && !rBadBatch.data.ok)
+
+	let compHandler
+	registerPanel(
+		{ connection: { fetch: { register: (r) => { compHandler = r.fetch; return () => {} } } } },
+		{
+			getPresets: () => bp.presets,
+			getOrchestration: () => true,
+			writePresets: async () => {},
+		},
+	)
+	const compRes = await (await compHandler(new Request(url + '?view=composer'))).json()
+	const revItem = compRes.presets.find((p) => p.id === 'reviewer')
+	assert('view=composer 返回 orchestration 状态及能力标签/模型短摘要（不含 systemPrompt）',
+		compRes.ok === true &&
+		compRes.orchestration === true &&
+		Array.isArray(revItem?.caps) && revItem.caps.length > 0 &&
+		revItem.model === 'magpie/auto/deepseek-v4.1-flash' &&
+		revItem.systemPrompt === undefined)
+}
+
+// ── updateSettings / usageSummary / workspaceKey 回归 ────────────────────
+{
+	let curSettings = {
+		orchestration: false,
+		defaultScope: 'user',
+		defaultModel: '',
+		defaultReasoningEffort: '',
+		showUsageStats: true,
+		projectScopedRecent: true,
+	}
+	let telMap = {
+		coder: { dispatches: 5, successRate: 80, lastUsedAt: '2026-12-16T08:00:00.000Z', stale: false },
+	}
+	let setHandler
+	registerPanel(
+		{ connection: { fetch: { register: (r) => { setHandler = r.fetch; return () => {} } } } },
+		{
+			getPresets: () => [{ id: 'coder', name: 'Coder', description: 'Code', systemPrompt: 'p', enabled: true }],
+			getOrchestration: () => curSettings.orchestration,
+			getSettings: () => curSettings,
+			writeSettings: async (patch) => { curSettings = { ...curSettings, ...patch }; return curSettings },
+			getTelemetry: () => telMap,
+			clearTelemetry: () => { telMap = {} },
+			getPresetMeta: () => ({ coder: { scope: 'workspace' } }),
+			getWorkspaceKey: () => '/repo/demo',
+			getStorageInfo: () => ({ storageMode: 'files', userDir: '/home/.dsh/agent-presets', workspaceDir: '/repo/demo/.dsh/presets' }),
+			writePresets: async () => {},
+		},
+	)
+	const panelInit = await (await setHandler(new Request(url + '?view=panel'))).json()
+	assert('view=panel 返回 settings、usageSummary、workspaceKey 与 storageInfo（不带顶层 telemetry）',
+		panelInit.ok === true &&
+		panelInit.telemetry === undefined &&
+		panelInit.usageSummary?.totalDispatches === 5 &&
+		panelInit.usageSummary?.byPreset?.coder?.dispatches === 5 &&
+		panelInit.workspaceKey === '/repo/demo' &&
+		panelInit.storageInfo?.workspaceDir === '/repo/demo/.dsh/presets')
+
+	const compWs = await (await setHandler(new Request(url + '?view=composer'))).json()
+	assert('view=composer 返回 workspaceKey、projectScopedRecent、项目级 scope 与 dispatches',
+		compWs.ok === true &&
+		compWs.workspaceKey === '/repo/demo' &&
+		compWs.projectScopedRecent === true &&
+		compWs.presets[0]?.scope === 'workspace' &&
+		compWs.presets[0]?.dispatches === 5)
+
+	const rUpd = await (await setHandler(new Request(url, {
+		method: 'POST',
+		body: JSON.stringify({
+			action: 'updateSettings',
+			settings: { orchestration: true, defaultScope: 'workspace', defaultModel: 'deepseek/r1', showUsageStats: false, projectScopedRecent: false },
+			returnState: true,
+		}),
+	}))).json()
+	assert('updateSettings 校验并持久化全部设置且随 returnState 回传最新状态',
+		rUpd.ok === true &&
+		rUpd.state?.orchestration === true &&
+		rUpd.state?.settings?.defaultScope === 'workspace' &&
+		rUpd.state?.settings?.defaultModel === 'deepseek/r1' &&
+		rUpd.state?.settings?.showUsageStats === false &&
+		rUpd.state?.settings?.projectScopedRecent === false)
+
+	const rClr = await (await setHandler(new Request(url, {
+		method: 'POST',
+		body: JSON.stringify({ action: 'clearTelemetry', returnState: true }),
+	}))).json()
+	assert('clearTelemetry 清空统计并通过 returnState 返回 totalDispatches=0',
+		rClr.ok === true && rClr.state?.usageSummary?.totalDispatches === 0)
+}
+
 console.log('done')

@@ -365,3 +365,60 @@ function writeStarterPrefs(next) {
 		return false
 	}
 }
+
+function collectEffortIds(efforts) {
+	if (!Array.isArray(efforts) || efforts.length === 0) return []
+	const out = []
+	const seen = new Set()
+	for (const e of efforts) {
+		const id = typeof e === 'string' ? e : (e && typeof e.id === 'string' ? e.id : '')
+		if (!id || seen.has(id)) continue
+		seen.add(id)
+		out.push(id)
+	}
+	return out
+}
+
+function formatModelSub(m) {
+	if (!m) return ''
+	const ids = collectEffortIds(m.reasoningEfforts)
+	const tag = ids.length > 0 ? t('modelEffortsTag', { list: ids.join('/') }) : t('modelEffortsNoneTag')
+	return m.value + ' · ' + tag
+}
+
+function formatEffortHint(selectedModel, unionEfforts) {
+	if (selectedModel) {
+		const ids = collectEffortIds(selectedModel.reasoningEfforts)
+		if (ids.length === 0) return t('fieldEffortNone')
+		if (selectedModel.defaultReasoningEffort) {
+			return t('fieldEffortSupportedDef', { list: ids.join(' / '), def: selectedModel.defaultReasoningEffort })
+		}
+		return t('fieldEffortSupported', { list: ids.join(' / ') })
+	}
+	const uIds = collectEffortIds(unionEfforts)
+	if (uIds.length > 0) return t('fieldEffortInheritHint', { list: uIds.join(' / ') })
+	return t('fieldEffortHint')
+}
+
+async function copyText(text) {
+	if (typeof navigator !== 'undefined' && navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+		try {
+			await navigator.clipboard.writeText(text)
+			return true
+		} catch { /* fallback below */ }
+	}
+	try {
+		if (typeof document !== 'undefined') {
+			const ta = document.createElement('textarea')
+			ta.value = text
+			ta.style.position = 'fixed'
+			ta.style.opacity = '0'
+			document.body.appendChild(ta)
+			ta.select()
+			document.execCommand('copy')
+			document.body.removeChild(ta)
+			return true
+		}
+	} catch { /* ignore */ }
+	return false
+}

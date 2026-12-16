@@ -61,13 +61,13 @@ function Editor(props) {
 		modelGroups.length > 1
 			? modelGroups.map((g) => ({
 				label: g.providerName,
-				items: g.models.map((m) => ({ value: m.value, label: m.label, sub: m.value })),
+				items: g.models.map((m) => ({ value: m.value, label: m.label, sub: formatModelSub(m) })),
 			}))
 			: [{
 				label: '',
-				items: availableModels.map((m) => ({ value: m.value, label: m.label, sub: m.value })),
+				items: availableModels.map((m) => ({ value: m.value, label: m.label, sub: formatModelSub(m) })),
 			}]
-	), [modelGroups, availableModels])
+	), [modelGroups, availableModels, lang])
 
 	const unionEfforts = useMemo(() => collectUnionEfforts(availableModels), [availableModels])
 	const baseEfforts = selectedModel ? (selectedModel.reasoningEfforts || []) : unionEfforts
@@ -303,7 +303,7 @@ function Editor(props) {
 					),
 					h(Field, {
 						label: t('fieldEffort'),
-						hint: effortDisabled && !busy ? t('fieldEffortNone') : t('fieldEffortHint'),
+						hint: formatEffortHint(selectedModel, unionEfforts),
 					},
 						h(OptionSelect, {
 							value: draft.reasoningEffort || '',

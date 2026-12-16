@@ -220,15 +220,17 @@ try {
 			!prompt.includes('agent-22｜') &&
 			prompt.includes('#coding(11)') &&
 			prompt.includes('#research(11)'))
-		assert('编排模式 5 条核心规则与可用编排剧本注入系统提示词',
-			prompt.includes('编排模式（已启用）') &&
-			prompt.includes('Orchestrator（大管家）') &&
+		assert('主动派单 3 条精简规则与可用编排剧本注入系统提示词',
+			prompt.includes('## 主动派单') &&
+			prompt.includes('1. 分流：') &&
+			prompt.includes('2. 优先整队：') &&
+			prompt.includes('3. 原人返工：') &&
 			prompt.includes('可用多智能体编排剧本') &&
 			prompt.includes('wf-1｜交付流'))
 
 		const teamOrchPrompt = presetListText(many.slice(0, 3), true, { teamMode: true })
-		assert('开启 DSH 原生智能体团队时自动注入第 5 条共享任务板协同规则',
-			teamOrchPrompt.includes('协同智能体团队') && teamOrchPrompt.includes('team_task_*'))
+		assert('开启 DSH 原生智能体团队时不再重复注入宿主任务板规则',
+			teamOrchPrompt.includes('## 主动派单') && !teamOrchPrompt.includes('team_task_*'))
 	}
 
 	// ── 4. Preset Pack 导入导出、模型重映射与高危权限安全审计 ────────────
