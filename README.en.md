@@ -6,13 +6,15 @@
 
 ## Highlights
 
+- **v2 Cloud Template Library & Inline Team Members**: The template catalog moved out of the npm package and is fetched on demand from GitHub Raw primary / jsDelivr mirror with a local cache (`.cache/templates-catalog.json`) and a configurable Cloud template source URL; includes a DSH tool compatibility layer (logical `shell` → `pwsh`/`bash`, tool alias mapping, non-blocking drop of unknown tools). Team members are now self-contained inline snapshots (full systemPrompt / tools / model / reasoningEffort / extraPlugins fields) that never reference or pollute the Subagents list, with member editing, Save as subagent, and automatic legacy `presetId` team migration. `/preset` now runs an adaptive interview (1–3 focused questions max) with a mandatory preview confirmation before saving. Storage is global-only at `~/.dsh/agent-presets` (no scope selector).
+
 - **Clean Dual-Tab Workbench (Subagents | Preset Teams)**:
   - **Subagent Presets**: Bundle system prompts, model overrides, reasoning effort, tool allowlists, MCP allowlists, and local `.dsh/skills/*/SKILL.md` skills into reusable templates.
   - **Preset Teams**: Visually pick existing subagents into a squad with duplicate-role support, per-member assignments, **Parallel** execution (ideal with DSH native Agent Teams), or **Staged 1-2-3** waves, automatically injecting teammate boundaries to prevent duplicate work or file collisions.
   - **Referential Integrity**: Warns before deleting any subagent referenced by a team, cascades preset ID renames across all teams with zero broken links, and flags missing or disabled members immediately.
-- **Built-in Starter Gallery (24 Subagents + 8 Curated Teams)**: Browse by category, search, multi-select import to either Global or Workspace storage. All templates follow an A/B/C tiered expert standard (domain pitfall checklists, stop-gain and tiered stop-loss guardrails, and explicit permission for reviewers to approve clean code). Importing a team auto-fills missing member presets and reuses existing ones so imported teams start 100% healthy.
-- **`/preset <requirement>` Slash Command**: Type `/preset` followed by a plain-language request (with optional screenshots or attachments) right in chat. The main session automatically decides whether to build a single subagent or a full preset team, applies the tiered expert standard with least-privilege tools, and saves it live.
-- **Plugin Settings Dialog & Usage Sorting**: Manage Auto-Dispatch, per-project recent memory, default save scope/model/effort for new presets, usage stats clearing, and one-click local directory copy from the header gear button. List rows display dispatch counts and 30-day inactivity badges, with **Default / Most Used / Recent** sorting and bulk model/effort updates.
+- **Cloud Starter Gallery (24 Subagents + 8 Curated Teams)**: Browse by category, search, multi-select and single-click "Import this template now". Templates are fetched on demand with local caching, a custom template source URL, and tool compatibility fallback. Team template members are self-contained inline snapshots and import without creating subagent presets.
+- **`/preset <requirement>` Slash Command**: Type `/preset` followed by a plain-language request (with optional screenshots or attachments). The main session asks up to 1–3 focused clarifying questions with recommended options, shows a structured preview, and only saves after explicit user confirmation; teams are saved directly via `save_team` with inline members.
+- **Plugin Settings Dialog & Usage Sorting**: Manage Auto-Dispatch, per-project recent memory, default model/effort for new presets, cloud template source URL, usage stats clearing, and one-click local directory copy from the header gear button. List rows display dispatch counts and 30-day inactivity badges, with **Default / Most Used / Recent** sorting and bulk model/effort updates.
 - **Visible Reasoning Effort Tiers & Auto-Fallback**: Model dropdowns and field hints display each model's supported reasoning effort tiers directly. At dispatch time, if a preset's configured effort is unsupported by the target model, it automatically downgrades to the closest supported tier (or strips the parameter on retry) instead of hard-failing.
 - **Runtime-Enforced MCP Allowlist**: When `mcp` is set on a preset, all `mcp__*` tools outside the allowlist are hidden via `tools.restrict` and blocked before execution via `tools.guard` inside that agent's scope. Leaving `mcp` empty imposes no restriction.
 - **Built-in Editor Playground**: Zero-token dry-run prints the exact compiled execution plan (plugins, `agentOptions`, rendered prompt, and lint report). Optional live test runs default to a read-only sandbox that strips write/shell tools and disables MCP.
@@ -21,7 +23,7 @@
 - **Composer Quick-Pick Button**: Subtle icon button on the left of the chat composer with full keyboard navigation (`↑/↓`/`Enter`/`Tab`/`Esc`), per-project recent history, **Project** scope badges, capability & short model badges, and a mini Auto-Dispatch toggle in the footer (automatically falls back to clipboard copy if direct insertion is unavailable).
 - **Zero Mode-Menu Pollution (JIT Registration)**: Never floods DSH's global mode dropdown or Settings → Agent Presets at startup. Subagent presets register on demand during dispatch, stay alive for the parent session's follow-up turns, and unregister cleanly when the session ends.
 - **Minimal Context Footprint & Lazy Prompt Loading**: Main session exposes only 4 focused tools, caps the injected catalog at 8 pinned/top presets + 3 teams (cutting fixed per-turn prompt size by 65%+), and loads full `systemPrompt` bodies on demand only when opening the editor.
-- **Zero-Restart Layered Markdown Storage**: Global Profile + Workspace `.dsh/presets/*.md` & `.dsh/teams/*.md` (Git-friendly), atomic writes, Trash one-click restore, and self-contained Team Pack import/export with security auditing and local model remapping.
+- **Zero-Restart Markdown Storage (global-only)**: All data lives in `~/.dsh/agent-presets` (`presets/*.md` & `teams/*.md`), with atomic writes, Trash one-click restore, and self-contained Team Pack import/export; inline team members carry full systemPrompt snapshots.
 - **Zero Third-Party Runtime Dependencies & Clean Fresh Install**: Built purely on Node.js built-ins + host React, with zero pre-installed clutter.
 
 ## Screenshots
@@ -61,7 +63,7 @@ node scripts/build-client.mjs --check
 # Launch local light/dark preview shell (default http://127.0.0.1:4173)
 node scripts/preview-panel.mjs
 
-# Run all 10 regression, performance invariant, and DSH UI spec test suites
+# Run all 11 regression, performance invariant, and DSH UI spec test suites
 node test/panel.test.mjs
 node test/host.test.mjs
 node test/store.test.mjs
@@ -72,4 +74,5 @@ node test/hooks.test.mjs
 node test/mcp-guard.test.mjs
 node test/ui-spec.test.mjs
 node test/perf-invariants.test.mjs
+node test/cloud-starters.test.mjs
 ```
