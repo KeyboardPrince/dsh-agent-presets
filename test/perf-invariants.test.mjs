@@ -14,11 +14,13 @@ import { createHotRegistrar } from '../src/hot-registrar.js'
 import { createTelemetry } from '../src/telemetry.js'
 import { attachMcpLock } from '../src/mcp-guard.js'
 import { registerPanel } from '../src/panel.js'
+import { createCloudStartersManager } from '../src/cloud-starters.js'
 import { serializeMarkdownPreset } from '../src/markdown-codec.js'
 import { discoverCapabilities } from '../src/capabilities.js'
 import { apply as applyPlugin, presetListText } from '../index.js'
 
 const here = dirname(fileURLToPath(import.meta.url))
+const PERF_STARTER_CATALOG = JSON.parse(readFileSync(join(here, '..', 'templates', 'catalog.json'), 'utf8'))
 const assert = (name, cond, detail) => {
 	if (!cond) {
 		console.error('FAIL', name, detail ? '— ' + detail : '')
@@ -163,6 +165,7 @@ try {
 			{
 				getPresets: () => store.getAll(),
 				getOrchestration: () => store.getOrchestration(),
+				cloudStarters: createCloudStartersManager({ cacheDir: null, getSourceUrl: () => '', getPlatform: () => 'win32', fetchImpl: async () => new Response(JSON.stringify(PERF_STARTER_CATALOG), { status: 200 }) }),
 				getAvailableModels: async () => [{ value: 'deepseek/r1', label: 'R1' }],
 				getStorageMode: () => 'files',
 				getPresetMeta: () => store.getMetaMap(),
@@ -195,8 +198,9 @@ try {
 			compHit.ok === true && compHit.unchanged === true && compHit.presets === undefined)
 
 		const startersRes = await getJson('?view=starters')
-		assert('GET ?view=starters 返回双语模板与团队模板',
-			startersRes.ok === true && startersRes.startersByLang.zh.length >= 20 && startersRes.starterTeamsByLang.en.length >= 8)
+		assert('GET ?view=starters 走 cloudStarters 缓存契约返回双语模板与内嵌团队模板',
+			startersRes.ok === true && startersRes.startersByLang.zh.length >= 20 && startersRes.starterTeamsByLang.en.length >= 8 &&
+			Boolean(startersRes.meta?.syncedAt) && typeof startersRes.meta?.fromCache === 'boolean' && startersRes.starterTeamsByLang.en[0].members.every((m) => typeof m.systemPrompt === 'string'), JSON.stringify({ok:startersRes.ok,a:startersRes.startersByLang?.zh?.length,b:startersRes.starterTeamsByLang?.en?.length,meta:startersRes.meta,sp:startersRes.starterTeamsByLang?.en?.[0]?.members?.[0]?.systemPrompt?.length, err:startersRes.error, keys:Object.keys(startersRes)}))
 
 		const panelRes = await getJson('?view=panel')
 		assert('GET ?view=panel 不携带静态模板、未消费载荷与大段 systemPrompt',

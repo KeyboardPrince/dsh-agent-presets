@@ -13,9 +13,11 @@ import { defineTool } from '../src/define-tool.js'
 import { estimateTokens, lintPreset } from '../src/linter.js'
 import { parseMarkdownPreset, serializeMarkdownPreset } from '../src/markdown-codec.js'
 import { registerPanel } from '../src/panel.js'
-import { getStarterTemplates } from '../src/starters.js'
+import { createCloudStartersManager } from '../src/cloud-starters.js'
 import { extractTemplateVars, renderTemplate } from '../src/template.js'
 import { buildPresetPlugins, classifyToolCapabilities } from '../src/tools-map.js'
+
+const PHASE2_CATALOG = JSON.parse(readFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', 'templates', 'catalog.json'), 'utf8'))
 
 const assert = (name, cond) => {
 	if (!cond) { console.error('FAIL', name); process.exitCode = 1 }
@@ -164,16 +166,28 @@ const assert = (name, cond) => {
 		jsonParsed.length === 1 && jsonParsed[0].id === 'fs' && jsonParsed[0].transport === 'stdio')
 }
 
-// ── 4. Starter 模板库校验与跨平台适配 ─────────────────────────────────
+// ── 4. Cloud Starter 模板库校验与跨平台适配 ───────────────────────────
 {
-	const winStarters = getStarterTemplates({ platform: 'win32', lang: 'zh' })
-	const macStarters = getStarterTemplates({ platform: 'darwin', lang: 'en' })
-	assert('Starter 模板库含 24 份精选模板并按平台自动选择 pwsh / bash',
+	const catalogPath = join(dirname(fileURLToPath(import.meta.url)), '..', 'templates', 'catalog.json')
+	const starterCatalog = JSON.parse(readFileSync(catalogPath, 'utf8'))
+	const makeMgr = (platform) => createCloudStartersManager({
+		cacheDir: null,
+		getSourceUrl: () => '',
+		getPlatform: () => platform,
+		fetchImpl: async () => new Response(JSON.stringify(starterCatalog), { status: 200, headers: { 'content-type': 'application/json' } }),
+	})
+	const winMgr = makeMgr('win32')
+	const macMgr = makeMgr('darwin')
+	await winMgr.getCatalog()
+	await macMgr.getCatalog()
+	const winStarters = winMgr.getPresetTemplates('zh')
+	const macStarters = macMgr.getPresetTemplates('en')
+	assert('Cloud Starter 模板库含 24 份精选模板并按平台自动选择 pwsh / bash',
 		winStarters.length === 24 &&
 		winStarters.find((s) => s.id === 'coder').tools.includes('pwsh') &&
 		macStarters.find((s) => s.id === 'coder').tools.includes('bash'))
 	const allValid = [...winStarters, ...macStarters].every((s) => {
-		const { category, ...preset } = s
+		const { category, droppedTools, ...preset } = s
 		return !validatePreset(preset, new Set()).issues
 	})
 	assert('中英文全部 Starter 模板均通过 validatePreset 严格校验', allValid)
@@ -326,6 +340,7 @@ const assert = (name, cond) => {
 			getPresets: () => presets,
 			getOrchestration: () => false,
 			getPlatform: () => 'linux',
+			cloudStarters: createCloudStartersManager({ cacheDir: null, getSourceUrl: () => '', getPlatform: () => 'linux', fetchImpl: async () => new Response(JSON.stringify(PHASE2_CATALOG), { status: 200 }) }),
 			testRun: (req) => runPresetPlayground({}, req, presets),
 			writePresets: async (u) => { presets = u(presets) },
 			writeOrchestration: async () => {},

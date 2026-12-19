@@ -17,7 +17,6 @@
 import { validateConfig, validatePreset, KNOWN_TOOLS } from './config.js'
 import { lintPreset } from './linter.js'
 import { applyImportPayload, applyTeamImportPayload, exportPresetPack, inspectImportPayload } from './pack.js'
-import { getStarterTeams, getStarterTemplates } from './starters.js'
 import { buildPresetTeamRefsMap, diagnoseTeamHealth, validateTeam } from './teams.js'
 import { classifyToolCapabilities } from './tools-map.js'
 
@@ -138,6 +137,7 @@ function readSettings(deps) {
 		defaultReasoningEffort: '',
 		showUsageStats: true,
 		projectScopedRecent: true,
+		templateSourceUrl: '',
 	}
 	if (typeof deps.getSettings !== 'function') return base
 	const raw = deps.getSettings()
@@ -149,6 +149,7 @@ function readSettings(deps) {
 		defaultReasoningEffort: typeof raw.defaultReasoningEffort === 'string' ? raw.defaultReasoningEffort : '',
 		showUsageStats: raw.showUsageStats !== false,
 		projectScopedRecent: raw.projectScopedRecent !== false,
+		templateSourceUrl: typeof raw.templateSourceUrl === 'string' ? raw.templateSourceUrl : '',
 	}
 }
 
@@ -210,6 +211,7 @@ function buildMutablePanelState(deps, options = {}) {
  */
 async function handleGet(deps, request) {
 	let forceRefresh = false
+	let startersRefresh = false
 	let lang = 'zh'
 	let view = ''
 	let ifRev = null
@@ -217,6 +219,7 @@ async function handleGet(deps, request) {
 	try {
 		const parsed = new URL(request.url, 'http://localhost')
 		forceRefresh = parsed.searchParams.get('refreshModels') === '1'
+		startersRefresh = parsed.searchParams.get('refresh') === '1'
 		if (parsed.searchParams.get('lang') === 'en') lang = 'en'
 		view = parsed.searchParams.get('view') || ''
 		presetId = (parsed.searchParams.get('id') || '').trim()
@@ -243,18 +246,32 @@ async function handleGet(deps, request) {
 		return Response.json({ ok: true, rev, preset: found })
 	}
 
-	// 1. 静态模板库按需视图：纯内存静态常量，零磁盘/异步 I/O
+	// 1. 云端模板库按需视图：走 cloudStarters 管理器（支持 &refresh=1 强制刷新）
 	if (view === 'starters') {
+		const manager = deps.cloudStarters
+		if (!manager || typeof manager.getCatalog !== 'function') {
+			return Response.json({
+				ok: true,
+				startersByLang: { zh: [], en: [] },
+				starterTeamsByLang: { zh: [], en: [] },
+				meta: { syncedAt: null, sourceUrl: '', fromCache: false },
+			})
+		}
+		const cloud = await manager.getCatalog({ forceRefresh: startersRefresh })
+		if (!cloud.ok) {
+			return Response.json({
+				ok: false,
+				code: cloud.code || 'cloud_starters_unavailable',
+				error: cloud.error || cloud.message || '云端模板库不可用',
+				message: cloud.message || cloud.error || '云端模板库不可用',
+				retryable: true,
+			})
+		}
 		return Response.json({
 			ok: true,
-			startersByLang: {
-				zh: getStarterTemplates({ platform, lang: 'zh' }),
-				en: getStarterTemplates({ platform, lang: 'en' }),
-			},
-			starterTeamsByLang: {
-				zh: getStarterTeams({ lang: 'zh' }),
-				en: getStarterTeams({ lang: 'en' }),
-			},
+			startersByLang: { zh: manager.getPresetTemplates('zh'), en: manager.getPresetTemplates('en') },
+			starterTeamsByLang: { zh: manager.getTeamTemplates('zh'), en: manager.getTeamTemplates('en') },
+			meta: cloud.meta || { syncedAt: cloud.syncedAt || null, sourceUrl: cloud.sourceUrl || '', fromCache: cloud.fromCache === true },
 		})
 	}
 
@@ -356,12 +373,17 @@ async function handleGet(deps, request) {
 	// 4. 完整兼容模式（无 view 参数）：保留全部历史字段，仍享受全部后端缓存提速
 	const telemetry = typeof deps.getTelemetry === 'function' ? deps.getTelemetry() : {}
 	const workflows = typeof deps.listWorkflows === 'function' ? deps.listWorkflows() : []
-	const startersZh = getStarterTemplates({ platform, lang: 'zh' })
-	const startersEn = getStarterTemplates({ platform, lang: 'en' })
-	const starters = lang === 'en' ? startersEn : startersZh
-	const starterTeamsZh = getStarterTeams({ lang: 'zh' })
-	const starterTeamsEn = getStarterTeams({ lang: 'en' })
-	const starterTeams = lang === 'en' ? starterTeamsEn : starterTeamsZh
+	let startersByLang = { zh: [], en: [] }
+	let starterTeamsByLang = { zh: [], en: [] }
+	if (deps.cloudStarters && typeof deps.cloudStarters.getCatalog === 'function') {
+		const cloud = await deps.cloudStarters.getCatalog({ forceRefresh: false }).catch(() => ({ ok: false }))
+		if (cloud && cloud.ok) {
+			startersByLang = { zh: deps.cloudStarters.getPresetTemplates('zh'), en: deps.cloudStarters.getPresetTemplates('en') }
+			starterTeamsByLang = { zh: deps.cloudStarters.getTeamTemplates('zh'), en: deps.cloudStarters.getTeamTemplates('en') }
+		}
+	}
+	const starters = lang === 'en' ? startersByLang.en : startersByLang.zh
+	const starterTeams = lang === 'en' ? starterTeamsByLang.en : starterTeamsByLang.zh
 	return Response.json({
 		ok: true,
 		...mutable,
@@ -370,9 +392,9 @@ async function handleGet(deps, request) {
 		platform,
 		capabilities,
 		starters,
-		startersByLang: { zh: startersZh, en: startersEn },
+		startersByLang,
 		starterTeams,
-		starterTeamsByLang: { zh: starterTeamsZh, en: starterTeamsEn },
+		starterTeamsByLang,
 		storageMode,
 		workspaceAvailable,
 		telemetry,
@@ -460,6 +482,19 @@ const ACTION_HANDLERS = {
 		if (body.settings.projectScopedRecent !== undefined) {
 			if (typeof body.settings.projectScopedRecent !== 'boolean') throw badRequest('settings.projectScopedRecent 必须是布尔值')
 			patch.projectScopedRecent = body.settings.projectScopedRecent
+		}
+		if (body.settings.templateSourceUrl !== undefined) {
+			if (typeof body.settings.templateSourceUrl !== 'string') throw badRequest('settings.templateSourceUrl 必须是字符串')
+			const v = body.settings.templateSourceUrl.trim()
+			if (v !== '') {
+				try {
+					const u = new URL(v)
+					if (u.protocol !== 'http:' && u.protocol !== 'https:') throw new Error('protocol')
+				} catch {
+					throw badRequest('settings.templateSourceUrl 必须是空字符串或有效的 http(s) URL')
+				}
+			}
+			patch.templateSourceUrl = v
 		}
 		if (typeof deps.writeSettings === 'function') {
 			const settings = await deps.writeSettings(patch)
@@ -666,18 +701,24 @@ const ACTION_HANDLERS = {
 
 	async importStarters(deps, body) {
 		const ids = requireIdList(body.ids, 'importStarters')
-		const platform = typeof deps.getPlatform === 'function' ? deps.getPlatform() : process.platform
 		const lang = body.lang === 'en' ? 'en' : 'zh'
-		const catalog = new Map(getStarterTemplates({ platform, lang }).map((t) => [t.id, t]))
+		const manager = deps.cloudStarters
+		if (!manager || typeof manager.getCatalog !== 'function') throw new Error('当前环境未配置云端模板库。')
+		const cloud = await manager.getCatalog({ forceRefresh: false })
+		if (!cloud.ok) throw new Error(cloud.message || cloud.error || '云端模板库不可用')
+		const templates = manager.getPresetTemplates(lang)
+		const catalog = new Map(templates.map((t) => [t.id, t]))
 		const missing = ids.filter((id) => !catalog.has(id))
 		if (missing.length > 0) throw badRequest(`未知模板 ID：${missing.join(', ')}`)
+		const warnings = []
+		for (const id of ids) {
+			const tpl = catalog.get(id)
+			if (Array.isArray(tpl.droppedTools) && tpl.droppedTools.length > 0) warnings.push({ id, droppedTools: tpl.droppedTools })
+		}
 		const imported = []
 		const skipped = []
 		const inheritReasoningEffort = body.inheritReasoningEffort === true
 		const conflictMode = body.conflictMode === 'skip' ? 'skip' : 'rename'
-		const scope = body.scope === 'workspace' || body.scope === 'user' ? body.scope : ''
-		// scopeOverrides 必须是提前建好的对象引用：写入走串行事务，回调真正执行时才算得出最终 ID。
-		// 若在调用 writePresets 前按长度求值，这里永远拿到空对象，scope 会静默失效。
 		const scopeOverrides = {}
 		await deps.writePresets((current) => {
 			const existingIds = new Set(current.map((p) => p.id))
@@ -709,88 +750,55 @@ const ACTION_HANDLERS = {
 				if (checked.issues) throw badRequest(checked.issues.map((i) => i.message).join('；'))
 				next.push(checked.value)
 				imported.push(finalId)
-				if (scope) scopeOverrides[finalId] = scope
+				scopeOverrides[finalId] = 'user'
 			}
 			return next
-		}, scope ? { scopeOverrides } : undefined)
-		return { imported, skipped }
+		}, { scopeOverrides })
+		return { imported, skipped, warnings }
 	},
 
 	async importStarterTeams(deps, body) {
 		if (typeof deps.writeTeams !== 'function') throw new Error('当前环境不支持预设团队保存。')
 		const ids = requireIdList(body.ids, 'importStarterTeams')
-		const platform = typeof deps.getPlatform === 'function' ? deps.getPlatform() : process.platform
 		const lang = body.lang === 'en' ? 'en' : 'zh'
-		const catalog = new Map(getStarterTeams({ lang }).map((t) => [t.id, t]))
+		const manager = deps.cloudStarters
+		if (!manager || typeof manager.getCatalog !== 'function') throw new Error('当前环境未配置云端模板库。')
+		const cloud = await manager.getCatalog({ forceRefresh: false })
+		if (!cloud.ok) throw new Error(cloud.message || cloud.error || '云端模板库不可用')
+		const templates = manager.getTeamTemplates(lang)
+		const catalog = new Map(templates.map((t) => [t.id, t]))
 		const unknown = ids.filter((id) => !catalog.has(id))
 		if (unknown.length > 0) throw badRequest(`未知团队模板 ID：${unknown.join(', ')}`)
 		const selected = ids.map((id) => catalog.get(id))
+		const warnings = []
+		for (const tpl of selected) {
+			const dropped = [...new Set((tpl.members || []).flatMap((m) => Array.isArray(m.droppedTools) ? m.droppedTools : []))]
+			if (dropped.length > 0) warnings.push({ id: tpl.id, droppedTools: dropped })
+		}
 		const inheritReasoningEffort = body.inheritReasoningEffort === true
 		const conflictMode = body.conflictMode === 'skip' ? 'skip' : 'rename'
-		const scope = body.scope === 'workspace' || body.scope === 'user' ? body.scope : ''
-
-		// 成员预设：只补齐缺失的，已存在的一律复用（绝不改名，否则团队引用会断链）。
-		const memberIds = []
-		for (const team of selected) {
-			for (const member of team.members || []) {
-				if (!memberIds.includes(member.presetId)) memberIds.push(member.presetId)
-			}
-		}
-		const presetCatalog = new Map(getStarterTemplates({ platform, lang }).map((t) => [t.id, t]))
-		const unknownPresets = memberIds.filter((id) => !presetCatalog.has(id))
-		if (unknownPresets.length > 0) throw badRequest(`团队模板引用了未知子智能体模板：${unknownPresets.join(', ')}`)
-		const autoImportedPresets = []
-		const presetScopeOverrides = {}
-		const existingIds = new Set(deps.getPresets().map((preset) => preset.id))
-		const missingIds = memberIds.filter((id) => !existingIds.has(id))
-		if (missingIds.length > 0) {
-			await deps.writePresets((current) => {
-				const taken = new Set(current.map((preset) => preset.id))
-				const next = current.slice()
-				for (const presetId of missingIds) {
-					if (taken.has(presetId)) continue
-					const tpl = presetCatalog.get(presetId)
-					const candidate = {
-						id: tpl.id,
-						name: tpl.name,
-						description: tpl.description,
-						systemPrompt: tpl.systemPrompt,
-						enabled: true,
-					}
-					if (tpl.reasoningEffort && !inheritReasoningEffort) candidate.reasoningEffort = tpl.reasoningEffort
-					if (tpl.runtimeContext) candidate.runtimeContext = tpl.runtimeContext
-					if (Array.isArray(tpl.tools) && tpl.tools.length > 0) candidate.tools = tpl.tools
-					if (Array.isArray(tpl.tags) && tpl.tags.length > 0) candidate.tags = tpl.tags
-					const checked = validatePreset(candidate, new Set())
-					if (checked.issues) throw badRequest(checked.issues.map((i) => i.message).join('；'))
-					next.push(checked.value)
-					taken.add(tpl.id)
-					autoImportedPresets.push(tpl.id)
-					if (scope) presetScopeOverrides[tpl.id] = scope
-				}
-				return next
-			}, scope ? { scopeOverrides: presetScopeOverrides } : undefined)
-		}
-
-		// 团队本体：复用既有团队导入通道（skip / rename），成员引用保持模板原样。
+		const prepared = selected.map((tpl) => ({
+			...tpl,
+			members: (tpl.members || []).map((m) => {
+				const copy = { ...m }
+				delete copy.droppedTools
+				if (inheritReasoningEffort) delete copy.reasoningEffort
+				return copy
+			}),
+		}))
 		const importedTeams = []
 		const skippedTeams = []
 		const teamScopeOverrides = {}
 		await deps.writeTeams((current) => {
-			const applied = applyTeamImportPayload(selected, {
-				currentTeams: current,
-				conflictMode,
-				presetIdRemap: {},
-			})
+			const applied = applyTeamImportPayload(prepared, { currentTeams: current, conflictMode, presetIdRemap: {} })
 			for (const item of applied.imported) {
 				importedTeams.push(item)
-				if (scope) teamScopeOverrides[item.id] = scope
+				teamScopeOverrides[item.id] = 'user'
 			}
 			for (const id of applied.skipped) skippedTeams.push(id)
 			return applied.teams
-		}, scope ? { scopeOverrides: teamScopeOverrides } : undefined)
-
-		return { importedTeams, skippedTeams, autoImportedPresets }
+		}, { scopeOverrides: teamScopeOverrides })
+		return { importedTeams, skippedTeams, warnings }
 	},
 
 	async getHistory(deps, body) {

@@ -20,7 +20,8 @@ import { existsSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { discoverCapabilities } from './src/capabilities.js'
-import { Config } from './src/config.js'
+import { Config, KNOWN_TOOLS } from './src/config.js'
+import { createCloudStartersManager } from './src/cloud-starters.js'
 import { defineTool } from './src/define-tool.js'
 import { createHotRegistrar } from './src/hot-registrar.js'
 import { registerPanel } from './src/panel.js'
@@ -136,6 +137,14 @@ export function apply(ctx, config) {
 	} catch {
 		workflowStore = createWorkflowStore()
 	}
+	const cloudStarters = createCloudStartersManager({
+		cacheDir: store?.userDir ?? null,
+		getSourceUrl: () => {
+			try { const s = store?.getSettings?.(); return typeof s?.templateSourceUrl === 'string' ? s.templateSourceUrl : '' } catch { return '' }
+		},
+		getPlatform: () => process.platform,
+		getKnownTools: () => KNOWN_TOOLS,
+	})
 	const initialPresetMap = new Map(initialPresets.map((p) => [p.id, p]))
 	const initialEnabledPresets = initialPresets.filter((p) => p.enabled !== false)
 	const readPresets = () => (store ? store.getAll() : initialPresets)
@@ -366,6 +375,7 @@ export function apply(ctx, config) {
 						defaultReasoningEffort: '',
 						showUsageStats: true,
 						projectScopedRecent: true,
+						templateSourceUrl: '',
 					}),
 				writeSettings: async (patch) => {
 					if (store) return store.writeSettings(patch)
@@ -377,6 +387,7 @@ export function apply(ctx, config) {
 						defaultReasoningEffort: '',
 						showUsageStats: true,
 						projectScopedRecent: true,
+						templateSourceUrl: '',
 					}
 				},
 				getWorkspaceKey: () => (store?.workspaceDir ? dirname(dirname(store.workspaceDir)) : ''),
@@ -395,6 +406,7 @@ export function apply(ctx, config) {
 				getPresetMeta: () => (store ? store.getMetaMap() : {}),
 				getTelemetry: () => telemetry.getStatsMap(readPresets().map((p) => p.id)),
 				getTeamTelemetry: () => telemetry.getTeamSummary(),
+				cloudStarters,
 				clearTelemetry: () => telemetry.clear(),
 				listWorkflows: () => workflowStore.list(),
 				saveWorkflow: (wf, opts) => workflowStore.upsert(wf, opts),

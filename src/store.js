@@ -345,6 +345,7 @@ export function createPresetStore(options) {
 		defaultReasoningEffort: '',
 		showUsageStats: true,
 		projectScopedRecent: true,
+		templateSourceUrl: '',
 	}
 	let prefs = { ...DEFAULT_PREFS }
 	let version = 0
@@ -895,6 +896,7 @@ export function createPresetStore(options) {
 			defaultReasoningEffort: typeof settings?.defaultReasoningEffort === 'string' ? settings.defaultReasoningEffort.trim() : '',
 			showUsageStats: settings?.showUsageStats !== false,
 			projectScopedRecent: settings?.projectScopedRecent !== false,
+			templateSourceUrl: typeof settings?.templateSourceUrl === 'string' ? settings.templateSourceUrl.trim() : '',
 		}
 		const settingsChanged = orchestration !== prevOrch || JSON.stringify(prefs) !== prevPrefsJson
 
@@ -1386,6 +1388,9 @@ export function createPresetStore(options) {
 				projectScopedRecent: typeof patch.projectScopedRecent === 'boolean'
 					? patch.projectScopedRecent
 					: prefs.projectScopedRecent,
+				templateSourceUrl: patch.templateSourceUrl !== undefined
+					? (typeof patch.templateSourceUrl === 'string' ? patch.templateSourceUrl.trim() : '')
+					: prefs.templateSourceUrl,
 			}
 			const next = { ...base, orchestration: nextOrch, ...nextPrefs }
 			await atomicWrite(settingsPath, JSON.stringify(next, null, 2) + '\n')
