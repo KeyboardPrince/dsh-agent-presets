@@ -104,4 +104,22 @@ assert('下拉菜单限高常量仍在生效（防长列表顶满视口盖住对
 	assert('Editor / TeamEditor 已接上 idTouched 自动填 ID', editorSrc.includes('idTouched') && teamsSrc.includes('idTouched') && editorSrc.includes('autoSlugifyName') && teamsSrc.includes('autoSlugifyName'))
 }
 
+
+// 12. Task6 TeamEditor 内嵌成员 CRUD / 目标阶段 / 删除阶段 静态门禁
+{
+	const helpersSrc2 = readFileSync(join(process.cwd(), 'src/client/helpers.js'), 'utf8')
+	const helpers2 = new Function('getLang', helpersSrc2 + '\nreturn { deleteStageFromDraft }')(() => 'zh')
+	const stageDraft = { mode: 'staged', members: [
+		{ memberId: 'm1', stage: 1, name: 'A', systemPrompt: 'a' },
+		{ memberId: 'm2', stage: 3, name: 'B', systemPrompt: 'b' },
+	] }
+	const stageRes = helpers2.deleteStageFromDraft(stageDraft, 2, 2, 3)
+	assert('删除空阶段 2 后阶段 3 前移为 2 且 activeStage 被夹到合法值', stageRes.draft.members.find((m) => m.memberId === 'm2').stage === 2 && stageRes.activeStage === 2)
+	const teamsSrc2 = readFileSync(join(process.cwd(), 'src/client/teams.js'), 'utf8')
+	assert('TeamEditor 含删除阶段 / 新建成员 / 编辑成员 / 另存为子智能体按钮', teamsSrc2.includes('teamDeleteStage') && teamsSrc2.includes('teamNewMember') && teamsSrc2.includes('teamMemberEditBtn') && teamsSrc2.includes('teamMemberSaveAsPreset'))
+	assert('TeamEditor 从池子添加成员时先 onLoadFullPreset(preset) 拉全量 systemPrompt', teamsSrc2.includes('onLoadFullPreset(preset)'))
+	assert('TeamEditor 含 activeStage 与 af-roster-stage-active 高亮', teamsSrc2.includes('activeStage') && teamsSrc2.includes('af-roster-stage-active'))
+	assert('TeamEditor 含 MemberEditorModal 组件', teamsSrc2.includes('function MemberEditorModal'))
+}
+
 console.log('done')

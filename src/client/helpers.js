@@ -133,6 +133,17 @@ function cloneTeamToDraft(team, existingTeamIds) {
 	}
 }
 
+function deleteStageFromDraft(draft, stage, activeStage, stageCount) {
+	const nextCount = Math.max(1, stageCount - 1)
+	return {
+		draft: {
+			...draft,
+			members: (draft.members || []).map((m) => ((m.stage || 1) > stage ? { ...m, stage: (m.stage || 1) - 1 } : m)),
+		},
+		activeStage: Math.min(activeStage, Math.max(1, nextCount)),
+	}
+}
+
 function fnv1aHash(str) {
 	let h = 2166136261
 	for (let i = 0; i < str.length; i++) {
@@ -250,6 +261,7 @@ function isTeamDraftDirty(draft, initial) {
 	const b = initial.members || []
 	if (a.length !== b.length) return true
 	for (let i = 0; i < a.length; i++) {
+		if (!a[i] || !b[i]) return true
 		if (JSON.stringify(teamMemberToDraft(a[i])) !== JSON.stringify(teamMemberToDraft(b[i]))) return true
 	}
 	return false
@@ -364,10 +376,9 @@ function formatTeamFlowLine(team, presets, health, meta) {
 	if (health && Array.isArray(health.members)) {
 		members = health.members
 	} else {
-		const presetMap = new Map((presets || []).map((p) => [p.id, p]))
 		members = (team.members || []).map((m) => ({
 			...m,
-			displayName: m.alias || (presetMap.get(m.presetId) && presetMap.get(m.presetId).name) || m.presetId,
+			displayName: m.alias || m.name || m.sourcePresetId || m.memberId,
 		}))
 	}
 	const parts = []

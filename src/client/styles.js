@@ -1262,6 +1262,37 @@ const CSS = `
   font-weight: 500;
   color: var(--dsw-alias-label-secondary);
 }
+
+.af-roster-stage-active > .af-roster-stage-head {
+  color: var(--dsh-plugin-accent);
+  border-bottom-color: var(--dsh-plugin-accent);
+}
+.af-roster-stage-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.af-roster-item-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.af-roster-member-meta {
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--dsw-alias-label-tertiary);
+}
+.af-team-col-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.af-member-editor {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
 .af-roster-item {
   display: flex;
   flex-direction: column;

@@ -1447,7 +1447,15 @@ function Panel() {
 				initial: editingTeam,
 				existingTeamIds,
 				presets: state.presets,
+				knownTools: state.knownTools,
 				availableModels: state.availableModels,
+				onLoadFullPreset: loadFullPreset,
+				onSaveMemberAsPreset: async (member) => {
+					const res = await api({ action: 'saveMemberAsPreset', member, returnState: true })
+					if (res.state) await syncAfterMutation(res.state)
+					return res
+				},
+				onToast: showToast,
 				workspaceAvailable: state.workspaceAvailable,
 				onCancel: () => setEditingTeam(null),
 				onSaved: async (savedName, statePatch) => {

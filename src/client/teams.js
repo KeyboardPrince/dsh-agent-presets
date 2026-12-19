@@ -58,6 +58,88 @@ function TeamRow(props) {
 }
 const MemoTeamRow = typeof React.memo === 'function' ? React.memo(TeamRow) : TeamRow
 
+/** 成员编辑弹窗（MemberEditorModal）：编辑内嵌成员的 name / roleInTeam / alias / model / reasoningEffort / tools / systemPrompt。 */
+function MemberEditorModal(props) {
+	const member = props.member || {}
+	const availableModels = props.availableModels || []
+	const knownTools = props.knownTools || []
+	const [name, setName] = useState(member.name || '')
+	const [alias, setAlias] = useState(member.alias || '')
+	const [roleInTeam, setRoleInTeam] = useState(member.roleInTeam || '')
+	const [model, setModel] = useState(member.model || '')
+	const [reasoningEffort, setReasoningEffort] = useState(member.reasoningEffort || '')
+	const [tools, setTools] = useState(Array.isArray(member.tools) ? member.tools.slice() : [])
+	const [systemPrompt, setSystemPrompt] = useState(member.systemPrompt || '')
+
+	const lang = getLang()
+	const modelOptions = useMemo(() => {
+		const opts = [{ value: '', label: t('inheritMainModelFull'), sub: '' }]
+		for (const m of availableModels) opts.push({ value: m.value, label: m.label || m.value, sub: formatModelSub(m) })
+		if (model && !availableModels.some((m) => m.value === model)) opts.push({ value: model, label: model + ' (not found)', sub: model })
+		return opts
+	}, [availableModels, model, lang])
+	const effortOptions = useMemo(() => {
+		const opts = [{ value: '', label: t('fieldEffortDefault'), sub: '' }]
+		for (const e of collectUnionEfforts(availableModels)) opts.push({ value: e.id, label: e.name || e.id, sub: '' })
+		if (reasoningEffort && !opts.some((o) => o.value === reasoningEffort)) opts.push({ value: reasoningEffort, label: reasoningEffort, sub: '' })
+		return opts
+	}, [availableModels, reasoningEffort, lang])
+
+	const toggleTool = (tool) => setTools((old) => old.includes(tool) ? old.filter((x) => x !== tool) : [...old, tool])
+	const submit = () => props.onSave({
+		...member,
+		name: name.trim(),
+		alias: alias.trim(),
+		roleInTeam: roleInTeam.trim(),
+		model: model.trim(),
+		reasoningEffort: reasoningEffort.trim(),
+		tools,
+		systemPrompt,
+	})
+
+	return h(ModalDialog, {
+		title: t('teamMemberEditTitle'),
+		wide: true,
+		onClose: props.onClose,
+		footer: h(React.Fragment, null,
+			h(Button, { outline: true, onClick: props.onClose }, t('cancel')),
+			h(Button, { primary: true, onClick: submit }, t('teamMemberSaveBtn')),
+		),
+	}, h('div', { className: 'af-member-editor' },
+		h(Field, { label: t('teamMemberName') },
+			h('input', { className: 'af-input', value: name, placeholder: t('teamMemberNamePh'), onChange: (e) => setName(e.target.value) }),
+		),
+		h('div', { className: 'af-grid-2' },
+			h(Field, { label: t('teamAliasPh') },
+				h('input', { className: 'af-input', value: alias, placeholder: t('teamAliasPh'), onChange: (e) => setAlias(e.target.value) }),
+			),
+			h(Field, { label: t('teamRolePh') },
+				h('input', { className: 'af-input', value: roleInTeam, placeholder: t('teamRolePh'), onChange: (e) => setRoleInTeam(e.target.value) }),
+			),
+		),
+		h('div', { className: 'af-grid-2' },
+			h(Field, { label: t('fieldModel') },
+				h(OptionSelect, { value: model, options: modelOptions, ariaLabel: t('fieldModel'), onChange: setModel }),
+			),
+			h(Field, { label: t('fieldEffort') },
+				h(OptionSelect, { value: reasoningEffort, options: effortOptions, ariaLabel: t('fieldEffort'), onChange: setReasoningEffort }),
+			),
+		),
+		h(Field, { label: t('teamMemberTools'), hint: t('teamMemberToolsHint') },
+			h('div', { className: 'af-tool-group-items' },
+				knownTools.map((tool) => h('button', {
+					key: tool, type: 'button', className: 'af-chip-toggle',
+					'aria-pressed': tools.includes(tool),
+					onClick: () => toggleTool(tool),
+				}, tools.includes(tool) ? h(Icon, { name: 'check', size: 12 }) : null, tool)),
+			),
+		),
+		h(Field, { label: t('fieldPrompt') },
+			h('textarea', { className: 'af-textarea', value: systemPrompt, placeholder: t('fieldPromptPh'), onChange: (e) => setSystemPrompt(e.target.value) }),
+		),
+	))
+}
+
 /** 双栏可视化拉人组队器（TeamEditor）：左栏点选已有预设，右栏编排成员与并行/分阶段 1-2-3。 */
 function TeamEditor(props) {
 	const [draft, setDraft] = useState(props.initial)
@@ -70,6 +152,8 @@ function TeamEditor(props) {
 	const [fieldErrors, setFieldErrors] = useState({})
 	const [confirmDiscard, setConfirmDiscard] = useState(false)
 	const [idTouched, setIdTouched] = useState(!props.initial.isNew)
+	const [activeStage, setActiveStage] = useState(1)
+	const [editingMemberIndex, setEditingMemberIndex] = useState(-1)
 	const saveRef = useRef(null)
 	const cancelRef = useRef(null)
 
@@ -95,7 +179,8 @@ function TeamEditor(props) {
 	const memberCountByPreset = useMemo(() => {
 		const map = {}
 		for (const m of draft.members || []) {
-			map[m.presetId] = (map[m.presetId] || 0) + 1
+			const key = m.sourcePresetId || m.name || ''
+			map[key] = (map[key] || 0) + 1
 		}
 		return map
 	}, [draft.members])
@@ -141,8 +226,9 @@ function TeamEditor(props) {
 		return list
 	}, [stageCount])
 
-	const addMemberFromPreset = (preset, targetStage) => {
+	const addMemberFromPreset = async (preset, targetStage) => {
 		if (busy) return
+		const full = typeof props.onLoadFullPreset === 'function' ? await props.onLoadFullPreset(preset) : preset
 		setDraft((old) => {
 			const used = new Set((old.members || []).map((m) => m.memberId).filter(Boolean))
 			let seq = (old.members || []).length + 1
@@ -152,15 +238,56 @@ function TeamEditor(props) {
 				memberId = 'm' + seq
 			}
 			const nextMember = {
+				...teamMemberToDraft(full),
 				memberId,
-				presetId: preset.id,
 				alias: '',
 				roleInTeam: '',
 				stage: old.mode === 'staged' ? (targetStage || 1) : 1,
+				sourcePresetId: preset.id,
+				degraded: false,
 			}
 			return { ...old, members: [...(old.members || []), nextMember] }
 		})
 		setFieldErrors((old) => (old.members ? { ...old, members: '' } : old))
+	}
+
+	const addBlankMember = () => {
+		if (busy) return
+		const used = new Set((draft.members || []).map((m) => m.memberId).filter(Boolean))
+		let seq = (draft.members || []).length + 1
+		let memberId = 'm' + seq
+		while (used.has(memberId)) { seq++; memberId = 'm' + seq }
+		const blank = {
+			memberId, name: '', description: '', systemPrompt: '', tools: [], model: '', reasoningEffort: '',
+			skills: [], mcp: [], runtimeContext: '', personaMode: '', enabled: true, extraPlugins: [],
+			sourcePresetId: '', degraded: false, alias: '', roleInTeam: '',
+			stage: draft.mode === 'staged' ? activeStage : 1,
+		}
+		setDraft((old) => ({ ...old, members: [...(old.members || []), blank] }))
+		setEditingMemberIndex((draft.members || []).length)
+	}
+
+	const deleteStage = (st) => {
+		if (busy || stageCount <= 1) return
+		if ((draft.members || []).some((m) => (m.stage || 1) === st)) return
+		const nextCount = Math.max(1, stageCount - 1)
+		const res = deleteStageFromDraft(draft, st, activeStage, stageCount)
+		setDraft(res.draft)
+		setExtraStageCount(nextCount)
+		setActiveStage(res.activeStage)
+	}
+
+	const saveMemberAsPreset = async (m) => {
+		if (busy) return
+		try {
+			const res = typeof props.onSaveMemberAsPreset === 'function'
+				? await props.onSaveMemberAsPreset(m)
+				: await api({ action: 'saveMemberAsPreset', member: m, returnState: true })
+			if (res && res.ok === false) throw new Error(res.message || 'saveMemberAsPreset failed')
+			props.onToast?.(t('teamMemberSavedAsPreset', { name: (res && res.preset && (res.preset.name || res.preset.id)) || m.name || m.memberId }))
+		} catch (err) {
+			setError(String(err.message || err))
+		}
 	}
 
 	const updateMember = (idx, patch) => {
@@ -252,10 +379,9 @@ function TeamEditor(props) {
 	cancelRef.current = requestCancel
 
 	const renderMemberCard = (m, idx) => {
-		const refPreset = presetMap.get(m.presetId)
-		const isMissing = !refPreset
-		const isDisabled = refPreset && refPreset.enabled === false
-		const samePresetCount = memberCountByPreset[m.presetId] || 1
+		const isDegraded = m.degraded === true || typeof m.systemPrompt !== 'string' || m.systemPrompt.trim() === ''
+		const isDisabled = m.enabled === false
+		const samePresetCount = memberCountByPreset[m.sourcePresetId || m.name || ''] || 1
 		return h('div', {
 			key: m.memberId || ('idx-' + idx),
 			className: 'af-roster-item',
@@ -265,9 +391,9 @@ function TeamEditor(props) {
 		},
 			h('div', { className: 'af-roster-item-top' },
 				h('div', { className: 'af-roster-item-title' },
-					h('span', { className: 'af-skill-name' }, refPreset ? refPreset.name : m.presetId),
-					h('span', { className: 'af-row-slug' }, m.presetId),
-					isMissing ? h('span', { className: 'af-status-warn' }, t('teamMemberMissing')) : null,
+					h('span', { className: 'af-skill-name' }, m.name || m.alias || m.sourcePresetId || m.memberId),
+					h('span', { className: 'af-row-slug' }, m.sourcePresetId || m.memberId),
+					isDegraded ? h('span', { className: 'af-status-warn' }, t('teamMemberDegraded')) : null,
 					isDisabled ? h('span', { className: 'af-status-warn' }, t('teamMemberDisabled')) : null,
 				),
 				h('div', { className: 'af-roster-item-controls' },
@@ -287,6 +413,7 @@ function TeamEditor(props) {
 					h(IconButton, { icon: 'close', size: 13, danger: true, disabled: busy, label: t('teamRemoveMember'), onClick: () => removeMember(idx) }),
 				),
 			),
+			h('div', { className: 'af-roster-member-meta' }, formatPresetMetaLine(m, modelMap, null)),
 			h('div', { className: samePresetCount > 1 ? 'af-roster-inputs' : undefined },
 				samePresetCount > 1 ? h('input', {
 					className: 'af-input af-input-sm',
@@ -303,6 +430,11 @@ function TeamEditor(props) {
 					onChange: (e) => updateMember(idx, { roleInTeam: e.target.value }),
 				}),
 			),
+			h('div', { className: 'af-roster-item-actions' },
+				h(Button, { small: true, outline: true, disabled: busy, onClick: () => setEditingMemberIndex(idx) }, t('teamMemberEditBtn')),
+				h(Button, { small: true, outline: true, disabled: busy, onClick: () => saveMemberAsPreset(m) }, t('teamMemberSaveAsPreset')),
+				h(Button, { small: true, outline: true, disabled: busy, onClick: () => removeMember(idx) }, t('teamMemberRemoveBtn')),
+			),
 		)
 	}
 
@@ -315,6 +447,13 @@ function TeamEditor(props) {
 				h(Button, { danger: true, className: 'af-dialog-confirm', onClick: props.onCancel }, t('discardChanges')),
 			),
 		}, h('p', { style: { margin: 0 } }, t('dirtyDesc'))) : null,
+		editingMemberIndex >= 0 && (draft.members || [])[editingMemberIndex] ? h(MemberEditorModal, {
+			member: draft.members[editingMemberIndex],
+			knownTools: props.knownTools || [],
+			availableModels: props.availableModels || [],
+			onClose: () => setEditingMemberIndex(-1),
+			onSave: (next) => { updateMember(editingMemberIndex, next); setEditingMemberIndex(-1) },
+		}) : null,
 		h('div', { className: 'af-container' },
 			h('div', { className: 'af-editor-bar' },
 				h('div', { className: 'af-editor-left' },
@@ -425,7 +564,7 @@ function TeamEditor(props) {
 											small: true,
 											outline: true,
 											disabled: busy,
-											onClick: () => addMemberFromPreset(p, 1),
+											onClick: () => addMemberFromPreset(p, draft.mode === 'staged' ? activeStage : 1),
 										}, h(Icon, { name: 'plus', size: 12 }), t('teamAddBtn')),
 									)
 								}),
@@ -434,15 +573,18 @@ function TeamEditor(props) {
 					h('div', { className: 'af-team-col' },
 						h('div', { className: 'af-team-col-head' },
 							h('span', { className: 'af-team-col-title af-num' }, t('teamRosterTitle', { n: (draft.members || []).length })),
-							draft.mode === 'staged'
-								? h(Button, {
-									small: true,
-									outline: true,
-									disabled: busy || stageCount >= 10,
-									onClick: () => setExtraStageCount(stageCount + 1),
-								}, h(Icon, { name: 'plus', size: 12 }), t('teamAddStage'))
-								: null,
-						),
+							h('div', { className: 'af-team-col-actions' },
+								h(Button, { small: true, outline: true, disabled: busy, onClick: addBlankMember }, h(Icon, { name: 'plus', size: 12 }), t('teamNewMember')),
+								draft.mode === 'staged'
+									? h(Button, {
+										small: true,
+										outline: true,
+										disabled: busy || stageCount >= 10,
+										onClick: () => setExtraStageCount(stageCount + 1),
+									}, h(Icon, { name: 'plus', size: 12 }), t('teamAddStage'))
+									: null,
+							),
+						),,
 						fieldErrors.members ? h('div', { className: 'af-inline-error', role: 'alert' }, fieldErrors.members) : null,
 						(draft.members || []).length === 0
 							? h('div', { className: 'af-field-hint' }, t('teamRosterEmpty'))
@@ -453,7 +595,8 @@ function TeamEditor(props) {
 										.filter(({ m }) => (m.stage || 1) === st)
 									return h('div', {
 										key: 'stage-' + st,
-										className: 'af-roster-stage' + (dropStage === st ? ' af-roster-stage-drop' : ''),
+										className: 'af-roster-stage' + (dropStage === st ? ' af-roster-stage-drop' : '') + (activeStage === st ? ' af-roster-stage-active' : ''),
+										onClick: () => setActiveStage(st),
 										onDragOver: (e) => { e.preventDefault(); if (dropStage !== st) setDropStage(st) },
 										onDragLeave: () => { if (dropStage === st) setDropStage(0) },
 										onDrop: (e) => {
@@ -464,9 +607,18 @@ function TeamEditor(props) {
 										},
 									},
 										h('div', { className: 'af-roster-stage-head' },
-											h('span', null, t('teamStageTitle', { n: st })),
+										h('span', null, t('teamStageTitle', { n: st })),
+										h('div', { className: 'af-roster-stage-actions' },
 											indexed.length > 1 ? h('span', { className: 'af-num' }, t('teamStageParallelHint', { n: indexed.length })) : null,
+											stageCount > 1 ? h(IconButton, {
+												icon: 'trash', size: 13, danger: true,
+												disabled: busy || indexed.length > 0,
+												label: t('teamDeleteStage'),
+												title: indexed.length > 0 ? t('teamDeleteStageHasMembers') : t('teamDeleteStage'),
+												onClick: () => deleteStage(st),
+											}) : null,
 										),
+									),
 										indexed.map(({ m, idx }) => renderMemberCard(m, idx)),
 									)
 								})
