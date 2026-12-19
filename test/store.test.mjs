@@ -276,7 +276,7 @@ try {
 			name: '种子团',
 			description: '种子',
 			mode: 'parallel',
-			members: [{ presetId: 'ghost', stage: 1 }],
+			members: [{ name: '幽灵', systemPrompt: '幽灵提示', stage: 1 }],
 		}])
 		await new Promise((r) => setTimeout(r, 500))
 		const before = changes
@@ -285,7 +285,7 @@ try {
 			name: '外部团',
 			description: '外部写入',
 			mode: 'parallel',
-			members: [{ memberId: 'm1', presetId: 'ghost', stage: 1 }],
+			members: [{ memberId: 'm1', name: '幽灵', systemPrompt: '幽灵提示', stage: 1 }],
 		}), 'utf8')
 		await new Promise((r) => setTimeout(r, 900))
 		stopTeamWatch()

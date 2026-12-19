@@ -11,7 +11,7 @@
 
 import { validateConfig, validatePreset } from './config.js'
 import { parseMarkdownPreset, parseMarkdownTeam, serializeMarkdownPreset, serializeMarkdownTeam } from './markdown-codec.js'
-import { convertWorkflowToTeam, validateTeam } from './teams.js'
+import { convertWorkflowToTeam, migrateLegacyTeamMembers, validateTeam } from './teams.js'
 import { validateWorkflow } from './workflows.js'
 
 export const PACK_SCHEMA = 'dsh-agent-presets/pack@1'
@@ -160,8 +160,14 @@ export function inspectImportPayload(rawText, context = {}) {
 
 	const teamSeen = new Set()
 	const validTeams = []
+	const presetMap = new Map()
+	for (const preset of validPresets) presetMap.set(preset.id, preset)
+	for (const preset of context.existingPresets || []) {
+		if (preset && typeof preset.id === 'string') presetMap.set(preset.id, preset)
+	}
 	for (let i = 0; i < rawTeams.length; i++) {
-		const res = validateTeam(rawTeams[i], teamSeen)
+		const migrated = migrateLegacyTeamMembers(rawTeams[i], presetMap).team
+		const res = validateTeam(migrated, teamSeen)
 		if (res.issues) {
 			issues.push(`第 ${i + 1} 个团队：${res.issues.map((x) => x.message).join('；')}`)
 		} else {
@@ -179,7 +185,7 @@ export function inspectImportPayload(rawText, context = {}) {
 			validWorkflows.push(res.value)
 			// 兼容旧版 pack@1 的 workflows：同步转为团队候选项（不覆盖已有同名 team）
 			if (!teamSeen.has(res.value.id)) {
-				const converted = convertWorkflowToTeam(res.value)
+				const converted = convertWorkflowToTeam(res.value, presetMap)
 				if (converted) {
 					teamSeen.add(converted.id)
 					validTeams.push(converted)

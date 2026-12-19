@@ -44,7 +44,7 @@ const makeTeam = (id, presetId, extra = {}) => ({
 	description: `协作 ${id}`,
 	enabled: true,
 	mode: 'parallel',
-	members: [{ memberId: 'm1', presetId, stage: 1 }],
+	members: [{ memberId: 'm1', name: `成员 ${presetId}`, systemPrompt: `你是 ${presetId}`, tools: ['read'], stage: 1, sourcePresetId: presetId }],
 	...extra,
 })
 

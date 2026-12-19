@@ -122,7 +122,7 @@ export function buildManagePresetsTool({ readPresets, writePresets, readTeams, w
 				type: 'object',
 				additionalProperties: true,
 				description:
-					'操作参数对象：save 传 {name,description,system_prompt,tools,model,reasoning_effort,tags,mcp,skills,enabled,pinned}；patch 传 {ids|match_tag|all,model,enabled,pinned,add_tools,remove_tools,...}；save_team 传 {name,description,mode,members,notes,enabled}；add_team_member/remove_team_member 传 {preset_id,member_id,alias,role_in_team,stage}；rollback 传 {version_id}；restore 传 {trash_id}。',
+					'操作参数对象：save 传 {name,description,system_prompt,tools,model,reasoning_effort,tags,mcp,skills,enabled,pinned}；patch 传 {ids|match_tag|all,model,enabled,pinned,add_tools,remove_tools,...}；save_team 传 {name,description,mode,members:[{name,system_prompt,tools,model,reasoning_effort,enabled,extra_plugins,stage,alias,role_in_team}],notes,enabled}；add_team_member/remove_team_member 传 {preset_id,member_id,alias,role_in_team,stage} 或内嵌成员字段；rollback 传 {version_id}；restore 传 {trash_id}。',
 			},
 			items: {
 				type: 'array',

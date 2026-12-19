@@ -8,7 +8,7 @@
  *
  * 用法：node test/teams-skills.test.mjs
  */
-import { existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import {
@@ -29,13 +29,15 @@ import { applyImportPayload, applyTeamImportPayload, exportPresetPack, inspectIm
 import { registerPanel } from '../src/panel.js'
 import { discoverSkills, resolveSkillsContent } from '../src/skills.js'
 import { createPresetStore } from '../src/store.js'
-import { compileTeamDispatchPlan, convertWorkflowToTeam, diagnoseTeamHealth, validateTeam } from '../src/teams.js'
+import { compileTeamDispatchPlan, convertWorkflowToTeam, diagnoseTeamHealth, formatTeamCatalogLine, migrateLegacyTeamMembers, validateTeam } from '../src/teams.js'
 import { buildPresetPlugins } from '../src/tools-map.js'
 
 const assert = (name, cond) => {
 	if (!cond) { console.error('FAIL', name); process.exitCode = 1 }
 	else console.log('PASS', name)
 }
+
+const inlineMember = (name, overrides = {}) => ({ name, systemPrompt: `你是${name}。`, ...overrides })
 
 const rootTmp = mkdtempSync(join(tmpdir(), 'dsh-presets-phaseA-'))
 try {
@@ -164,6 +166,21 @@ try {
 		const bad = validateTeam({ id: 'bad', name: '空队', description: '无成员', members: [] })
 		assert('validateTeam 拒绝空成员团队', Boolean(bad.issues))
 
+		const strictLegacy = validateTeam({
+			id: 'strict-legacy',
+			name: '旧引用',
+			description: '旧引用',
+			members: [{ presetId: 'architect', stage: 1 }],
+		})
+		assert('validateTeam 默认拒绝无 systemPrompt 的旧版 presetId 引用', Boolean(strictLegacy.issues))
+		const allowedLegacy = validateTeam({
+			id: 'allowed-legacy',
+			name: '旧引用',
+			description: '旧引用',
+			members: [{ presetId: 'architect', stage: 1 }],
+		}, undefined, { allowLegacyRef: true })
+		assert('validateTeam 仅在 allowLegacyRef 时接受旧版 presetId 引用', !allowedLegacy.issues && allowedLegacy.value.members[0].presetId === 'architect')
+
 		const multiRes = validateTeam({
 			id: 'dual-research',
 			name: '双路调研组',
@@ -171,11 +188,11 @@ try {
 			mode: 'parallel',
 			notes: '最后统一整理对比表',
 			members: [
-				{ presetId: 'researcher', alias: '竞品A调研', roleInTeam: '只查竞品 A 定价与功能' },
-				{ presetId: 'researcher', alias: '竞品B调研', roleInTeam: '只查竞品 B 定价与功能' },
+				inlineMember('竞品A调研', { alias: '竞品A调研', roleInTeam: '只查竞品 A 定价与功能' }),
+				inlineMember('竞品B调研', { alias: '竞品B调研', roleInTeam: '只查竞品 B 定价与功能' }),
 			],
 		})
-		assert('PresetTeam 支持同一预设多次入队并自动生成不同 memberId',
+		assert('PresetTeam 支持内嵌成员多次入队并自动生成不同 memberId',
 			!multiRes.issues &&
 			multiRes.value.members.length === 2 &&
 			multiRes.value.members[0].memberId !== multiRes.value.members[1].memberId)
@@ -198,22 +215,24 @@ try {
 			description: '三阶段交付',
 			mode: 'staged',
 			members: [
-				{ presetId: 'architect', stage: 1, roleInTeam: '输出接口方案' },
-				{ presetId: 'coder', stage: 2, roleInTeam: '按方案实现' },
-				{ presetId: 'reviewer', stage: 3, roleInTeam: '严格审查' },
-				{ presetId: 'ghost', stage: 3 },
+				{ memberId: 'architect', name: '架构师', systemPrompt: '拆解', stage: 1, roleInTeam: '输出接口方案' },
+				{ memberId: 'coder', name: '实现手', systemPrompt: '编码', stage: 2, roleInTeam: '按方案实现' },
+				{ memberId: 'reviewer', name: '审查员', systemPrompt: '审查', stage: 3, enabled: false, roleInTeam: '严格审查' },
+				{ memberId: 'ghost', name: '幽灵', systemPrompt: '', degraded: true, stage: 3 },
 			],
 		}).value
 		const health = diagnoseTeamHealth(staged, allPresets)
-		assert('diagnoseTeamHealth 精准识别缺失预设与已停用预设',
+		assert('diagnoseTeamHealth 精准识别无效与已停用内嵌成员',
 			health.healthy === false &&
 			health.status === 'degraded' &&
-			health.missingPresets.includes('ghost') &&
-			health.disabledPresets.includes('reviewer') &&
+			health.invalidMembers.includes('ghost') &&
+			health.disabledMembers.includes('reviewer') &&
+			health.missingPresets === health.invalidMembers &&
+			health.disabledPresets === health.disabledMembers &&
 			health.stageCount === 3)
 
 		// 波次 1 编译成功且注入队友边界感知上下文
-		const wave1 = compileTeamDispatchPlan(staged, allPresets, { goal: '实现 OAuth 登录' })
+		const wave1 = compileTeamDispatchPlan(staged, { goal: '实现 OAuth 登录' })
 		assert('分阶段团队波次 1 编译成功并自动附带队友花名册边界',
 			wave1.ok === true &&
 			wave1.currentStage === 1 &&
@@ -221,10 +240,11 @@ try {
 			wave1.nextStages.join(',') === '2,3' &&
 			wave1.targetDispatches.length === 1 &&
 			wave1.targetDispatches[0].context.includes('【团队协作上下文】') &&
-			wave1.targetDispatches[0].context.includes('实现手'))
+			wave1.targetDispatches[0].context.includes('实现手') &&
+			wave1.targetDispatches[0].inlinePreset.id === '__team__delivery__architect')
 
 		// 波次 2 传 handoffSummary 接力
-		const wave2 = compileTeamDispatchPlan(staged, allPresets, {
+		const wave2 = compileTeamDispatchPlan(staged, {
 			goal: '实现 OAuth 登录',
 			stage: 2,
 			handoffSummary: '阶段 1 已确定改动文件 src/auth.js',
@@ -232,20 +252,25 @@ try {
 		assert('分阶段推进 stage=2 将 handoffSummary 注入成员上下文',
 			wave2.ok === true &&
 			wave2.currentStage === 2 &&
-			wave2.targetDispatches[0].preset_id === 'coder' &&
+			wave2.targetDispatches[0].inlinePreset.name === '实现手' &&
 			wave2.targetDispatches[0].context.includes('阶段 1 已确定改动文件 src/auth.js'))
 
-		// 波次 3 包含停用/缺失成员时拒绝启动
-		const wave3 = compileTeamDispatchPlan(staged, allPresets, { goal: '实现 OAuth 登录', stage: 3 })
-		assert('存在停用或缺失成员的波次拒绝派发并给出清晰提示',
+		// 波次 3 包含停用/无效成员时拒绝启动
+		const wave3 = compileTeamDispatchPlan(staged, { goal: '实现 OAuth 登录', stage: 3 })
+		assert('存在停用或无效成员的波次拒绝派发并给出清晰提示',
 			wave3.ok === false && wave3.code === 'team_members_unavailable')
 
 		// 调用方当次传入的 goal 原样透传，不做模板渲染（团队静态字段仍渲染）
-		const rawGoalPlan = compileTeamDispatchPlan(staged, allPresets, { goal: '请修改 {{ user.name }} 的登录' })
+		const rawGoalPlan = compileTeamDispatchPlan(staged, { goal: '请修改 {{ user.name }} 的登录' })
 		assert('团队 goal 原样透传，不对调用方文本做模板渲染',
 			rawGoalPlan.ok === true && rawGoalPlan.targetDispatches[0].task_scope.includes('{{ user.name }}'))
 
-		// 旧版 _workflows.json 无损转换
+		// 旧版 _workflows.json 无损转换（带 presetMap 快照为内嵌成员）
+		const wfPresetMap = new Map([
+			['architect', { id: 'architect', name: '架构师', description: '拆解', systemPrompt: '拆解', enabled: true }],
+			['coder', { id: 'coder', name: '实现手', description: '编码', systemPrompt: '编码', enabled: true }],
+			['reviewer', { id: 'reviewer', name: '审查员', description: '审查', systemPrompt: '审查', enabled: true }],
+		])
 		const converted = convertWorkflowToTeam({
 			id: 'legacy-wf',
 			name: '老剧本',
@@ -255,14 +280,17 @@ try {
 				{ id: 's1', presets: ['architect'], goal: '规划' },
 				{ id: 's2', presets: ['coder', 'reviewer'], dependsOn: ['s1'], goal: '实现并审查' },
 			],
-		})
-		assert('convertWorkflowToTeam 将 DAG 拓扑波次无损转为分阶段 PresetTeam',
+		}, wfPresetMap)
+		assert('convertWorkflowToTeam 将 DAG 拓扑波次无损转为分阶段 PresetTeam（内嵌成员快照）',
 			converted?.id === 'legacy-wf' &&
 			converted.mode === 'staged' &&
 			converted.members.length === 3 &&
 			converted.members[0].stage === 1 &&
 			converted.members[1].stage === 2 &&
-			converted.members[2].stage === 2)
+			converted.members[2].stage === 2 &&
+			converted.members[0].systemPrompt === '拆解' &&
+			converted.members[0].sourcePresetId === 'architect' &&
+			!('presetId' in converted.members[0]))
 	}
 
 	// ── 3. PresetStore：分层团队热存储、旧 workflows 自动迁移、改名级联、回收站 ──
@@ -298,27 +326,26 @@ try {
 				description: '代码评审',
 				mode: 'parallel',
 				members: [
-					{ presetId: 'coder', roleInTeam: '提供上下文' },
-					{ presetId: 'reviewer', roleInTeam: '主审' },
+					{ memberId: 'coder', name: '实现手', systemPrompt: '写代码', tools: ['read', 'edit'], roleInTeam: '提供上下文' },
+					{ memberId: 'reviewer', name: '审查员', systemPrompt: '审代码', tools: ['read'], roleInTeam: '主审' },
 				],
 			},
 		], { scopeOverrides: { 'review-squad': 'workspace' } })
 
-		assert('工作区级团队落盘到 .dsh/teams 并可查引用映射',
+		assert('工作区级团队落盘到 .dsh/teams 且内嵌成员不产生预设引用映射',
 			store.getTeamMeta('review-squad')?.scope === 'workspace' &&
-			store.getTeamsReferencingPreset('coder').length === 2)
+			store.getTeamsReferencingPreset('coder').length === 0)
 
-		// 重命名预设 coder -> fullstack-coder：所有引用它的团队必须自动级联更新！
+		// 预设改名不再影响内嵌团队快照
 		await store.mutatePresets((cur) => cur.map((p) => (p.id === 'coder' ? { ...p, id: 'fullstack-coder' } : p)), {
 			renamedFrom: { 'fullstack-coder': 'coder' },
 		})
 		const reloadedStore = createPresetStore({ userDir, workspaceDir: wsPresetsDir, userSkillsDir: null })
 		const squadAfterRename = reloadedStore.getTeamById('review-squad')
-		const migratedAfterRename = reloadedStore.getTeamById('migrated-wf')
-		assert('修改预设 ID 时自动级联更新全局与项目级团队里的成员 presetId',
-			squadAfterRename?.members.some((m) => m.presetId === 'fullstack-coder') &&
-			!squadAfterRename?.members.some((m) => m.presetId === 'coder') &&
-			migratedAfterRename?.members[0].presetId === 'fullstack-coder')
+		assert('内嵌团队快照不受预设改名影响，也不产生预设引用映射',
+			squadAfterRename?.members.length === 2 &&
+			squadAfterRename?.members.every((m) => typeof m.systemPrompt === 'string' && m.systemPrompt.length > 0) &&
+			reloadedStore.getTeamsReferencingPreset('fullstack-coder').length === 0)
 
 		// 删除团队进回收站并支持一键恢复
 		await reloadedStore.mutateTeams((cur) => cur.filter((t) => t.id !== 'review-squad'))
@@ -389,7 +416,7 @@ try {
 				name: '模板团',
 				description: '模板',
 				mode: 'parallel',
-				members: [{ presetId: 'templated', roleInTeam: '处理目标' }],
+				members: [{ name: '模板员', systemPrompt: '请处理 {{target}}', roleInTeam: '处理目标' }],
 			}).value,
 		]
 		const spawnsBefore = spawns.length
@@ -450,30 +477,25 @@ try {
 			enabled: true,
 			mode: 'parallel',
 			members: [
-				{ memberId: 'm1', presetId: 'coder', stage: 1 },
-				{ memberId: 'm2', presetId: 'reviewer', stage: 1 },
+				{ memberId: 'm1', name: '实现手', systemPrompt: '编码', tools: ['read'], stage: 1, sourcePresetId: 'coder' },
+				{ memberId: 'm2', name: '审查员', systemPrompt: '审查', tools: ['read'], stage: 1, sourcePresetId: 'reviewer' },
 			],
 		}
 		const exported = exportPresetPack([], { teams: [team], allPresets: [pA, pB, pUnused], teamOnly: true })
 		const parsedPack = JSON.parse(exported.content)
-		assert('单独导出团队时自动收集并打包所有成员依赖的预设（不含无关预设）',
+		assert('exportPresetPack 完整保留内嵌团队成员快照（无需再打包成员预设）',
 			parsedPack.schema === PACK_SCHEMA_V2 &&
 			parsedPack.teams.length === 1 &&
-			parsedPack.presets.length === 2 &&
-			!parsedPack.presets.some((p) => p.id === 'unused'))
+			parsedPack.teams[0].members[0].systemPrompt === '编码' &&
+			Array.isArray(parsedPack.teams[0].members[0].tools) &&
+			parsedPack.presets.length === 0)
 
-		// 导入到已有同名 coder 的环境（rename 策略）：导入团队的成员引用自动重映射到 coder-imported！
 		const inspected = inspectImportPayload(exported.content, { existingPresets: [pA], existingTeams: [] })
-		assert('inspectImportPayload 同时校验 presets 与 teams',
-			inspected.presets.length === 2 && inspected.teams.length === 1 && inspected.conflicts.includes('coder'))
-		const appliedPresets = applyImportPayload(inspected.presets, { currentPresets: [pA], conflictMode: 'rename' })
-		const remap = {}
-		for (const item of appliedPresets.imported) {
-			if (item.action === 'renamed' && item.from) remap[item.from] = item.id
-		}
-		const appliedTeams = applyTeamImportPayload(inspected.teams, { currentTeams: [], conflictMode: 'rename', presetIdRemap: remap })
-		assert('导入重名预设改名后，导入团队自动重映射成员 presetId 零断链',
-			appliedTeams.teams[0].members.some((m) => m.presetId === 'coder-imported'))
+		assert('inspectImportPayload 同时校验 presets 与 teams（内嵌成员自包含）',
+			inspected.presets.length === 0 && inspected.teams.length === 1 && inspected.teams[0].members[1].systemPrompt === '审查')
+		const appliedTeams = applyTeamImportPayload(inspected.teams, { currentTeams: [], conflictMode: 'rename' })
+		assert('applyTeamImportPayload 完整保留内嵌成员 systemPrompt/tools 字段',
+			appliedTeams.teams[0].members.some((m) => m.systemPrompt === '编码' && m.tools.includes('read')))
 
 		// 面板 API 端到端测试
 		let handler
@@ -508,16 +530,16 @@ try {
 
 		const up = await post({ action: 'upsertTeam', team, originalId: null })
 		const data = await get()
-		assert('面板 upsertTeam + GET 返回 teams / teamHealth / presetTeamRefs / availableSkills',
+		assert('面板 upsertTeam + GET 返回 teams / teamHealth / 内嵌成员健康 / availableSkills',
 			up.ok === true &&
 			data.teams.length === 1 &&
 			data.teamHealth['ship-team']?.healthy === true &&
-			data.presetTeamRefs.coder?.[0]?.id === 'ship-team' &&
+			data.presetTeamRefs.coder === undefined &&
 			Array.isArray(data.availableSkills))
 
 		const impact = await post({ action: 'checkDeleteImpact', id: 'coder' })
-		assert('面板 checkDeleteImpact 返回受影响的团队列表',
-			impact.ok === true && impact.affected.length === 1 && impact.affected[0].teams[0].id === 'ship-team')
+		assert('内嵌团队不再建立预设引用，checkDeleteImpact 无影响',
+			impact.ok === true && impact.affected.length === 0)
 
 		const toggleOff = await post({ action: 'setTeamEnabled', id: 'ship-team', enabled: false })
 		const afterToggle = await get()
@@ -573,6 +595,224 @@ try {
 			!prefix.includes('授权 MCP 工具范围') &&
 			prefix.includes('# 已挂载技能（Skills）') &&
 			prefix.includes('必须严格遵循项目规范'))
+	}
+	// ── 7. v2 内嵌团队成员：全字段校验、迁移、冷加载、修复与内嵌派发 ─────────
+	{
+		// 0. 内嵌成员 Markdown 编解码：换行 / 引号 / enabled:false / extraPlugins 无损往返
+		{
+			const weird = validateTeam({
+				id: 'weird-team', name: '换行队', description: 'd', mode: 'parallel',
+				members: [{ memberId: 'm1', name: '带"引号"', systemPrompt: '第一行\n第二行 "quoted"', enabled: false, extraPlugins: [{ id: 'x', name: 'xp' }], stage: 1 }],
+			}).value
+			const round = parseMarkdownTeam(serializeMarkdownTeam(weird))
+			assert('Team Markdown 编解码含换行/引号/enabled:false/extraPlugins 的内嵌成员无损',
+				round.members[0].systemPrompt === '第一行\n第二行 "quoted"' &&
+				round.members[0].enabled === false && round.members[0].extraPlugins[0].id === 'x')
+		}
+
+		// 1. 内嵌成员全字段（含 enabled / extraPlugins）通过校验并原样保留
+		const fullInline = validateTeam({
+			id: 'inline-full',
+			name: '内嵌全字段',
+			description: '全字段内嵌',
+			members: [{
+				memberId: 'm1', name: '全字段成员', systemPrompt: '全字段提示词', description: '成员说明',
+				tools: ['read'], model: 'acme/model-x', reasoningEffort: 'high', skills: ['s1'], mcp: ['github'],
+				runtimeContext: 'auto', personaMode: 'append', enabled: false,
+				extraPlugins: [{ id: 'ep', name: 'plugin', config: { a: 1 } }],
+				stage: 1, alias: '别名', roleInTeam: '分工', sourcePresetId: 'orig',
+			}],
+		})
+		assert('validateTeam 接受完整内嵌成员字段（含 enabled 与 extraPlugins）',
+			!fullInline.issues &&
+			fullInline.value.members[0].enabled === false &&
+			fullInline.value.members[0].extraPlugins?.[0]?.name === 'plugin' &&
+			fullInline.value.members[0].reasoningEffort === 'high' &&
+			fullInline.value.members[0].runtimeContext === 'auto')
+
+		// 2. 有 systemPrompt 的 degraded 成员自动恢复健康
+		const recovered = validateTeam({
+			id: 'recovered', name: '修复', description: '修复 degraded',
+			members: [{ name: '已修复成员', systemPrompt: '新的提示词', degraded: true }],
+		})
+		assert('validateTeam 在 systemPrompt 非空时自动清除 degraded',
+			!recovered.issues && recovered.value.members[0].degraded === undefined)
+		const stillDegraded = validateTeam({
+			id: 'still-degraded', name: '降级', description: '空提示词 degraded',
+			members: [{ name: '缺提示词', systemPrompt: '', degraded: true }],
+		})
+		assert('validateTeam 允许 degraded 成员的空 systemPrompt',
+			!stillDegraded.issues && stillDegraded.value.members[0].degraded === true)
+
+		// 3. migrateLegacyTeamMembers 快照已有 presetId（保留 enabled=false 与 extraPlugins）
+		const legacyPreset = {
+			id: 'legacy-one', name: '旧成员', description: '旧描述', systemPrompt: '旧提示词',
+			tools: ['read'], model: 'acme/m', reasoningEffort: 'low', skills: ['sk'], mcp: ['github'],
+			runtimeContext: 'auto', personaMode: 'append', enabled: false,
+			extraPlugins: [{ id: 'e1', name: 'p1', config: { flag: true } }],
+		}
+		const migratedOne = migrateLegacyTeamMembers({
+			id: 'legacy-team', name: '旧团队', description: '旧团队', mode: 'parallel',
+			members: [{ memberId: 'm1', presetId: 'legacy-one', alias: '老A', roleInTeam: '老职责', stage: 1 }],
+		}, new Map([['legacy-one', legacyPreset]]))
+		const mo = migratedOne.team.members[0]
+		assert('migrateLegacyTeamMembers 快照已有 presetId 并保留 enabled=false 与 extraPlugins',
+			migratedOne.migrated === true && mo.systemPrompt === '旧提示词' && mo.name === '旧成员' &&
+			mo.sourcePresetId === 'legacy-one' && mo.enabled === false && mo.extraPlugins?.[0]?.id === 'e1' &&
+			mo.alias === '老A' && mo.roleInTeam === '老职责' && mo.presetId === undefined)
+
+		// 4. 缺失 presetId 的旧成员不抛错，保留槽位并标记 degraded
+		const migratedMissing = migrateLegacyTeamMembers({
+			id: 'legacy-missing', name: '缺人队', description: '缺人', mode: 'staged',
+			members: [{ memberId: 'm9', presetId: 'ghost-preset', alias: '幽灵', roleInTeam: '旁观', stage: 2 }],
+		}, new Map())
+		const mm = migratedMissing.team.members[0]
+		assert('migrateLegacyTeamMembers 遇到缺失 presetId 保留槽位并标 degraded 不抛错',
+			migratedMissing.migrated === true && mm.degraded === true && mm.name === '幽灵' &&
+			mm.systemPrompt === '' && mm.tools.length === 0 && mm.stage === 2 && mm.memberId === 'm9' &&
+			mm.roleInTeam === '旁观')
+
+		// 5. PresetStore 冷加载 legacy presetId-only team .md：parse -> migrate -> 严格校验 -> 尽力持久化
+		{
+			const coldDir = join(rootTmp, 'cold-legacy-team')
+			mkdirSync(coldDir, { recursive: true })
+			writeFileSync(join(coldDir, 'legacy-coder.md'), serializeMarkdownPreset({
+				id: 'legacy-coder', name: '旧实现手', description: '旧', systemPrompt: '旧实现手提示词', enabled: true, tools: ['read'],
+			}), 'utf8')
+			const teamDir = join(coldDir, 'teams')
+			mkdirSync(teamDir, { recursive: true })
+			const legacyMd = '---\nkind: team\nid: cold-legacy\nname: 冷加载旧团\ndescription: 旧格式\nenabled: true\nmode: parallel\nmembers:\n  - {"memberId":"m1","presetId":"legacy-coder","stage":1}\n---\n'
+			writeFileSync(join(teamDir, 'cold-legacy.md'), legacyMd, 'utf8')
+			const warnings = []
+			const coldStore = createPresetStore({ userDir: coldDir, userSkillsDir: null, logger: { warn: (m) => warnings.push(String(m)) } })
+			const coldTeam = coldStore.getTeamById('cold-legacy')
+			assert('PresetStore 冷加载 legacy presetId-only 团队 .md 并自动快照为内嵌成员',
+				coldTeam?.members[0]?.systemPrompt === '旧实现手提示词' &&
+				coldTeam?.members[0]?.sourcePresetId === 'legacy-coder' &&
+				readFileSync(join(teamDir, 'cold-legacy.md'), 'utf8').includes('systemPrompt'))
+
+			// 写失败只告警不抛错（不因只读文件回退 config 模式）
+			const roDir = join(rootTmp, 'cold-ro-team')
+			mkdirSync(join(roDir, 'teams'), { recursive: true })
+			writeFileSync(join(roDir, 'ro-coder.md'), serializeMarkdownPreset({
+				id: 'ro-coder', name: '只读手', description: '只读', systemPrompt: '只读提示词', enabled: true,
+			}), 'utf8')
+			const roTeamPath = join(roDir, 'teams', 'ro-legacy.md')
+			writeFileSync(roTeamPath, legacyMd.replaceAll('cold-legacy', 'ro-legacy').replaceAll('legacy-coder', 'ro-coder'), 'utf8')
+			try { chmodSync(roTeamPath, 0o444) } catch { /* ignore */ }
+			const roWarnings = []
+			let roStore
+			try {
+				roStore = createPresetStore({ userDir: roDir, userSkillsDir: null, logger: { warn: (m) => roWarnings.push(String(m)) } })
+			} catch (error) {
+				assert('只读 legacy 团队文件写失败不导致 createPresetStore 抛错', false)
+			}
+			assert('只读 legacy 团队文件写失败只记告警且团队仍可按迁移结果加载',
+				Boolean(roStore?.getTeamById('ro-legacy')) && roWarnings.some((m) => m.includes('迁移旧版团队成员写盘失败')))
+			try { chmodSync(roTeamPath, 0o666) } catch { /* ignore */ }
+		}
+
+		// 6. restoreTrash 恢复 legacy presetId-only 团队 .md 也走同一迁移流水线
+		{
+			const trashDir = join(rootTmp, 'trash-legacy-team')
+			mkdirSync(join(trashDir, '.trash'), { recursive: true })
+			writeFileSync(join(trashDir, 'trash-coder.md'), serializeMarkdownPreset({
+				id: 'trash-coder', name: '回收站旧手', description: '旧', systemPrompt: '回收站提示词', enabled: true,
+			}), 'utf8')
+			const trashStore = createPresetStore({ userDir: trashDir, userSkillsDir: null })
+			writeFileSync(join(trashDir, '.trash', 'team__trash-legacy.md'),
+				'---\nkind: team\nid: trash-legacy\nname: 回收旧团\ndescription: 旧\nenabled: true\nmode: parallel\nmembers:\n  - {"memberId":"m1","presetId":"trash-coder","stage":1}\n---\n', 'utf8')
+			const restoredLegacy = await trashStore.restoreTrash('team__trash-legacy')
+			assert('restoreTrash 恢复 legacy presetId-only 团队 .md 时同流水线迁移为内嵌成员',
+				restoredLegacy?.kind === 'team' &&
+				restoredLegacy.team?.members[0]?.systemPrompt === '回收站提示词' &&
+				restoredLegacy.team?.members[0]?.sourcePresetId === 'trash-coder')
+		}
+
+		// 8. inspectImportPayload 对 legacy pack 的 presetId-only 团队与 workflow 先迁移再校验
+		{
+			const legacyPack = JSON.stringify({
+				schema: 'dsh-agent-presets/pack@1',
+				presets: [{ id: 'legacy-pk-coder', name: '包内实现手', description: 'd', systemPrompt: '包内提示词', enabled: true }],
+				teams: [{ id: 'legacy-pk-team', name: '旧包团', description: '旧包团', mode: 'parallel', members: [{ memberId: 'm1', presetId: 'legacy-pk-coder', stage: 1 }] }],
+				workflows: [{ id: 'legacy-pk-wf', name: '旧包流程', description: '旧流程', stages: [{ id: 's1', presets: ['legacy-pk-coder'], goal: '做点事' }] }],
+			})
+			let legacyInspected
+			try { legacyInspected = inspectImportPayload(legacyPack, { existingPresets: [] }) } catch (error) { legacyInspected = { error } }
+			assert('inspectImportPayload 迁移 legacy presetId-only 团队与 workflow 且不抛 400',
+				!legacyInspected.error &&
+				legacyInspected.teams.some((t) => t.id === 'legacy-pk-team' && t.members[0].systemPrompt === '包内提示词') &&
+				legacyInspected.teams.some((t) => t.id === 'legacy-pk-wf' && t.members[0].systemPrompt === '包内提示词'))
+		}
+
+		// 9. mutateTeams 能落盘内嵌 member 的全部字段（teamsEqual 不误判未改）
+		{
+			const mdDir = join(rootTmp, 'inline-mutate-store')
+			mkdirSync(mdDir, { recursive: true })
+			const mutateStore = createPresetStore({ userDir: mdDir, userSkillsDir: null })
+			await mutateStore.mutateTeams(() => [{
+				id: 'mut-team', name: '变更队', description: '变更', mode: 'parallel',
+				members: [{ memberId: 'm1', name: '成员', systemPrompt: 'v1', tools: ['read'], stage: 1 }],
+			}])
+			await mutateStore.mutateTeams((cur) => cur.map((t) => ({
+				...t,
+				members: t.members.map((m) => ({
+					...m, systemPrompt: 'v2', model: 'acme/m2', tools: ['edit'], reasoningEffort: 'high', enabled: false,
+					extraPlugins: [{ id: 'ep2', name: 'p2' }],
+				})),
+			})))
+			const reRead = createPresetStore({ userDir: mdDir, userSkillsDir: null }).getTeamById('mut-team')
+			const m = reRead?.members?.[0]
+			assert('mutateTeams 持久化内嵌成员 systemPrompt/model/tools/reasoningEffort/enabled/extraPlugins',
+				m?.systemPrompt === 'v2' && m?.model === 'acme/m2' && JSON.stringify(m?.tools) === JSON.stringify(['edit']) &&
+				m?.reasoningEffort === 'high' && m?.enabled === false && m?.extraPlugins?.[0]?.name === 'p2')
+		}
+
+		// 10. formatTeamCatalogLine 使用内嵌成员 name/alias，绝不输出 undefined
+		{
+			const line = formatTeamCatalogLine({
+				id: 'fmt-team', name: '格式化队', description: 'd', mode: 'parallel',
+				members: [{ memberId: 'm1', name: '甲', systemPrompt: 'x', stage: 1 }, { memberId: 'm2', name: '乙', alias: '小乙', systemPrompt: 'x', stage: 1 }],
+			})
+			assert('formatTeamCatalogLine 输出内嵌成员 name/alias 且不含 undefined',
+				line.includes('甲') && line.includes('小乙(乙)') && !line.includes('undefined'))
+		}
+
+		// 11. compileTeamDispatchPlan 跳过 disabled 内嵌成员并带出碰撞安全的临时 id 与 extraPlugins
+		{
+			const dispatchTeam = validateTeam({
+				id: 'inline-dispatch', name: '内嵌派发队', description: 'd', mode: 'parallel',
+				members: [
+					{ memberId: 'm1', name: '能干', systemPrompt: '干活', enabled: true, extraPlugins: [{ id: 'e', name: 'p' }] },
+					{ memberId: 'm2', name: '摸鱼', systemPrompt: '不干', enabled: false },
+				],
+			}).value
+			const dp = compileTeamDispatchPlan(dispatchTeam, { goal: '测试' })
+			assert('compileTeamDispatchPlan 跳过 disabled 内嵌成员并编译 enabled 成员（碰撞安全临时 id，保留 extraPlugins）',
+				dp.ok === true && dp.targetDispatches.length === 1 &&
+				dp.targetDispatches[0].inlinePreset.id === '__team__inline-dispatch__m1' &&
+				dp.targetDispatches[0].inlinePreset.extraPlugins?.[0]?.name === 'p' &&
+				dp.skippedMembers?.includes('摸鱼'))
+		}
+
+		// 12. dispatch_preset_team 直接用 inlinePreset 派发，不读 readPresets()
+		{
+			let readPresetsCalled = false
+			const inlineTeams = [validateTeam({
+				id: 'pure-inline', name: '纯内嵌队', description: 'd', mode: 'parallel',
+				members: [{ memberId: 'm1', name: '独行侠', systemPrompt: '只做内嵌任务', enabled: true }],
+			}).value]
+			const inlineSpawns = []
+			const inlineTool = defineTool(buildDispatchTeamTool({
+				subagents: {
+					resolveMaxDepth: () => 2,
+					startActivation: async (spec) => { inlineSpawns.push(spec); return { name: 'child', childId: 'cid' } },
+				},
+			}, () => inlineTeams, () => { readPresetsCalled = true; throw new Error('readPresets should not be called') }))
+			const inlineRun = await inlineTool.execute({ team_id: 'pure-inline', goal: '内嵌直接跑' }, { agent: { id: 'root' } })
+			assert('dispatch_preset_team 派发内嵌成员时不触碰 readPresets()',
+				inlineRun.ok === true && inlineSpawns.length === 1 && readPresetsCalled === false)
+		}
 	}
 } finally {
 	rmSync(rootTmp, { recursive: true, force: true })

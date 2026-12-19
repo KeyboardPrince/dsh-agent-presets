@@ -18,7 +18,7 @@ import { basename, dirname, join, resolve } from 'node:path'
 import { validatePreset } from './config.js'
 import { parseMarkdownPreset, parseMarkdownTeam, serializeMarkdownPreset, serializeMarkdownTeam } from './markdown-codec.js'
 import { createSkillsIndex, resolveSkillDirs } from './skills.js'
-import { buildPresetTeamRefsMap, convertWorkflowToTeam, findTeamsReferencingPreset, validateTeam } from './teams.js'
+import { buildPresetTeamRefsMap, convertWorkflowToTeam, findTeamsReferencingPreset, migrateLegacyTeamMembers, validateTeam } from './teams.js'
 
 const MAX_HISTORY_PER_PRESET = 20
 const MAX_TRASH_ITEMS = 50
@@ -26,7 +26,7 @@ const ORDER_FILE = '_order.json'
 const TEAMS_ORDER_FILE = '_teams_order.json'
 const SETTINGS_FILE = '_settings.json'
 const INDEX_CACHE_FILE = '.index.cache.json'
-const INDEX_CACHE_VERSION = 1
+const INDEX_CACHE_VERSION = 2
 const MIGRATED_MARKER = '.migrated.json'
 const TEAMS_MIGRATED_MARKER = '.teams-migrated.json'
 const LEGACY_WORKFLOWS_FILE = '_workflows.json'
@@ -166,7 +166,13 @@ function clonePresetShallow(p) {
 function cloneTeamShallow(t) {
 	return {
 		...t,
-		members: Array.isArray(t.members) ? t.members.map((m) => ({ ...m })) : [],
+		members: Array.isArray(t.members) ? t.members.map((m) => ({
+			...m,
+			...(Array.isArray(m.tools) ? { tools: m.tools.slice() } : {}),
+			...(Array.isArray(m.skills) ? { skills: m.skills.slice() } : {}),
+			...(Array.isArray(m.mcp) ? { mcp: m.mcp.slice() } : {}),
+			...(Array.isArray(m.extraPlugins) ? { extraPlugins: m.extraPlugins.map((r) => (r && typeof r === 'object' ? { ...r, ...(r.config ? { config: structuredClone(r.config) } : {}) } : r)) } : {}),
+		})) : [],
 	}
 }
 
@@ -196,37 +202,48 @@ function presetsEqual(a, b) {
 	return true
 }
 
+function valueDeepEqual(a, b) {
+	if (a === b) return true
+	if (Array.isArray(a) && Array.isArray(b)) {
+		return a.length === b.length && a.every((item, i) => valueDeepEqual(item, b[i]))
+	}
+	if (a && b && typeof a === 'object' && typeof b === 'object') {
+		return JSON.stringify(a) === JSON.stringify(b)
+	}
+	return false
+}
+
+const TEAM_MEMBER_COMPARE_KEYS = [
+	'memberId', 'name', 'description', 'systemPrompt', 'tools', 'model', 'reasoningEffort',
+	'skills', 'mcp', 'runtimeContext', 'personaMode', 'enabled', 'extraPlugins',
+	'stage', 'alias', 'roleInTeam', 'sourcePresetId', 'degraded',
+]
+
 function teamsEqual(a, b) {
 	if (a === b) return true
 	if (!a || !b || typeof a !== 'object' || Array.isArray(a)) return false
-	const keysA = Object.keys(a)
-	const keysB = Object.keys(b)
-	if (keysA.length !== keysB.length) return false
-	for (let i = 0; i < keysA.length; i++) {
-		const k = keysA[i]
-		if (!Object.hasOwn(b, k)) return false
+	const keys = new Set([...Object.keys(a), ...Object.keys(b)])
+	for (const k of keys) {
 		const va = a[k]
 		const vb = b[k]
-		if (va === vb) continue
+		if (va === undefined && vb === undefined) continue
 		if (k === 'members' && Array.isArray(va) && Array.isArray(vb)) {
 			if (va.length !== vb.length) return false
 			for (let j = 0; j < va.length; j++) {
 				const ma = va[j]
 				const mb = vb[j]
 				if (ma === mb) continue
-				if (!ma || !mb) return false
-				if (
-					ma.memberId !== mb.memberId ||
-					ma.presetId !== mb.presetId ||
-					ma.stage !== mb.stage ||
-					ma.alias !== mb.alias ||
-					ma.roleInTeam !== mb.roleInTeam ||
-					Object.keys(ma).length !== Object.keys(mb).length
-				) return false
+				if (!ma || !mb || typeof ma !== 'object' || typeof mb !== 'object') return false
+				for (const mk of TEAM_MEMBER_COMPARE_KEYS) {
+					if (!valueDeepEqual(ma[mk], mb[mk])) return false
+				}
+				const extraA = Object.keys(ma).filter((x) => !TEAM_MEMBER_COMPARE_KEYS.includes(x))
+				const extraB = Object.keys(mb).filter((x) => !TEAM_MEMBER_COMPARE_KEYS.includes(x))
+				if (extraA.length !== extraB.length || extraA.some((x) => !valueDeepEqual(ma[x], mb[x]))) return false
 			}
 			continue
 		}
-		return false
+		if (!valueDeepEqual(va, vb)) return false
 	}
 	return true
 }
@@ -566,6 +583,13 @@ export function createPresetStore(options) {
 		return map
 	}
 
+	function buildPresetSnapshotMap() {
+		const map = new Map()
+		for (const [id, entry] of userEntries.entries()) map.set(id, entry.preset)
+		for (const [id, entry] of workspaceEntries.entries()) map.set(id, entry.preset)
+		return map
+	}
+
 	/** 增量扫描单个团队目录：按 (mtimeNs, size) 命中内存/冷启缓存，未变文件零读盘解析。 */
 	function scanTeamDir(dirPath) {
 		const map = new Map()
@@ -628,29 +652,41 @@ export function createPresetStore(options) {
 			try {
 				const rawText = readFileSync(fullPath, 'utf8')
 				const parsed = parseMarkdownTeam(rawText, fallbackId)
-				const validated = validateTeam(parsed)
+				const migration = migrateLegacyTeamMembers(parsed, buildPresetSnapshotMap())
+				const validated = validateTeam(migration.team)
 				if (validated.issues) {
 					logger?.warn?.(`agent-presets: 跳过非法团队文件 ${fullPath}：${validated.issues.map((item) => item.message).join('；')}`)
 					continue
 				}
+				let finalSm = sm
+				let serialized = rawText
+				if (migration.migrated) {
+					serialized = serializeMarkdownTeam(validated.value)
+					try {
+						atomicWriteSync(fullPath, serialized)
+						finalSm = statMeta(statSync(fullPath, { bigint: true }))
+					} catch (error) {
+						logger?.warn?.(`agent-presets: 迁移旧版团队成员写盘失败（已按迁移结果加载） ${fullPath}：${String(error?.message ?? error)}`)
+					}
+				}
 				const cachedEntry = {
 					kind: 'team',
 					value: validated.value,
-					serialized: rawText,
+					serialized,
 					filePath: fullPath,
-					updatedAt: sm.updatedAt,
-					mtimeNs: sm.mtimeNs,
-					size: sm.size,
+					updatedAt: finalSm.updatedAt,
+					mtimeNs: finalSm.mtimeNs,
+					size: finalSm.size,
 				}
 				fileCache.set(fullPath, cachedEntry)
 				indexCacheDirty = true
 				map.set(validated.value.id, {
 					team: validated.value,
-					serialized: rawText,
+					serialized,
 					filePath: fullPath,
-					updatedAt: sm.updatedAt,
-					mtimeNs: sm.mtimeNs,
-					size: sm.size,
+					updatedAt: finalSm.updatedAt,
+					mtimeNs: finalSm.mtimeNs,
+					size: finalSm.size,
 				})
 			} catch (error) {
 				logger?.warn?.(`agent-presets: 解析团队文件 ${fullPath} 失败：${String(error?.message ?? error)}`)
@@ -765,20 +801,31 @@ export function createPresetStore(options) {
 		const raw = readJsonSafe(legacyFile, null)
 		if (!Array.isArray(raw) || raw.length === 0) return
 		ensureDir(userTeamsDir)
+		const presetSnapshot = new Map()
+		for (const [id, entry] of scanPresetDir(userDir).entries()) presetSnapshot.set(id, entry.preset)
+		if (workspaceDir) for (const [id, entry] of scanPresetDir(workspaceDir).entries()) presetSnapshot.set(id, entry.preset)
 		const migratedIds = []
 		for (const wf of raw) {
-			const team = convertWorkflowToTeam(wf)
+			const team = convertWorkflowToTeam(wf, presetSnapshot)
 			if (!team) continue
 			const target = join(userTeamsDir, `${team.id}.md`)
 			if (!existsSync(target)) {
-				atomicWriteSync(target, serializeMarkdownTeam(team))
-				migratedIds.push(team.id)
+				try {
+					atomicWriteSync(target, serializeMarkdownTeam(team))
+					migratedIds.push(team.id)
+				} catch (error) {
+					logger?.warn?.(`agent-presets: 迁移旧版工作流 ${team.id} 写盘失败：${String(error?.message ?? error)}`)
+				}
 			}
 		}
-		atomicWriteSync(
-			markerPath,
-			JSON.stringify({ migratedAt: new Date().toISOString(), ids: migratedIds }, null, 2) + '\n',
-		)
+		try {
+			atomicWriteSync(
+				markerPath,
+				JSON.stringify({ migratedAt: new Date().toISOString(), ids: migratedIds }, null, 2) + '\n',
+			)
+		} catch (error) {
+			logger?.warn?.(`agent-presets: 迁移旧版工作流标记写盘失败：${String(error?.message ?? error)}`)
+		}
 	}
 
 	function migrateLegacyIfNeeded() {
@@ -1566,7 +1613,8 @@ export function createPresetStore(options) {
 				const stripped = trashId.startsWith(TEAM_TRASH_PREFIX) ? trashId.slice(TEAM_TRASH_PREFIX.length) : trashId
 				const fallbackId = stripped.split('__')[0]
 				const parsed = parseMarkdownTeam(rawText, fallbackId)
-				const validated = validateTeam(parsed)
+				const migration = migrateLegacyTeamMembers(parsed, buildPresetSnapshotMap())
+				const validated = validateTeam(migration.team)
 				if (validated.issues) {
 					throw new Error(`回收站团队校验失败：${validated.issues.map((i) => i.message).join('；')}`)
 				}

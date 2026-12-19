@@ -9,6 +9,70 @@ import { dispatchSingleActivation } from '../utils.js'
 import { asPresetReader } from './presets.js'
 import { compileDispatchTask } from './dispatch.js'
 
+const MEMBER_FIELD_ALIASES = {
+	member_id: 'memberId',
+	preset_id: 'presetId',
+	system_prompt: 'systemPrompt',
+	reasoning_effort: 'reasoningEffort',
+	runtime_context: 'runtimeContext',
+	persona_mode: 'personaMode',
+	extra_plugins: 'extraPlugins',
+	role_in_team: 'roleInTeam',
+	source_preset_id: 'sourcePresetId',
+}
+
+function snapshotPresetToMember(preset) {
+	const out = {}
+	if (typeof preset.name === 'string') out.name = preset.name
+	if (typeof preset.description === 'string') out.description = preset.description
+	if (typeof preset.systemPrompt === 'string') out.systemPrompt = preset.systemPrompt
+	if (Array.isArray(preset.tools)) out.tools = preset.tools.slice()
+	if (preset.model !== undefined) out.model = preset.model
+	if (preset.reasoningEffort !== undefined) out.reasoningEffort = preset.reasoningEffort
+	if (Array.isArray(preset.skills)) out.skills = preset.skills.slice()
+	if (Array.isArray(preset.mcp)) out.mcp = preset.mcp.slice()
+	if (preset.runtimeContext !== undefined) out.runtimeContext = preset.runtimeContext
+	if (preset.personaMode !== undefined) out.personaMode = preset.personaMode
+	if (preset.enabled !== undefined) out.enabled = preset.enabled
+	if (Array.isArray(preset.extraPlugins)) out.extraPlugins = structuredClone(preset.extraPlugins)
+	return out
+}
+
+/** 把 manage_preset_teams 的 snake_case / 简写入参归一化为内嵌 TeamMember 输入。 */
+function normalizeTeamMemberInput(raw, presetById) {
+	if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return raw
+	const out = { ...raw }
+	for (const [snake, camel] of Object.entries(MEMBER_FIELD_ALIASES)) {
+		if (out[camel] === undefined && out[snake] !== undefined) out[camel] = out[snake]
+		delete out[snake]
+	}
+	const fromId = typeof out.from_preset_id === 'string'
+		? out.from_preset_id.trim()
+		: (typeof out.fromPresetId === 'string' ? out.fromPresetId.trim() : '')
+	delete out.from_preset_id
+	delete out.fromPresetId
+	if (fromId !== '') {
+		const preset = presetById.get(fromId)
+		if (preset) {
+			const snap = snapshotPresetToMember(preset)
+			for (const [k, v] of Object.entries(snap)) if (out[k] === undefined) out[k] = v
+			out.sourcePresetId = fromId
+		}
+		return out
+	}
+	const legacyId = typeof out.presetId === 'string' ? out.presetId.trim() : ''
+	if (legacyId !== '' && (out.systemPrompt === undefined || out.systemPrompt === '')) {
+		const preset = presetById.get(legacyId)
+		if (preset) {
+			const snap = snapshotPresetToMember(preset)
+			for (const [k, v] of Object.entries(snap)) if (out[k] === undefined) out[k] = v
+			out.sourcePresetId = legacyId
+		}
+		delete out.presetId
+	}
+	return out
+}
+
 /**
  * 构造 dispatch_preset_team 工具定义：一键拉起整个预设团队（并行全拉或按分阶段波次推进）。
  *
@@ -83,16 +147,26 @@ export function buildDispatchTeamTool(ctx, teamsOrGetter, presetsOrGetter, telem
 			if (team.enabled === false) {
 				return { ok: false, code: 'team_disabled', message: `预设团队 ${JSON.stringify(teamId)} 已停用，请先启用后再派发。` }
 			}
-			const allPresets = readPresets()
-			const plan = compileTeamDispatchPlan(team, allPresets, {
-				goal,
-				stage: args.stage,
-				handoffSummary: args.handoff_summary,
-				memberTasks: args.member_tasks,
-				files: args.files,
-				acceptanceCriteria: args.acceptance_criteria,
-				vars: args.vars,
-			})
+			const hasLegacyRef = (team.members || []).some((m) => typeof m.systemPrompt !== 'string' || m.systemPrompt.trim() === '')
+			const plan = hasLegacyRef
+				? compileTeamDispatchPlan(team, readPresets(), {
+					goal,
+					stage: args.stage,
+					handoffSummary: args.handoff_summary,
+					memberTasks: args.member_tasks,
+					files: args.files,
+					acceptanceCriteria: args.acceptance_criteria,
+					vars: args.vars,
+				})
+				: compileTeamDispatchPlan(team, {
+					goal,
+					stage: args.stage,
+					handoffSummary: args.handoff_summary,
+					memberTasks: args.member_tasks,
+					files: args.files,
+					acceptanceCriteria: args.acceptance_criteria,
+					vars: args.vars,
+				})
 			if (!plan.ok) return plan
 			if (args.dry_run === true) {
 				return {
@@ -102,9 +176,8 @@ export function buildDispatchTeamTool(ctx, teamsOrGetter, presetsOrGetter, telem
 				}
 			}
 
-			const presetMap = new Map(allPresets.map((p) => [p.id, p]))
 			const launched = await Promise.all(plan.targetDispatches.map(async (item) => {
-				const preset = presetMap.get(item.preset_id)
+				const preset = item.inlinePreset
 				const compiled = compileDispatchTask(preset, {
 					task_scope: item.task_scope,
 					context: item.context,
@@ -159,7 +232,7 @@ export function buildManageTeamsTool(teamsOrGetter, writeTeams, presetsOrGetter)
 	const readPresets = asPresetReader(presetsOrGetter)
 	return {
 		name: 'manage_preset_teams',
-		description: '管理预设团队：list（列团队与健康态）/ get / save / delete / add_member / remove_member。',
+		description: '管理预设团队：list（列团队与健康态）/ get / save / delete / add_member / remove_member；团队成员为自包含内嵌成员。',
 		parameters: {
 			action: {
 				type: 'string',
@@ -186,20 +259,53 @@ export function buildManageTeamsTool(teamsOrGetter, writeTeams, presetsOrGetter)
 					type: 'object',
 					properties: {
 						member_id: { type: 'string' },
+						memberId: { type: 'string' },
 						preset_id: { type: 'string' },
+						presetId: { type: 'string' },
+						name: { type: 'string' },
+						system_prompt: { type: 'string' },
+						systemPrompt: { type: 'string' },
+						description: { type: 'string' },
+						tools: { type: 'array', items: { type: 'string' } },
+						model: { type: 'string' },
+						reasoning_effort: { type: 'string' },
+						reasoningEffort: { type: 'string' },
+						skills: { type: 'array', items: { type: 'string' } },
+						mcp: { type: 'array', items: { type: 'string' } },
+						runtime_context: { type: 'string' },
+						runtimeContext: { type: 'string' },
+						persona_mode: { type: 'string' },
+						personaMode: { type: 'string' },
+						enabled: { type: 'boolean' },
+						extra_plugins: { type: 'array', items: { type: 'object' } },
+						extraPlugins: { type: 'array', items: { type: 'object' } },
+						source_preset_id: { type: 'string' },
+						sourcePresetId: { type: 'string' },
+						from_preset_id: { type: 'string' },
+						stage: { type: 'number' },
 						alias: { type: 'string' },
 						role_in_team: { type: 'string' },
-						stage: { type: 'number' },
+						roleInTeam: { type: 'string' },
+						degraded: { type: 'boolean' },
 					},
-					required: ['preset_id'],
+					additionalProperties: true,
 				},
-				description: '成员列表（save 必填，引用已有 preset_id）。',
+				description: '成员列表（save 必填，支持内嵌成员字段；也可用 preset_id/from_preset_id 从已有预设快照复制）。',
 			},
 			preset_id: { type: 'string', description: 'add_member/remove_member 目标预设 ID。' },
 			alias: { type: 'string', description: 'add_member 队内称呼。' },
 			role_in_team: { type: 'string', description: 'add_member 队内分工。' },
 			stage: { type: 'number', description: 'add_member 阶段号（默认 1）。' },
 			member_id: { type: 'string', description: 'remove_member 槽位 ID（或传 preset_id）。' },
+			name: { type: 'string', description: 'add_member 内嵌成员名称。' },
+			system_prompt: { type: 'string', description: 'add_member 内嵌成员系统提示词。' },
+			systemPrompt: { type: 'string', description: 'add_member 内嵌成员系统提示词。' },
+			tools: { type: 'array', items: { type: 'string' }, description: 'add_member 内嵌成员工具白名单。' },
+			model: { type: 'string', description: 'add_member 内嵌成员模型。' },
+			reasoning_effort: { type: 'string', description: 'add_member 内嵌成员思考强度。' },
+			enabled: { type: 'boolean', description: 'add_member 内嵌成员启停。' },
+			extra_plugins: { type: 'array', items: { type: 'object' }, description: 'add_member 内嵌成员额外插件行。' },
+			from_preset_id: { type: 'string', description: 'add_member 从已有预设快照复制为内嵌成员。' },
 			overwrite: { type: 'boolean', description: 'save 同 ID 覆盖，默认 false。' },
 			scope: { type: 'string', enum: ['user', 'workspace'], description: '存储作用域。' },
 		},
@@ -211,8 +317,8 @@ export function buildManageTeamsTool(teamsOrGetter, writeTeams, presetsOrGetter)
 		async execute(args) {
 			try {
 				const allPresets = readPresets()
+				const presetMap = new Map(allPresets.map((p) => [p.id, p]))
 				if (args.action === 'list') {
-					const presetMap = new Map(allPresets.map((p) => [p.id, p]))
 					const list = readTeams().map((team) => ({
 						...team,
 						health: diagnoseTeamHealth(team, presetMap),
@@ -253,7 +359,7 @@ export function buildManageTeamsTool(teamsOrGetter, writeTeams, presetsOrGetter)
 							description: args.description !== undefined ? args.description : base.description,
 							enabled: args.enabled !== undefined ? args.enabled : (base.enabled !== false),
 							mode: args.mode !== undefined ? args.mode : (base.mode || 'parallel'),
-							members: args.members !== undefined ? args.members : base.members,
+							members: args.members !== undefined ? args.members.map((mm) => normalizeTeamMemberInput(mm, presetMap)) : base.members,
 						}
 						const nextNotes = args.notes !== undefined ? args.notes : base.notes
 						if (typeof nextNotes === 'string' && nextNotes.trim() !== '') candidate.notes = nextNotes.trim()
@@ -275,18 +381,14 @@ export function buildManageTeamsTool(teamsOrGetter, writeTeams, presetsOrGetter)
 				}
 				if (args.action === 'add_member') {
 					const presetId = typeof args.preset_id === 'string' ? args.preset_id.trim() : ''
-					if (!presetId) return { ok: false, code: 'invalid_preset_id', message: 'add_member 需要提供 preset_id。' }
+					const hasInlineInput = typeof args.name === 'string' || typeof args.system_prompt === 'string' || typeof args.systemPrompt === 'string' || typeof args.from_preset_id === 'string'
+					if (!presetId && !hasInlineInput) return { ok: false, code: 'invalid_preset_id', message: 'add_member 需要提供 preset_id 或完整内嵌成员字段。' }
 					let savedTeam
 					await writeTeams((current) => {
 						const idx = current.findIndex((t) => t.id === id)
 						if (idx < 0) throw new Error(`找不到预设团队：${id}`)
 						const team = current[idx]
-						const member = {
-							presetId,
-							stage: args.stage ?? 1,
-							...(args.alias ? { alias: args.alias } : {}),
-							...(args.role_in_team ? { roleInTeam: args.role_in_team } : {}),
-						}
+						const member = normalizeTeamMemberInput(args, presetMap)
 						const checked = validateTeam({ ...team, members: [...team.members, member] })
 						if (checked.issues) throw new Error(checked.issues.map((i) => i.message).join('；'))
 						savedTeam = checked.value
@@ -294,12 +396,13 @@ export function buildManageTeamsTool(teamsOrGetter, writeTeams, presetsOrGetter)
 						next[idx] = savedTeam
 						return next
 					})
+					const added = savedTeam.members[savedTeam.members.length - 1]
 					return {
 						ok: true,
 						action: 'member_added',
 						team: savedTeam,
 						health: diagnoseTeamHealth(savedTeam, allPresets),
-						message: `已将预设 ${presetId} 加入团队「${savedTeam.name}」。`,
+						message: `已将成员「${added?.name || added?.alias || presetId}」加入团队「${savedTeam.name}」。`,
 					}
 				}
 				if (args.action === 'remove_member') {
@@ -315,7 +418,7 @@ export function buildManageTeamsTool(teamsOrGetter, writeTeams, presetsOrGetter)
 						const team = current[idx]
 						const filtered = targetMemberId
 							? team.members.filter((m) => m.memberId !== targetMemberId)
-							: team.members.filter((m) => m.presetId !== targetPresetId)
+							: team.members.filter((m) => m.presetId !== targetPresetId && m.sourcePresetId !== targetPresetId)
 						if (filtered.length === team.members.length) {
 							throw new Error(`团队 ${id} 中未找到匹配成员。`)
 						}
