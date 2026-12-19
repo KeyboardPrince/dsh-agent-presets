@@ -309,7 +309,7 @@ async function handleGet(deps, request) {
 				name: tm.name,
 				description: tm.description,
 				mode: tm.mode,
-				members: Array.isArray(tm.members) ? tm.members.map((m) => ({ presetId: m.presetId })) : [],
+				members: Array.isArray(tm.members) ? tm.members.map((m) => ({ memberId: m.memberId, name: m.name || m.alias || m.memberId, roleInTeam: m.roleInTeam || '' })) : [],
 			})
 		}
 		const settings = readSettings(deps)
