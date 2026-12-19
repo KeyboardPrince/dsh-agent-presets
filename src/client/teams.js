@@ -2,15 +2,22 @@
 function TeamRow(props) {
 	const team = props.team
 	const busy = props.busy === true
+	const selectMode = props.selectMode === true
 	const health = props.health || { healthy: true, missingPresets: [], disabledPresets: [], memberCount: (team.members || []).length }
 	const issueCount = (health.missingPresets ? health.missingPresets.length : 0) + (health.disabledPresets ? health.disabledPresets.length : 0)
 	const degraded = health.healthy === false && issueCount > 0
 	const flowLine = formatTeamFlowLine(team, props.presets, health, props.meta)
 
 	return h('div', {
-		className: 'af-row' + (team.enabled === false ? ' af-row-disabled' : ''),
+		className: 'af-row' + (team.enabled === false ? ' af-row-disabled' : '') + (selectMode && props.selected ? ' af-row-selected' : ''),
 	},
 		h('div', { className: 'af-row-lead' },
+			selectMode ? h(Checkbox, {
+				checked: props.selected === true,
+				disabled: busy,
+				label: team.name,
+				onChange: () => props.onToggleSelect?.(team.id),
+			}) : null,
 			h(TeamLeadGlyph, { memberCount: (team.members || []).length, degraded }),
 		),
 		h('div', { className: 'af-row-main' },
@@ -26,13 +33,19 @@ function TeamRow(props) {
 				team.enabled === false ? h('span', { className: 'af-status-muted' }, t('disabledTag')) : null,
 			),
 			h('p', { className: 'af-row-desc' }, team.description),
-			h('div', { className: 'af-row-meta' }, flowLine),
+			h('div', { className: 'af-row-meta' }, flowLine + (typeof props.usageCount === 'number' && props.usageCount > 0 ? ' · ' + t('usageCount', { n: props.usageCount }) : '')),
 		),
 		h('div', {
 			className: 'af-row-end',
 			onClick: (e) => e.stopPropagation(),
 		},
 			h('div', { className: 'af-row-hover-actions' },
+				h(IconButton, {
+					icon: 'copy',
+					disabled: busy,
+					label: t('teamCloneBtn'),
+					onClick: () => props.onClone?.(team),
+				}),
 				h(IconButton, {
 					icon: 'pack',
 					disabled: busy,
@@ -584,7 +597,7 @@ function TeamEditor(props) {
 									}, h(Icon, { name: 'plus', size: 12 }), t('teamAddStage'))
 									: null,
 							),
-						),,
+						),
 						fieldErrors.members ? h('div', { className: 'af-inline-error', role: 'alert' }, fieldErrors.members) : null,
 						(draft.members || []).length === 0
 							? h('div', { className: 'af-field-hint' }, t('teamRosterEmpty'))

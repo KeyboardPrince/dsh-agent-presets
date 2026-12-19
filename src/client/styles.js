@@ -2067,6 +2067,27 @@ const CSS = `
     animation: af-toast-out .01s linear var(--dsh-toast-hold, 3000ms) forwards;
   }
 }
+
+/* v2 云端模板同步条与团队内嵌成员摘要 */
+.af-starter-sync {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--dsw-alias-label-tertiary);
+}
+.af-starter-preview-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.af-starter-member-tools {
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--dsw-alias-label-tertiary);
+}
 `
 
 function useStyle() {

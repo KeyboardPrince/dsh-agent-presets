@@ -122,4 +122,21 @@ assert('下拉菜单限高常量仍在生效（防长列表顶满视口盖住对
 	assert('TeamEditor 含 MemberEditorModal 组件', teamsSrc2.includes('function MemberEditorModal'))
 }
 
+
+// 13. Task7 Teams List parity & cloud gallery UX 静态门禁
+{
+	const panelSrc7 = readFileSync(join(process.cwd(), 'src/client/panel.js'), 'utf8')
+	const teamsSrc7 = readFileSync(join(process.cwd(), 'src/client/teams.js'), 'utf8')
+	assert('模板库入口按当前 Tab 上下文打开对应模板页', panelSrc7.includes("openStarterGallery(activeTab === 'teams' ? 'teams' : 'presets')"))
+	assert('Teams 工具栏已移除从模板库导入团队专用按钮', !panelSrc7.includes("activeTab === 'teams' ? h(Button, {\n\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\tsmall: true, outline: true, disabled: busy,\n\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\tonClick: () => openStarterGallery('teams'),"))
+	assert('排序与批量选择控件同时适用于预设与团队', panelSrc7.includes('state.usageSummary?.byTeam') && panelSrc7.includes("sortBy === 'mostUsed'") && panelSrc7.includes('activeVisibleIds'))
+	assert('TeamRow 支持批量选择、使用次数与复制团队', teamsSrc7.includes('onToggleSelect') && teamsSrc7.includes('usageCount') && teamsSrc7.includes("icon: 'copy'") && teamsSrc7.includes('teamCloneBtn'))
+	assert('STARTER_TOOLS_HIGH 已加入 shell 逻辑工具', /const STARTER_TOOLS_HIGH = \[[^\]]*'shell'/.test(panelSrc7))
+	assert('团队模板预览与搜索读取内嵌成员字段', panelSrc7.includes('m.sourcePresetId') && panelSrc7.includes('m.roleInTeam') && panelSrc7.includes('m.tools'))
+	assert('云端模板同步条与错误重试 UI 已接入', panelSrc7.includes('starterSyncTime') && panelSrc7.includes('onRefreshStarters') && panelSrc7.includes('starterCloudError') && panelSrc7.includes('starterRetry'))
+	assert('模板预览提供立即导入按钮并清理旧自动补齐提示', panelSrc7.includes('starterImportNowBtn') && !panelSrc7.includes('starterTeamAutoFill') && !panelSrc7.includes('autoImportedPresets'))
+	assert('工具兼容性降级给出非阻塞提示并校验 warnings.droppedTools', panelSrc7.includes('starterToolCompatWarning') && panelSrc7.includes('droppedTools'))
+	assert('SettingsDialog 含云端模板源 URL 输入并保存', panelSrc7.includes('settingsTemplateSourceLabel') && panelSrc7.includes('templateSourceUrl'))
+}
+
 console.log('done')

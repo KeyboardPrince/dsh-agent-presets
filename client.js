@@ -313,7 +313,7 @@ window.__ModuleLoader__.load({
 				starterTeamPreviewEmpty: '点击左侧团队模板查看详情。',
 				starterTeamSelectOne: '选择团队模板「{name}」',
 				starterTeamImportBtn: '导入所选团队（{n}）',
-				starterTeamImportedToast: '团队导入完成：成功 {p} 个，跳过 {s} 个，自动补齐 {a} 个子智能体',
+				starterTeamImportedToast: '团队导入完成：成功 {p} 个，跳过 {s} 个',
 				starterTeamOpenBtn: '从模板库导入团队',
 				settingsBtn: '插件设置',
 				settingsTitle: '插件设置',
@@ -347,6 +347,19 @@ window.__ModuleLoader__.load({
 				usageCount: '已用 {n} 次',
 				usageStale: '30天未用',
 				usageLowRate: '成功率 {r}%',
+				teamCloneBtn: '复制团队',
+				teamCloneToast: '已基于「{name}」创建团队副本草稿',
+				bulkPatchedTeamsToast: '已批量更新 {n} 个团队的成员模型',
+				starterSyncTime: '云端模板同步时间：{time}',
+				starterSyncNever: '尚未同步云端模板',
+				starterRefresh: '刷新云端模板',
+				starterRetry: '重试',
+				starterCloudError: '云端模板加载失败：{msg}',
+				starterImportNowBtn: '立即导入此模板',
+				starterToolCompatWarning: '部分模板工具当前宿主不支持，已自动忽略：{tools}',
+				settingsTemplateSourceLabel: '云端模板源 URL',
+				settingsTemplateSourceHint: '留空使用默认 GitHub Raw / jsDelivr 镜像源。',
+				settingsTemplateSourcePh: 'https://raw.githubusercontent.com/KeyboardPrince/dsh-agent-presets/main/templates/catalog.json',
 				workspaceBadge: '本项目',
 				modelEffortsTag: '档位: {list}',
 				modelEffortsNoneTag: '无思考档位',
@@ -625,7 +638,7 @@ window.__ModuleLoader__.load({
 				starterTeamPreviewEmpty: 'Select a team template on the left to preview it.',
 				starterTeamSelectOne: 'Select team template "{name}"',
 				starterTeamImportBtn: 'Import selected teams ({n})',
-				starterTeamImportedToast: 'Teams imported: {p} added, {s} skipped, {a} subagents auto-filled',
+				starterTeamImportedToast: 'Teams imported: {p} added, {s} skipped',
 				starterTeamOpenBtn: 'Browse Team Templates',
 				settingsBtn: 'Settings',
 				settingsTitle: 'Plugin Settings',
@@ -659,6 +672,19 @@ window.__ModuleLoader__.load({
 				usageCount: 'Used {n}x',
 				usageStale: 'Inactive 30d',
 				usageLowRate: '{r}% ok',
+				teamCloneBtn: 'Duplicate team',
+				teamCloneToast: 'Created team copy draft from "{name}"',
+				bulkPatchedTeamsToast: 'Updated member models for {n} teams',
+				starterSyncTime: 'Cloud templates synced: {time}',
+				starterSyncNever: 'Cloud templates not synced yet',
+				starterRefresh: 'Refresh cloud templates',
+				starterRetry: 'Retry',
+				starterCloudError: 'Failed to load cloud templates: {msg}',
+				starterImportNowBtn: 'Import this template now',
+				starterToolCompatWarning: 'Some template tools are unsupported by this host and were ignored: {tools}',
+				settingsTemplateSourceLabel: 'Cloud template source URL',
+				settingsTemplateSourceHint: 'Leave empty for the default GitHub Raw / jsDelivr mirrors.',
+				settingsTemplateSourcePh: 'https://raw.githubusercontent.com/KeyboardPrince/dsh-agent-presets/main/templates/catalog.json',
 				workspaceBadge: 'Project',
 				modelEffortsTag: 'Effort: {list}',
 				modelEffortsNoneTag: 'No effort tiers',
@@ -2748,6 +2774,27 @@ window.__ModuleLoader__.load({
 		    animation: af-toast-out .01s linear var(--dsh-toast-hold, 3000ms) forwards;
 		  }
 		}
+
+		/* v2 云端模板同步条与团队内嵌成员摘要 */
+		.af-starter-sync {
+		  display: flex;
+		  align-items: center;
+		  justify-content: space-between;
+		  gap: 8px;
+		  font-size: 12px;
+		  line-height: 18px;
+		  color: var(--dsw-alias-label-tertiary);
+		}
+		.af-starter-preview-actions {
+		  display: flex;
+		  align-items: center;
+		  gap: 6px;
+		}
+		.af-starter-member-tools {
+		  font-size: 12px;
+		  line-height: 18px;
+		  color: var(--dsw-alias-label-tertiary);
+		}
 		`
 
 		function useStyle() {
@@ -4375,15 +4422,22 @@ window.__ModuleLoader__.load({
 		function TeamRow(props) {
 			const team = props.team
 			const busy = props.busy === true
+			const selectMode = props.selectMode === true
 			const health = props.health || { healthy: true, missingPresets: [], disabledPresets: [], memberCount: (team.members || []).length }
 			const issueCount = (health.missingPresets ? health.missingPresets.length : 0) + (health.disabledPresets ? health.disabledPresets.length : 0)
 			const degraded = health.healthy === false && issueCount > 0
 			const flowLine = formatTeamFlowLine(team, props.presets, health, props.meta)
 
 			return h('div', {
-				className: 'af-row' + (team.enabled === false ? ' af-row-disabled' : ''),
+				className: 'af-row' + (team.enabled === false ? ' af-row-disabled' : '') + (selectMode && props.selected ? ' af-row-selected' : ''),
 			},
 				h('div', { className: 'af-row-lead' },
+					selectMode ? h(Checkbox, {
+						checked: props.selected === true,
+						disabled: busy,
+						label: team.name,
+						onChange: () => props.onToggleSelect?.(team.id),
+					}) : null,
 					h(TeamLeadGlyph, { memberCount: (team.members || []).length, degraded }),
 				),
 				h('div', { className: 'af-row-main' },
@@ -4399,13 +4453,19 @@ window.__ModuleLoader__.load({
 						team.enabled === false ? h('span', { className: 'af-status-muted' }, t('disabledTag')) : null,
 					),
 					h('p', { className: 'af-row-desc' }, team.description),
-					h('div', { className: 'af-row-meta' }, flowLine),
+					h('div', { className: 'af-row-meta' }, flowLine + (typeof props.usageCount === 'number' && props.usageCount > 0 ? ' · ' + t('usageCount', { n: props.usageCount }) : '')),
 				),
 				h('div', {
 					className: 'af-row-end',
 					onClick: (e) => e.stopPropagation(),
 				},
 					h('div', { className: 'af-row-hover-actions' },
+						h(IconButton, {
+							icon: 'copy',
+							disabled: busy,
+							label: t('teamCloneBtn'),
+							onClick: () => props.onClone?.(team),
+						}),
 						h(IconButton, {
 							icon: 'pack',
 							disabled: busy,
@@ -4957,7 +5017,7 @@ window.__ModuleLoader__.load({
 											}, h(Icon, { name: 'plus', size: 12 }), t('teamAddStage'))
 											: null,
 									),
-								),,
+								),
 								fieldErrors.members ? h('div', { className: 'af-inline-error', role: 'alert' }, fieldErrors.members) : null,
 								(draft.members || []).length === 0
 									? h('div', { className: 'af-field-hint' }, t('teamRosterEmpty'))
@@ -5825,7 +5885,7 @@ window.__ModuleLoader__.load({
 		/** 模板库工具风险分级（绿：纯推理 / 只读；琥珀：可写文件；红：终端或联网）。 */
 		const STARTER_TOOLS_READONLY = ['read', 'read_image', 'glob', 'grep', 'todo_write']
 		const STARTER_TOOLS_WRITE = ['write', 'edit']
-		const STARTER_TOOLS_HIGH = ['pwsh', 'bash', 'web_search', 'web_fetch']
+		const STARTER_TOOLS_HIGH = ['pwsh', 'bash', 'shell', 'web_search', 'web_fetch']
 		const STARTER_CATEGORY_ALL = '__all__'
 		const STARTER_ROUTING_SOFT_LIMIT = 12
 
@@ -5933,7 +5993,7 @@ window.__ModuleLoader__.load({
 				if (keyword !== '') {
 					const fields = isTeams
 						? [s.name, s.id, s.description, s.category, ...(Array.isArray(s.members)
-							? s.members.flatMap((m) => [m.presetId, m.alias || '', m.roleInTeam || ''])
+							? s.members.flatMap((m) => [m.name || '', m.alias || '', m.roleInTeam || '', m.sourcePresetId || ''])
 							: [])]
 						: [s.name, s.id, s.description, s.category, ...(Array.isArray(s.tags) ? s.tags : [])]
 					return fields.some((field) => typeof field === 'string' && field.toLowerCase().includes(keyword))
@@ -5970,8 +6030,8 @@ window.__ModuleLoader__.load({
 				setError('')
 			}
 
-			const handleImport = async () => {
-				if (busy || selectedIds.length === 0) return
+			const runImport = async (ids) => {
+				if (busy || !Array.isArray(ids) || ids.length === 0) return
 				setBusy(true)
 				setError('')
 				try {
@@ -5981,21 +6041,26 @@ window.__ModuleLoader__.load({
 						inheritReasoningEffort: inheritEffort,
 						returnState: true,
 					}
+					let res
 					if (isTeams) {
-						const res = await api({ action: 'importStarterTeams', ids: selectedIds, ...common })
+						res = await api({ action: 'importStarterTeams', ids, ...common })
 						await props.onImported?.(res.state)
 						props.onToast?.(t('starterTeamImportedToast', {
 							p: (res.importedTeams || []).length,
 							s: (res.skippedTeams || []).length,
-							a: (res.autoImportedPresets || []).length,
 						}))
 					} else {
-						const res = await api({ action: 'importStarters', ids: selectedIds, ...common })
+						res = await api({ action: 'importStarters', ids, ...common })
 						await props.onImported?.(res.state)
 						props.onToast?.(t('starterImportedToast', {
 							p: (res.imported || []).length,
 							s: (res.skipped || []).length,
 						}))
+					}
+					const warnings = Array.isArray(res.warnings) ? res.warnings.filter((w) => w && Array.isArray(w.droppedTools) && w.droppedTools.length > 0) : []
+					if (warnings.length > 0) {
+						const dropped = [...new Set(warnings.flatMap((w) => w.droppedTools))]
+						props.onToast?.(t('starterToolCompatWarning', { tools: dropped.join(', ') }))
 					}
 					props.onClose?.()
 				} catch (err) {
@@ -6003,6 +6068,7 @@ window.__ModuleLoader__.load({
 					setBusy(false)
 				}
 			}
+			const handleImport = () => runImport(selectedIds)
 
 			const renderPreview = (s) => {
 				if (!s) return h('div', { className: 'af-starter-preview-empty' }, t('starterPreviewEmpty'))
@@ -6019,6 +6085,9 @@ window.__ModuleLoader__.load({
 							importedIds.has(s.id) ? h('span', { className: 'af-status-muted' }, t('starterImportedTag')) : null,
 						),
 						h('p', { className: 'af-starter-preview-desc' }, s.description),
+						h('div', { className: 'af-starter-preview-actions' },
+							h(Button, { small: true, outline: true, disabled: busy, onClick: () => runImport([s.id]) }, t('starterImportNowBtn')),
+						),
 					),
 					h('dl', { className: 'af-starter-meta' },
 						h('div', { className: 'af-starter-meta-row' },
@@ -6042,9 +6111,6 @@ window.__ModuleLoader__.load({
 			const renderTeamPreview = (team) => {
 				if (!team) return h('div', { className: 'af-starter-preview-empty' }, t('starterTeamPreviewEmpty'))
 				const members = Array.isArray(team.members) ? team.members : []
-				const uniquePresetIds = [...new Set(members.map((m) => m.presetId))]
-				const missingCount = uniquePresetIds.filter((id) => !existingPresetIds.has(id)).length
-				const reusedCount = uniquePresetIds.length - missingCount
 				const staged = team.mode === 'staged'
 				const groups = []
 				for (const m of members) {
@@ -6064,6 +6130,9 @@ window.__ModuleLoader__.load({
 						),
 						h('p', { className: 'af-starter-preview-desc' }, team.description),
 						team.notes ? h('p', { className: 'af-starter-preview-desc' }, team.notes) : null,
+						h('div', { className: 'af-starter-preview-actions' },
+							h(Button, { small: true, outline: true, disabled: busy, onClick: () => runImport([team.id]) }, t('starterImportNowBtn')),
+						),
 					),
 					h('dl', { className: 'af-starter-meta' },
 						h('div', { className: 'af-starter-meta-row' },
@@ -6072,24 +6141,19 @@ window.__ModuleLoader__.load({
 						),
 						h('div', { className: 'af-starter-meta-row' },
 							h('dt', null, t('starterTeamMembersLabel', { n: members.length })),
-							h('dd', null, uniquePresetIds.join(', ')),
+							h('dd', null, members.map((m) => m.name || m.alias || m.memberId).join(', ')),
 						),
-					),
-					h('div', { className: 'af-starter-note' },
-						h(Icon, { name: 'info', size: 14 }),
-						h('span', null, t('starterTeamAutoFill', { missing: missingCount, reused: reusedCount })),
 					),
 					groups.map((group) => h('div', { key: group.stage, className: 'af-starter-stage' },
 						staged ? h('div', { className: 'af-starter-stage-label' }, t('starterTeamStageLabel', { n: group.stage })) : null,
 						group.members.map((m) => h('div', { key: m.memberId, className: 'af-starter-member' },
 							h('div', { className: 'af-starter-member-head' },
-								h('span', { className: 'af-starter-member-name' }, m.alias || m.presetId),
-								h('span', { className: 'af-row-slug' }, m.presetId),
-								existingPresetIds.has(m.presetId)
-									? null
-									: h('span', { className: 'af-starter-badge af-starter-badge-other' }, t('starterTeamMissingTag')),
+								h('span', { className: 'af-starter-member-name' }, m.name || m.alias || m.memberId),
+								h('span', { className: 'af-row-slug' }, m.sourcePresetId || m.memberId),
+								h(StarterRiskBadge, { tools: m.tools }),
 							),
 							m.roleInTeam ? h('p', { className: 'af-starter-card-desc' }, m.roleInTeam) : null,
+							h('div', { className: 'af-starter-member-tools' }, Array.isArray(m.tools) && m.tools.length > 0 ? m.tools.join(', ') : t('pureReasoningMeta')),
 						)),
 					)),
 				)
@@ -6122,6 +6186,15 @@ window.__ModuleLoader__.load({
 							onChange: switchTab,
 						}),
 					),
+					h('div', { className: 'af-starter-sync' },
+						h('span', { className: 'af-starter-sync-time' }, props.meta && props.meta.syncedAt ? t('starterSyncTime', { time: new Date(props.meta.syncedAt).toLocaleString() }) : t('starterSyncNever')),
+						h(Button, { small: true, outline: true, disabled: busy || props.loading, onClick: () => props.onRefreshStarters?.() },
+							h(Icon, { name: 'refresh', size: 12 }), t('starterRefresh')),
+					),
+					props.cloudError ? h('div', { className: 'af-alert', role: 'alert' },
+						h('div', { className: 'af-alert-body' }, h(Icon, { name: 'alert', size: 15 }), h('span', null, t('starterCloudError', { msg: props.cloudError }))),
+						h(Button, { outline: true, small: true, disabled: busy || props.loading, onClick: () => props.onRetryStarters?.() }, t('starterRetry')),
+					) : null,
 					h('div', { className: 'af-starter-filters' },
 						h('div', { className: 'af-search af-starter-search' },
 							h(Icon, { name: 'search', size: 13 }),
@@ -6321,12 +6394,12 @@ window.__ModuleLoader__.load({
 				setBusy(true)
 				setError('')
 				try {
-					const payload = { action: 'batchPatch', ids, returnState: true }
+					const payload = { action: typeof props.action === 'string' ? props.action : 'batchPatch', ids, returnState: true }
 					if (model !== BATCH_KEEP) payload.model = model
 					if (effort !== BATCH_KEEP) payload.reasoningEffort = effort
 					const res = await api(payload)
 					await props.onApplied?.(res)
-					props.onToast?.(t('bulkPatchedToast', { n: ids.length }))
+					props.onToast?.(t(props.action === 'batchPatchTeams' ? 'bulkPatchedTeamsToast' : 'bulkPatchedToast', { n: ids.length }))
 					props.onClose?.()
 				} catch (err) {
 					setError(String(err.message || err))
@@ -6385,6 +6458,7 @@ window.__ModuleLoader__.load({
 			const [defaultEffort, setDefaultEffort] = useState(init.defaultReasoningEffort || '')
 			const [showUsageStats, setShowUsageStats] = useState(init.showUsageStats !== false)
 			const [projectScopedRecent, setProjectScopedRecent] = useState(init.projectScopedRecent !== false)
+			const [templateSourceUrl, setTemplateSourceUrl] = useState(init.templateSourceUrl || '')
 			const [busy, setBusy] = useState(false)
 			const [clearing, setClearing] = useState(false)
 			const [error, setError] = useState('')
@@ -6432,6 +6506,7 @@ window.__ModuleLoader__.load({
 							defaultReasoningEffort: defaultEffort,
 							showUsageStats,
 							projectScopedRecent,
+							templateSourceUrl,
 						},
 						returnState: true,
 					})
@@ -6560,6 +6635,15 @@ window.__ModuleLoader__.load({
 							},
 						}, t('settingsCopyPath')) : null,
 					),
+					h(Field, { label: t('settingsTemplateSourceLabel'), hint: t('settingsTemplateSourceHint') },
+						h('input', {
+							className: 'af-input',
+							value: templateSourceUrl,
+							placeholder: t('settingsTemplateSourcePh'),
+							disabled: busy,
+							onChange: (e) => setTemplateSourceUrl(e.target.value),
+						}),
+					),
 				),
 			)
 		}
@@ -6573,7 +6657,7 @@ window.__ModuleLoader__.load({
 					orchestration: false, defaultScope: 'user', defaultModel: '',
 					defaultReasoningEffort: '', showUsageStats: true, projectScopedRecent: true,
 				},
-				usageSummary: { totalDispatches: 0, byPreset: {} },
+				usageSummary: { totalDispatches: 0, byPreset: {}, byTeam: {} },
 				storageInfo: { storageMode: 'config', userDir: '', workspaceDir: '' },
 				workspaceKey: '',
 				availableModels: [], platform: '', capabilities: { mcpServers: [] },
@@ -6581,6 +6665,8 @@ window.__ModuleLoader__.load({
 				teams: [], teamMeta: {}, teamHealth: {}, presetTeamRefs: {}, availableSkills: [],
 				startersByLang: cachedStartersData ? cachedStartersData.startersByLang : { zh: [], en: [] },
 				starterTeamsByLang: cachedStartersData ? cachedStartersData.starterTeamsByLang : { zh: [], en: [] },
+				starterMeta: cachedStartersData && cachedStartersData.meta ? cachedStartersData.meta : null,
+				starterError: '',
 			})
 			const [activeTab, setActiveTab] = useState('presets')
 			const [editingPreset, setEditingPreset] = useState(null)
@@ -6664,6 +6750,7 @@ window.__ModuleLoader__.load({
 						cachedStartersData = {
 							startersByLang: data.startersByLang,
 							starterTeamsByLang: data.starterTeamsByLang || { zh: [], en: [] },
+							meta: data.starterMeta || null,
 						}
 					}
 					setState((old) => ({
@@ -6705,6 +6792,25 @@ window.__ModuleLoader__.load({
 				await reload()
 			}, [applyStatePatch, reload])
 
+			const loadStarters = useCallback(async (forceRefresh = false) => {
+				if (startersLoadingRef.current) return
+				startersLoadingRef.current = true
+				setStartersLoading(true)
+				setState((old) => ({ ...old, starterError: '' }))
+				try {
+					const res = await api(undefined, { query: 'view=starters' + (forceRefresh ? '&refresh=1' : '') })
+					const startersByLang = res.startersByLang || { zh: res.starters || [], en: res.starters || [] }
+					const starterTeamsByLang = res.starterTeamsByLang || { zh: res.starterTeams || [], en: res.starterTeams || [] }
+					cachedStartersData = { startersByLang, starterTeamsByLang, meta: res.meta || null }
+					setState((old) => ({ ...old, startersByLang, starterTeamsByLang, starterMeta: res.meta || null, starterError: '' }))
+				} catch (err) {
+					setState((old) => ({ ...old, starterError: String(err.message || err) }))
+				} finally {
+					startersLoadingRef.current = false
+					setStartersLoading(false)
+				}
+			}, [])
+
 			const openStarterGallery = useCallback((tab) => {
 				setStarterTab(tab === 'teams' ? 'teams' : 'presets')
 				setStarterOpen(true)
@@ -6715,27 +6821,12 @@ window.__ModuleLoader__.load({
 							...old,
 							startersByLang: cachedStartersData.startersByLang,
 							starterTeamsByLang: cachedStartersData.starterTeamsByLang,
+							starterMeta: cachedStartersData.meta || null,
 						}))
 					return
 				}
-				if (startersLoadingRef.current) return
-				startersLoadingRef.current = true
-				setStartersLoading(true)
-				api(undefined, { query: 'view=starters' })
-					.then((res) => {
-						const startersByLang = res.startersByLang || { zh: res.starters || [], en: res.starters || [] }
-						const starterTeamsByLang = res.starterTeamsByLang || { zh: res.starterTeams || [], en: res.starterTeams || [] }
-						cachedStartersData = { startersByLang, starterTeamsByLang }
-						setState((old) => ({ ...old, startersByLang, starterTeamsByLang }))
-					})
-					.catch((err) => {
-						showToast(String(err.message || err))
-					})
-					.finally(() => {
-						startersLoadingRef.current = false
-						setStartersLoading(false)
-					})
-			}, [showToast])
+				loadStarters(false)
+			}, [loadStarters])
 
 			useEffect(() => {
 				const onKey = (e) => {
@@ -6803,21 +6894,38 @@ window.__ModuleLoader__.load({
 			}, [state.presets, statusFilter, keyword, sortBy, state.usageSummary])
 
 			const visibleTeams = useMemo(() => {
-				return state.teams.filter((team) => {
+				const list = state.teams.filter((team) => {
 					if (statusFilter === 'enabled' && team.enabled === false) return false
 					if (statusFilter === 'disabled' && team.enabled !== false) return false
 					if (keyword !== '') {
-						const memberIds = (team.members || []).map((m) => m.presetId)
-						return [team.id, team.name, team.description, ...memberIds]
+						const memberFields = (team.members || []).flatMap((m) => [m.name || '', m.alias || '', m.roleInTeam || '', m.sourcePresetId || ''])
+						return [team.id, team.name, team.description, ...memberFields]
 							.some((field) => typeof field === 'string' && field.toLowerCase().includes(keyword))
 					}
 					return true
 				})
-			}, [state.teams, statusFilter, keyword])
+				if (sortBy === 'default') return list
+				const byTeam = state.usageSummary?.byTeam || {}
+				return list.slice().sort((a, b) => {
+					const ua = byTeam[a.id]
+					const ub = byTeam[b.id]
+					if (sortBy === 'mostUsed') {
+						const da = ua?.dispatches || 0
+						const db = ub?.dispatches || 0
+						if (db !== da) return db - da
+					} else if (sortBy === 'recent') {
+						const ta = ua?.lastUsedAt ? Date.parse(ua.lastUsedAt) : 0
+						const tb = ub?.lastUsedAt ? Date.parse(ub.lastUsedAt) : 0
+						if (tb !== ta) return tb - ta
+					}
+					return 0
+				})
+			}, [state.teams, state.usageSummary, statusFilter, keyword, sortBy])
 
-			const selectedIds = visiblePresets.map((p) => p.id).filter((id) => selected.has(id))
+			const activeVisibleIds = activeTab === 'presets' ? visiblePresets.map((p) => p.id) : visibleTeams.map((t) => t.id)
+			const selectedIds = activeVisibleIds.filter((id) => selected.has(id))
 			const selectedCount = selectedIds.length
-			const allSelected = visiblePresets.length > 0 && selectedCount === visiblePresets.length
+			const allSelected = activeVisibleIds.length > 0 && selectedCount === activeVisibleIds.length
 
 			const toggleSelect = useCallback((id) => {
 				setSelected((old) => {
@@ -6830,14 +6938,14 @@ window.__ModuleLoader__.load({
 
 			const toggleSelectAll = useCallback(() => {
 				setSelected((old) => {
-					const ids = visiblePresets.map((p) => p.id)
+					const ids = activeTab === 'presets' ? visiblePresets.map((p) => p.id) : visibleTeams.map((t) => t.id)
 					const all = ids.length > 0 && ids.every((id) => old.has(id))
 					if (!all) return new Set([...old, ...ids])
 					const next = new Set(old)
 					for (const id of ids) next.delete(id)
 					return next
 				})
-			}, [visiblePresets])
+			}, [activeTab, visiblePresets, visibleTeams])
 
 			const exitSelectMode = useCallback(() => {
 				setSelected(new Set())
@@ -6877,7 +6985,7 @@ window.__ModuleLoader__.load({
 			const existingTeamIds = useMemo(() => state.teams.map((x) => x.id), [state.teams])
 			const enabledPresetCount = useMemo(() => state.presets.filter((p) => p.enabled !== false).length, [state.presets])
 
-			stateRef.current = { presetMeta: state.presetMeta, teamMeta: state.teamMeta, existingPresetIds }
+			stateRef.current = { presetMeta: state.presetMeta, teamMeta: state.teamMeta, existingPresetIds, existingTeamIds }
 
 			const loadFullPreset = useCallback(async (preset) => {
 				if (typeof preset.systemPrompt === 'string') return preset
@@ -6911,6 +7019,14 @@ window.__ModuleLoader__.load({
 			const handleEditTeam = useCallback((item) => {
 				setEditingTeam(teamToDraft(item, stateRef.current.teamMeta[item.id]))
 			}, [])
+			const handleCloneTeam = useCallback((team) => {
+				try {
+					setEditingTeam(cloneTeamToDraft(team, stateRef.current.existingTeamIds || []))
+					showToast(t('teamCloneToast', { name: team.name }))
+				} catch (err) {
+					showToast(String(err.message || err))
+				}
+			}, [showToast])
 			const handleRequestDeleteTeam = useCallback((item) => {
 				setDeleteDialog({ kind: 'team', team: item })
 			}, [])
@@ -7035,7 +7151,7 @@ window.__ModuleLoader__.load({
 						h(Button, { outline: true, disabled: busy, onClick: () => setDeleteDialog(null) }, t('cancel')),
 						h(Button, {
 							danger: true, className: 'af-dialog-confirm', disabled: busy, ariaBusy: busy,
-							onClick: () => runAction({ action: 'delete', ids }, t('bulkDeletedToast', { n: ids.length })),
+							onClick: () => runAction({ action: deleteDialog.target === 'team' ? 'deleteTeam' : 'delete', ids }, t('bulkDeletedToast', { n: ids.length })),
 						}, t('confirmDelete')),
 					),
 				},
@@ -7054,6 +7170,7 @@ window.__ModuleLoader__.load({
 				renderDeleteDialog(),
 				batchModelOpen && selectedCount > 0 ? h(BatchModelDialog, {
 					ids: selectedIds,
+					action: activeTab === 'teams' ? 'batchPatchTeams' : 'batchPatch',
 					availableModels: state.availableModels,
 					onApplied: async (res) => {
 						await syncAfterMutation(res)
@@ -7090,6 +7207,10 @@ window.__ModuleLoader__.load({
 					loading: startersLoading,
 					startersByLang: state.startersByLang,
 					starterTeamsByLang: state.starterTeamsByLang,
+					meta: state.starterMeta,
+					cloudError: state.starterError,
+					onRefreshStarters: () => loadStarters(true),
+					onRetryStarters: () => loadStarters(true),
 					initialTab: starterTab,
 					hideImported: starterPrefs.hideImported === true,
 					onChangeHideImported: setHideImported,
@@ -7118,7 +7239,7 @@ window.__ModuleLoader__.load({
 							h(Button, {
 								outline: true,
 								disabled: state.loading || Boolean(state.error),
-								onClick: () => openStarterGallery('presets'),
+								onClick: () => openStarterGallery(activeTab === 'teams' ? 'teams' : 'presets'),
 							}, h(Icon, { name: 'sparkles', size: 14 }), t('starterBtn')),
 							h(IconButton, {
 								icon: 'pack',
@@ -7225,7 +7346,7 @@ window.__ModuleLoader__.load({
 								: h(React.Fragment, null,
 									h('div', { className: 'af-toolbar' },
 										h('div', { className: 'af-toolbar-left' },
-											activeTab === 'presets' && selectMode ? h(Checkbox, {
+											selectMode ? h(Checkbox, {
 												checked: allSelected,
 												mixed: selectedCount > 0 && !allSelected,
 												disabled: busy,
@@ -7243,7 +7364,7 @@ window.__ModuleLoader__.load({
 												],
 												onChange: setStatusFilter,
 											}),
-											activeTab === 'presets' ? h(SegmentedControl, {
+											h(SegmentedControl, {
 												value: sortBy,
 												ariaLabel: t('sortLabel'),
 												options: [
@@ -7252,7 +7373,7 @@ window.__ModuleLoader__.load({
 													{ value: 'recent', label: t('sortRecent') },
 												],
 												onChange: setSortBy,
-											}) : null,
+											}),
 										),
 										h('div', { className: 'af-toolbar-right' },
 											h('div', { className: 'af-search' },
@@ -7276,29 +7397,29 @@ window.__ModuleLoader__.load({
 													}, h(Icon, { name: 'close', size: 11 }))
 													: h('kbd', { className: 'af-kbd', 'aria-hidden': true }, '/'),
 											),
-											activeTab === 'teams' ? h(Button, {
-												small: true, outline: true, disabled: busy,
-												onClick: () => openStarterGallery('teams'),
-											}, h(Icon, { name: 'sparkles', size: 13 }), t('starterTeamOpenBtn')) : null,
-											activeTab === 'presets' ? h(IconButton, {
+											h(IconButton, {
 												icon: 'selectAll',
 												label: selectMode ? t('exitBulkSelect') : t('bulkSelect'),
 												pressed: selectMode,
 												disabled: busy,
 												onClick: () => (selectMode ? exitSelectMode() : setSelectMode(true)),
-											}) : null,
+											}),
 										),
 									),
-									activeTab === 'presets' && selectMode && selectedCount > 0 ? h('div', { className: 'af-bulk-bar' },
+									selectMode && selectedCount > 0 ? h('div', { className: 'af-bulk-bar' },
 										h('span', { className: 'af-bulk-bar-text' }, t('bulkSelected', { n: selectedCount })),
 										h('div', { className: 'af-bulk-actions' },
 											h(Button, {
 												small: true, outline: true, disabled: busy,
-												onClick: () => runAction({ action: 'setEnabled', ids: selectedIds, enabled: true }, t('enable') + ' ' + selectedCount),
+												onClick: () => runAction(activeTab === 'teams'
+													? { action: 'setTeamEnabled', ids: selectedIds, enabled: true }
+													: { action: 'setEnabled', ids: selectedIds, enabled: true }, t('enable') + ' ' + selectedCount),
 											}, t('enable')),
 											h(Button, {
 												small: true, outline: true, disabled: busy,
-												onClick: () => runAction({ action: 'setEnabled', ids: selectedIds, enabled: false }, t('disable') + ' ' + selectedCount),
+												onClick: () => runAction(activeTab === 'teams'
+													? { action: 'setTeamEnabled', ids: selectedIds, enabled: false }
+													: { action: 'setEnabled', ids: selectedIds, enabled: false }, t('disable') + ' ' + selectedCount),
 											}, t('disable')),
 											h(Button, {
 												small: true, outline: true, disabled: busy,
@@ -7307,7 +7428,7 @@ window.__ModuleLoader__.load({
 											h(IconButton, {
 												icon: 'trash', danger: true, disabled: busy,
 												label: t('deleteBtn'),
-												onClick: () => setDeleteDialog({ kind: 'bulk', ids: selectedIds }),
+												onClick: () => setDeleteDialog({ kind: 'bulk', ids: selectedIds, target: activeTab === 'teams' ? 'team' : 'preset' }),
 											}),
 											h(Button, { small: true, disabled: busy, onClick: exitSelectMode }, t('exitBulkSelect')),
 										),
@@ -7347,7 +7468,12 @@ window.__ModuleLoader__.load({
 													presets: state.presets,
 													health: state.teamHealth[team.id],
 													meta: state.teamMeta[team.id],
+													usageCount: state.usageSummary?.byTeam?.[team.id]?.dispatches || 0,
 													busy,
+													selectMode,
+													selected: selected.has(team.id),
+													onToggleSelect: toggleSelect,
+													onClone: handleCloneTeam,
 													onEdit: handleEditTeam,
 													onExportTeam: handleExportSingleTeam,
 													onRequestDelete: handleRequestDeleteTeam,
