@@ -92,7 +92,7 @@ function createPanelHandler(deps) {
 /** 写操作携带 returnState: true 时顺带回传最新可变状态切片，消除客户端二次全量 GET。 */
 const STATE_PATCH_ACTIONS = new Set([
 	'upsert', 'delete', 'setEnabled', 'batchPatch', 'setPinned',
-	'upsertTeam', 'deleteTeam', 'setTeamEnabled',
+	'upsertTeam', 'deleteTeam', 'setTeamEnabled', 'batchPatchTeams', 'saveMemberAsPreset',
 	'setOrchestration', 'updateSettings', 'clearTelemetry',
 	'applyImport', 'importStarters', 'importStarterTeams',
 	'rollback', 'restoreTrash', 'purgeTrash',
@@ -154,12 +154,11 @@ function readSettings(deps) {
 
 /** 构造极轻量使用统计摘要（仅含计数与最近时间，不含 recentRuns 详情，零体积负担）。 */
 function readUsageSummary(deps) {
-	if (typeof deps.getTelemetry !== 'function') return { totalDispatches: 0, byPreset: {} }
-	const raw = deps.getTelemetry()
-	if (!raw || typeof raw !== 'object') return { totalDispatches: 0, byPreset: {} }
+	const raw = typeof deps.getTelemetry === 'function' ? deps.getTelemetry() : null
+	const teamRaw = typeof deps.getTeamTelemetry === 'function' ? deps.getTeamTelemetry() : null
 	const byPreset = {}
 	let totalDispatches = 0
-	for (const [id, item] of Object.entries(raw)) {
+	for (const [id, item] of Object.entries(raw && typeof raw === 'object' ? raw : {})) {
 		if (!item || typeof item.dispatches !== 'number' || item.dispatches <= 0) continue
 		totalDispatches += item.dispatches
 		byPreset[id] = {
@@ -169,7 +168,16 @@ function readUsageSummary(deps) {
 			stale: item.stale === true,
 		}
 	}
-	return { totalDispatches, byPreset }
+	const byTeam = {}
+	for (const [id, item] of Object.entries(teamRaw && typeof teamRaw === 'object' ? teamRaw : {})) {
+		if (!item || typeof item.dispatches !== 'number' || item.dispatches <= 0) continue
+		byTeam[id] = {
+			dispatches: item.dispatches,
+			successRate: typeof item.successRate === 'number' ? item.successRate : null,
+			lastUsedAt: item.lastUsedAt || null,
+		}
+	}
+	return { totalDispatches, byPreset, byTeam }
 }
 
 /** 构造面板写后增量刷新所需的可变状态切片（不含静态模板、模型、能力与未消费的遥测）。 */
@@ -847,6 +855,76 @@ const ACTION_HANDLERS = {
 
 	async batchPatch(deps, body) {
 		return writePresetsAction(deps, body)
+	},
+
+	async batchPatchTeams(deps, body) {
+		if (typeof deps.writeTeams !== 'function') throw new Error('当前环境不支持预设团队保存。')
+		const ids = requireIdList(body.ids, 'batchPatchTeams')
+		const hasModel = body.model !== undefined
+		const hasEffort = body.reasoningEffort !== undefined
+		if (!hasModel && !hasEffort) throw badRequest('batchPatchTeams 至少需要提供 model 或 reasoningEffort')
+		if (hasModel && typeof body.model !== 'string') throw badRequest('batchPatchTeams 的 model 必须是字符串')
+		if (hasEffort && typeof body.reasoningEffort !== 'string') throw badRequest('batchPatchTeams 的 reasoningEffort 必须是字符串')
+		await deps.writeTeams((current) => {
+			const curIds = new Set(current.map((t) => t.id))
+			const missing = ids.filter((id) => !curIds.has(id))
+			if (missing.length > 0) throw badRequest(`batchPatchTeams 找不到团队：${missing.join(', ')}`)
+			const idSet = new Set(ids)
+			return current.map((team) => {
+				if (!idSet.has(team.id)) return team
+				const members = (team.members || []).map((m) => {
+					const next = { ...m }
+					if (hasModel) {
+						const v = body.model.trim()
+						if (v === '') delete next.model
+						else next.model = v
+					}
+					if (hasEffort) {
+						const v = body.reasoningEffort.trim()
+						if (v === '') delete next.reasoningEffort
+						else next.reasoningEffort = v
+					}
+					return next
+				})
+				const checked = validateTeam({ ...team, members })
+				if (checked.issues) throw badRequest(checked.issues.map((i) => i.message).join('；'))
+				return checked.value
+			})
+		})
+		return {}
+	},
+
+	async saveMemberAsPreset(deps, body) {
+		if (!body.member || typeof body.member !== 'object') throw badRequest('saveMemberAsPreset 需要 member 对象')
+		const member = body.member
+		const existing = deps.getPresets()
+		const existingIds = new Set(existing.map((p) => p.id))
+		const sourceId = typeof member.sourcePresetId === 'string' ? member.sourcePresetId.trim() : ''
+		let base = /^[a-z][a-z0-9-]*$/.test(sourceId) ? sourceId : ''
+		if (base === '') {
+			const s = String(member.name || member.alias || '').normalize('NFKD').replace(/[^\x00-\x7F]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40)
+			base = s !== '' && /^[a-z]/.test(s) ? s : 'member'
+		}
+		let id = base
+		let seq = 2
+		while (existingIds.has(id)) {
+			id = `${base}-${seq++}`
+		}
+		const candidate = {
+			id,
+			name: typeof member.name === 'string' && member.name.trim() !== '' ? member.name.trim() : (typeof member.alias === 'string' && member.alias.trim() !== '' ? member.alias.trim() : id),
+			description: typeof member.description === 'string' && member.description.trim() !== '' ? member.description.trim() : '从团队成员另存为子智能体',
+			systemPrompt: typeof member.systemPrompt === 'string' ? member.systemPrompt : '',
+			enabled: member.enabled !== false,
+		}
+		for (const key of ['tools', 'model', 'reasoningEffort', 'skills', 'mcp', 'runtimeContext', 'personaMode', 'extraPlugins']) {
+			if (member[key] !== undefined) candidate[key] = member[key]
+		}
+		const checked = validatePreset(candidate, new Set())
+		if (checked.issues) throw badRequest(checked.issues.map((i) => i.message).join('；'))
+		const preset = checked.value
+		await deps.writePresets((current) => [...current, preset], { scopeOverrides: { [preset.id]: 'user' } })
+		return { preset }
 	},
 }
 

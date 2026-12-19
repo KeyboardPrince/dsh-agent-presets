@@ -176,6 +176,7 @@ export function buildDispatchTeamTool(ctx, teamsOrGetter, presetsOrGetter, telem
 				}
 			}
 
+			const startedAt = Date.now()
 			const launched = await Promise.all(plan.targetDispatches.map(async (item) => {
 				const preset = item.inlinePreset
 				const compiled = compileDispatchTask(preset, {
@@ -209,6 +210,7 @@ export function buildDispatchTeamTool(ctx, teamsOrGetter, presetsOrGetter, telem
 			}))
 
 			const okCount = launched.filter((x) => x.ok).length
+			telemetry?.recordTeamDispatch?.({ teamId: team.id, status: okCount > 0 ? 'ok' : 'failed', durationMs: Date.now() - startedAt, memberCount: launched.length })
 			const nextHint = plan.nextStages.length > 0
 				? `；待本阶段完成后可继续传 stage=${plan.nextStages[0]} 与 handoff_summary 推进下一阶段。`
 				: '；完成后会自动收到通知，可用 send_message 继续沟通。'

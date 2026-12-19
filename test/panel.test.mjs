@@ -2,7 +2,11 @@
  * 面板路由 + 配置校验的离线单元测试（不依赖 DSH 运行时）。
  * 用法：node test/panel.test.mjs
  */
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { registerPanel } from '../src/panel.js'
+import { createTelemetry } from '../src/telemetry.js'
 import { validateConfig, validatePreset, DEFAULT_PRESETS } from '../src/config.js'
 import { getStarterTeams, getStarterTemplates } from '../src/starters.js'
 import { validateTeam } from '../src/teams.js'
@@ -615,6 +619,85 @@ assert('原型链上的 action 名不被当成合法动作', rProto.status === 4
 	}))).json()
 	assert('clearTelemetry 清空统计并通过 returnState 返回 totalDispatches=0',
 		rClr.ok === true && rClr.state?.usageSummary?.totalDispatches === 0)
+}
+
+
+// ── 团队遥测 + 团队批量操作 / 成员另存为子智能体 ─────────────────────
+{
+	const tDir = mkdtempSync(join(tmpdir(), 'dsh-panel-team-'))
+	try {
+		const tel = createTelemetry({ dir: tDir })
+		tel.recordTeamDispatch({ teamId: 'alpha-team', status: 'ok', durationMs: 120, memberCount: 2 })
+		const ts = tel.getTeamSummary()
+		assert('telemetry.recordTeamDispatch 记录并在 getTeamSummary 暴露团队统计',
+			ts['alpha-team']?.dispatches === 1 && ts['alpha-team']?.successRate === 100 && typeof ts['alpha-team']?.lastUsedAt === 'string')
+		const telReloaded = createTelemetry({ dir: tDir })
+		assert('团队遥测在 createTelemetry 重载后仍从 _telemetry.jsonl 恢复',
+			telReloaded.getTeamSummary()['alpha-team']?.dispatches === 1)
+	} finally {
+		rmSync(tDir, { recursive: true, force: true })
+	}
+
+	let teamPanelTeams = [
+		{ id: 'pt1', name: '团一', description: 'd', enabled: true, mode: 'parallel', members: [
+			{ memberId: 'm1', name: '甲成员', systemPrompt: '甲提示词', tools: ['read'], model: 'acme/a', reasoningEffort: 'low', stage: 1, sourcePresetId: 'coder' },
+			{ memberId: 'm2', name: '乙成员', systemPrompt: '乙提示词', tools: ['read'], stage: 1 },
+		] },
+		{ id: 'pt2', name: '团二', description: 'd', enabled: true, mode: 'parallel', members: [
+			{ memberId: 'm1', name: '丙成员', systemPrompt: '丙提示词', stage: 1 },
+		] },
+	]
+	let teamPanelPresets = [{ id: 'coder', name: 'Coder', description: 'c', systemPrompt: 'p', enabled: true }]
+	let teamHandler
+	let lastScopeOpts = null
+	registerPanel(
+		{ connection: { fetch: { register: (r) => { teamHandler = r.fetch; return () => {} } } } },
+		{
+			getPresets: () => teamPanelPresets,
+			getOrchestration: () => false,
+			getTeams: () => teamPanelTeams,
+			writeTeams: async (update) => { teamPanelTeams = update(teamPanelTeams) },
+			writePresets: async (update, opts) => { teamPanelPresets = update(teamPanelPresets); lastScopeOpts = opts || null },
+			getTeamTelemetry: () => ({ pt1: { dispatches: 3, successRate: 100, lastUsedAt: '2026-12-19T00:00:00.000Z' } }),
+		},
+	)
+	const tp = async (body) => {
+		const r = await teamHandler(new Request(url, { method: 'POST', body: JSON.stringify(body) }))
+		return { status: r.status, data: await r.json() }
+	}
+	const tpg = async (qs = '') => (await teamHandler(new Request(url + qs))).json()
+
+	const tsum = await tpg('?view=panel')
+	assert('panel usageSummary 包含 byTeam 团队统计',
+		tsum.usageSummary?.byTeam?.pt1?.dispatches === 3 && tsum.usageSummary?.byTeam?.pt1?.successRate === 100)
+
+	const bp = await tp({ action: 'batchPatchTeams', ids: ['pt1'], model: 'acme/m2', reasoningEffort: 'high' })
+	assert('POST batchPatchTeams 更新选中团队全部内嵌成员的 model 与 reasoningEffort',
+		bp.status === 200 && bp.data.ok &&
+		teamPanelTeams[0].members.every((m) => m.model === 'acme/m2' && m.reasoningEffort === 'high') &&
+		teamPanelTeams[1].members[0].model === undefined)
+	const bpClear = await tp({ action: 'batchPatchTeams', ids: ['pt1'], model: '', reasoningEffort: '' })
+	assert('POST batchPatchTeams 空字符串清除 model 与 reasoningEffort',
+		bpClear.status === 200 && teamPanelTeams[0].members.every((m) => m.model === undefined && m.reasoningEffort === undefined))
+	const bpMissing = await tp({ action: 'batchPatchTeams', ids: ['nope'], model: 'acme/m2' })
+	assert('POST batchPatchTeams 缺失团队 ID 返回 400', bpMissing.status === 400 && !bpMissing.data.ok)
+
+	const smp = await tp({ action: 'saveMemberAsPreset', member: teamPanelTeams[0].members[0] })
+	assert('POST saveMemberAsPreset 从内嵌成员创建独立子智能体并自动 -2 后缀避撞',
+		smp.status === 200 && smp.data.ok && smp.data.preset?.id === 'coder-2' &&
+		smp.data.preset?.systemPrompt === '甲提示词' &&
+		teamPanelPresets.some((p) => p.id === 'coder-2') &&
+		lastScopeOpts?.scopeOverrides?.['coder-2'] === 'user')
+	const smp2 = await tp({ action: 'saveMemberAsPreset', member: { name: 'Data Analyst', systemPrompt: '分析数据', description: 'x', enabled: true } })
+	assert('POST saveMemberAsPreset 无 sourcePresetId 时由 name 生成合法 slug id',
+		smp2.status === 200 && smp2.data.preset?.id === 'data-analyst' && teamPanelPresets.some((p) => p.id === 'data-analyst'))
+
+	const stEn = await tp({ action: 'setTeamEnabled', ids: ['pt1', 'pt2'], enabled: false })
+	assert('POST setTeamEnabled 支持批量 ids 数组', stEn.status === 200 && teamPanelTeams.every((t) => t.enabled === false))
+	const stEn2 = await tp({ action: 'setTeamEnabled', ids: ['pt1', 'pt2'], enabled: true })
+	assert('POST setTeamEnabled 批量恢复启用', stEn2.status === 200 && teamPanelTeams.every((t) => t.enabled === true))
+	const dlt = await tp({ action: 'deleteTeam', ids: ['pt2'] })
+	assert('POST deleteTeam 支持批量 ids 数组', dlt.status === 200 && teamPanelTeams.length === 1 && teamPanelTeams[0].id === 'pt1')
 }
 
 console.log('done')

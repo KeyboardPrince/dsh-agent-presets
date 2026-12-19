@@ -37,6 +37,8 @@ export function createTelemetry(options = {}) {
 	let records = []
 	/** @type {Map<string, { dispatches: number, successCount: number, errorCount: number, totalDurationMs: number, lastUsedMs: number, lastUsedAt: string | null, recentRuns: Array<object> }>} */
 	let buckets = new Map()
+	/** @type {Map<string, { dispatches: number, successCount: number, errorCount: number, totalDurationMs: number, lastUsedMs: number, lastUsedAt: string | null }>} */
+	let teamBuckets = new Map()
 	let version = 0
 	let dirEnsured = false
 	let pendingLines = []
@@ -78,10 +80,28 @@ export function createTelemetry(options = {}) {
 		}
 	}
 
+	function addToTeamBucket(item) {
+		let bucket = teamBuckets.get(item.teamId)
+		if (!bucket) {
+			bucket = { dispatches: 0, successCount: 0, errorCount: 0, totalDurationMs: 0, lastUsedMs: 0, lastUsedAt: null }
+			teamBuckets.set(item.teamId, bucket)
+		}
+		bucket.dispatches += 1
+		if (item.status === 'failed') bucket.errorCount += 1
+		else bucket.successCount += 1
+		bucket.totalDurationMs += item.durationMs || 0
+		if (item.ts >= bucket.lastUsedMs) {
+			bucket.lastUsedMs = item.ts
+			bucket.lastUsedAt = null
+		}
+	}
+
 	function rebuildBuckets() {
 		buckets = new Map()
+		teamBuckets = new Map()
 		for (let i = 0; i < records.length; i++) {
-			addToBucket(records[i])
+			if (records[i].kind === 'team') addToTeamBucket(records[i])
+			else addToBucket(records[i])
 		}
 	}
 
@@ -103,7 +123,7 @@ export function createTelemetry(options = {}) {
 				try {
 					const item = JSON.parse(trimmed)
 					// 跳过脏时间戳行，避免统计时 new Date(...).toISOString() 抛 RangeError
-					if (item && typeof item.presetId === 'string' && isValidTs(item.ts)) parsed.push(item)
+					if (item && (typeof item.presetId === 'string' || (item.kind === 'team' && typeof item.teamId === 'string')) && isValidTs(item.ts)) parsed.push(item)
 				} catch { /* skip malformed line */ }
 			}
 			records = parsed.slice(-maxRecords)
@@ -203,6 +223,54 @@ export function createTelemetry(options = {}) {
 		}
 	}
 
+	/** 记录一条团队派发事件（与预设记录共用 _telemetry.jsonl）。 */
+	function recordTeamDispatch(event) {
+		if (!event || typeof event.teamId !== 'string' || event.teamId === '') return
+		const entry = {
+			kind: 'team',
+			ts: isValidTs(event.ts) ? event.ts : now(),
+			teamId: event.teamId,
+			status: event.status === 'failed' ? 'failed' : 'ok',
+			durationMs: Number.isFinite(event.durationMs) ? Math.max(0, Math.round(event.durationMs)) : 0,
+			memberCount: Number.isFinite(event.memberCount) ? Math.max(0, Math.round(event.memberCount)) : 0,
+		}
+		records.push(entry)
+		version++
+		if (records.length >= Math.ceil(maxRecords * 1.2)) {
+			records = records.slice(-maxRecords)
+			rebuildBuckets()
+			compactOnDisk()
+			return
+		}
+		addToTeamBucket(entry)
+		if (filePath) {
+			const line = JSON.stringify(entry) + '\n'
+			if (asyncWrite) {
+				pendingLines.push(line)
+				scheduleAsyncFlush()
+			} else {
+				try {
+					ensureDirOnceSync()
+					appendFileSync(filePath, line, 'utf8')
+				} catch { /* ignore */ }
+			}
+		}
+	}
+
+	/** 按团队 ID 汇总团队派发统计（供团队排序「最常用 / 最近使用」）。 */
+	function getTeamSummary() {
+		const result = {}
+		for (const [teamId, b] of teamBuckets.entries()) {
+			if (b.lastUsedMs > 0 && b.lastUsedAt === null) b.lastUsedAt = new Date(b.lastUsedMs).toISOString()
+			result[teamId] = {
+				dispatches: b.dispatches,
+				successRate: b.dispatches > 0 ? Math.round((b.successCount / b.dispatches) * 100) : null,
+				lastUsedAt: b.lastUsedAt,
+			}
+		}
+		return result
+	}
+
 	/** 按预设 ID 聚合统计信息（O(预设数) 增量读表，不再每轮全扫 JSONL 记录）。 */
 	function getStatsMap(presetIds = []) {
 		const currentMs = now()
@@ -250,6 +318,7 @@ export function createTelemetry(options = {}) {
 	function clear() {
 		records = []
 		buckets = new Map()
+		teamBuckets = new Map()
 		version++
 		compactOnDisk()
 	}
@@ -259,6 +328,8 @@ export function createTelemetry(options = {}) {
 		getStatsMap,
 		getDispatchCount: (presetId) => buckets.get(presetId)?.dispatches ?? 0,
 		getVersion: () => version,
+		recordTeamDispatch,
+		getTeamSummary,
 		flushSync,
 		getRecentRuns: (presetId, limit = 10) =>
 			records.filter((r) => r.presetId === presetId).slice(-limit).reverse(),

@@ -394,6 +394,7 @@ export function apply(ctx, config) {
 				getVersion: readStoreRev,
 				getPresetMeta: () => (store ? store.getMetaMap() : {}),
 				getTelemetry: () => telemetry.getStatsMap(readPresets().map((p) => p.id)),
+				getTeamTelemetry: () => telemetry.getTeamSummary(),
 				clearTelemetry: () => telemetry.clear(),
 				listWorkflows: () => workflowStore.list(),
 				saveWorkflow: (wf, opts) => workflowStore.upsert(wf, opts),
