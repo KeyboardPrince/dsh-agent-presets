@@ -3,7 +3,7 @@
  *
  * 用户在聊天框直接敲 `/preset <大白话需求>`，自动区分是创建单个子智能体预设
  * 还是整套预设智能体团队；零弹窗、零复制粘贴，通过 `agent.followup(...)`
- * 唤醒主会话直接调用 `manage_presets` 创建并热生效。
+ * 唤醒主会话先澄清、出预览，经用户确认后再调用 `manage_presets` 创建并热生效。
  *
  * @module dsh-agent-presets/commands
  */
@@ -32,17 +32,19 @@ function buildUnifiedPresetPrompt(requirement, existingPresets, existingTeams) {
 		? existingTeams.slice(0, 12).map((tm) => `${tm.id}（${tm.name}）`).join('、')
 		: '（当前暂无团队）'
 	return [
-		'用户通过 `/preset` 命令要求你直接创建子智能体预设或预设智能体团队并热生效。',
+		'用户通过 `/preset` 命令向你提出创建子智能体预设或预设智能体团队的需求：先澄清需求并给出预览，待用户确认后再落盘并热生效。',
 		'',
 		`【用户需求】\n${requirement}`,
 		'',
-		`【已有子智能体（避免 ID 冲突；建团队时优先复用）】\n${presetList}`,
+		`【已有子智能体（仅用于单个预设 ID 冲突参考；建团队成员一律内嵌，不要复用）】\n${presetList}`,
 		`【已有团队（避免 ID 冲突）】\n${teamList}`,
 		'',
-		'【执行动作】',
-		'1. 根据用户需求自动判断目标形态，直接调用 `manage_presets` 落盘，不要只给文字草稿，也不要没事反问：',
-		'   - 单个角色/助手：调用 `manage_presets`（`action: "save"`）创建。',
-		'   - 多角色/分工/并行或分阶段协作（团队/小队）：已有合适子智能体直接复用，缺失的先用 `action: "save"` 补建，再用 `action: "save_team"` 创建团队。',
+		'【执行动作（三步自适应流程，必须遵守）】',
+		'1. 需求澄清（智能自适应）：如果用户一句话信息已经充分（角色目标、权限边界、团队分工清晰），直接进入第 2 步；如果关键维度模糊（读写/终端权限、适用范围、团队是并行还是分阶段），像 /grill-me 一样每次只问 1 个最关键的问题并附推荐选项，最多追问 1~3 轮。',
+		'2. 生成预览草稿并等待确认（必经步骤，禁止跳过）：严禁在用户确认前调用 `manage_presets` 落盘。先在对话中输出清晰的结构化预览（名称、ID、用途、权限工具、核心提示词要点；若为团队则列出协作模式、阶段与各内嵌成员分工），询问用户「是否确认按此方案创建，还是需要调整？」。',
+		'3. 确认后落盘：收到用户明确确认后，调用 `manage_presets`（单个角色用 `action: "save"`；团队直接用 `action: "save_team"` 并传入完整内嵌 `members`，**严禁**为团队成员额外调用 `action: "save"` 污染子智能体列表）。',
+		'   - 单个角色/助手：`manage_presets` 的 `action: "save"` 创建。',
+		'   - 团队：`action: "save_team"`，members 每项写全内嵌字段（name、system_prompt、tools、model、reasoning_effort、enabled、stage、alias、role_in_team 等），成员不进入子智能体列表。',
 		'',
 		'【专家级预设编写标准（A/B/C 分层，按需写入，严禁一刀切凑字数）】',
 		'- **A. 通用底线（所有角色必写，单预设正文建议 250～500 字，硬顶 ≤800 字）**：',
@@ -78,7 +80,7 @@ export function registerPresetCommands(commands, deps) {
 		const off = commands.register({
 			definitionId: 'dsh-agent-presets:preset',
 			name: 'preset',
-			description: '说一句话，让主会话直接创建子智能体预设或预设团队',
+			description: '说一句话，让主会话先确认方案再创建子智能体预设或预设团队',
 			input: { hint: '<需求描述，如：只读性能排查助手 / 前后端联调团队>', attachments: true },
 			handler: (invocation) => {
 				const raw = typeof invocation?.rawInput === 'string' ? invocation.rawInput.trim() : ''
@@ -94,7 +96,7 @@ export function registerPresetCommands(commands, deps) {
 				const teams = typeof deps?.readTeams === 'function' ? deps.readTeams() : []
 				const promptText = buildUnifiedPresetPrompt(raw, presets, teams)
 				agent.followup(makeUserMessage(promptText, invocation.attachments))
-				return { kind: 'success', text: `已交给主会话创建：${raw}` }
+				return { kind: 'success', text: `已交给主会话规划预设：${raw}` }
 			},
 		})
 		return typeof off === 'function' ? off : () => {}

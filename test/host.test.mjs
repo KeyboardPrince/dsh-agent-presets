@@ -729,6 +729,16 @@ assert('无启用预设时仍提示可用 manage_presets 创建预设', emptyPro
 		&& sent[0].content[1].text.includes('manage_presets')
 		&& sent[0].content[1].text.includes('save_team')
 		&& sent[0].content[1].text.includes('建一个先调研再开发的团队'))
+	const presetPromptText = sent[0].content[1].text
+	assert('/preset 提示词要求自适应追问（1~3 轮，附推荐选项）',
+		presetPromptText.includes('需求澄清（智能自适应）') && presetPromptText.includes('1~3 轮') && presetPromptText.includes('推荐选项') && presetPromptText.includes('每次只问 1 个最关键的问题'))
+	assert('/preset 提示词禁止确认前落盘并要求先出预览草稿等待用户确认',
+		presetPromptText.includes('严禁在用户确认前调用') && presetPromptText.includes('生成预览草稿并等待确认') && presetPromptText.includes('是否确认按此方案创建'))
+	assert('/preset 提示词要求团队直接用 save_team 内嵌成员且不得污染子智能体列表',
+		presetPromptText.includes('action: \"save_team\"') || presetPromptText.includes('save_team'))
+	assert('/preset 提示词不再沿用直接创建或建团队优先复用的旧口径',
+		!presetPromptText.includes('要求你直接创建') && !presetPromptText.includes('建团队时优先复用'))
+	assert('/preset 成功提示更新为规划预设文案', okPreset.text === '已交给主会话规划预设：建一个先调研再开发的团队')
 
 	dispose()
 	assert('注销清理函数移除 /preset 命令', registered.size === 0)
