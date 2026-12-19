@@ -6,6 +6,7 @@ function Editor(props) {
 	const [error, setError] = useState('')
 	const [fieldErrors, setFieldErrors] = useState({})
 	const [confirmDiscard, setConfirmDiscard] = useState(false)
+	const [idTouched, setIdTouched] = useState(!props.initial.isNew)
 	const saveRef = useRef(null)
 	const cancelRef = useRef(null)
 
@@ -27,6 +28,16 @@ function Editor(props) {
 	const set = (key, value) => {
 		setDraft((old) => ({ ...old, [key]: value }))
 		setFieldErrors((old) => (old[key] ? { ...old, [key]: '' } : old))
+	}
+
+	const handleNameChange = (e) => {
+		const nextName = e.target.value
+		setDraft((old) => {
+			const next = { ...old, name: nextName }
+			if (old.isNew && !idTouched && nextName.trim() !== '') next.id = autoSlugifyName(nextName, props.existingIds || [], 'agent')
+			return next
+		})
+		setFieldErrors((old) => (old.name ? { ...old, name: '' } : old))
 	}
 
 	const requestCancel = () => {
@@ -183,9 +194,6 @@ function Editor(props) {
 			if (legacy.pinned === true) preset.pinned = true
 
 			const payload = { action: 'upsert', preset, originalId: draft.isNew ? null : props.initial.id, returnState: true }
-			if (props.workspaceAvailable && (draft.scope === 'user' || draft.scope === 'workspace')) {
-				payload.scope = draft.scope
-			}
 			const res = await api(payload)
 			await props.onSaved(trimmedName, res.state)
 		} catch (err) {
@@ -237,14 +245,14 @@ function Editor(props) {
 							className: 'af-input', value: draft.name, placeholder: t('fieldNamePh'),
 							disabled: busy,
 							'aria-invalid': Boolean(fieldErrors.name) || undefined,
-							onChange: (e) => set('name', e.target.value),
+							onChange: handleNameChange,
 						}),
 						fieldErrors.name ? h('div', { className: 'af-inline-error', role: 'alert' }, fieldErrors.name) : null,
 					),
 					h(Field, {
 						label: t('fieldId'),
 						meta: draft.isNew && draft.name.trim()
-							? h(Button, { small: true, disabled: busy, onClick: () => set('id', slugifyName(draft.name, props.existingIds)) }, t('slugFromName'))
+							? h(Button, { small: true, disabled: busy, onClick: () => { setIdTouched(true); set('id', autoSlugifyName(draft.name, props.existingIds, 'agent')) } }, t('slugFromName'))
 							: null,
 						hint: draft.isNew ? t('fieldIdHintNew') : t('fieldIdHintEdit'),
 					},
@@ -252,7 +260,7 @@ function Editor(props) {
 							className: 'af-input', value: draft.id, placeholder: 'reviewer',
 							disabled: busy,
 							'aria-invalid': Boolean(fieldErrors.id) || undefined,
-							onChange: (e) => set('id', e.target.value),
+							onChange: (e) => { setIdTouched(true); set('id', e.target.value) },
 						}),
 						fieldErrors.id ? h('div', { className: 'af-inline-error', role: 'alert' }, fieldErrors.id) : null,
 					),
@@ -433,19 +441,6 @@ function Editor(props) {
 							)),
 						),
 				),
-				props.workspaceAvailable ? h(Field, { label: t('fieldScope'), hint: t('fieldScopeHint') },
-					h(OptionSelect, {
-						value: draft.scope || 'user',
-						searchable: false,
-						options: [
-							{ value: 'user', label: t('scopeUser'), sub: '' },
-							{ value: 'workspace', label: t('scopeWorkspace'), sub: '' },
-						],
-						ariaLabel: t('fieldScope'),
-						disabled: busy,
-						onChange: (val) => set('scope', val || 'user'),
-					}),
-				) : null,
 				h('div', { className: 'af-setting-row' },
 					h('div', { className: 'af-setting-main' },
 						h('span', { className: 'af-setting-title' }, t('enablePresetTitle')),

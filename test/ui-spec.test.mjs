@@ -81,4 +81,27 @@ assert('模板库「隐藏已导入」不得退回弹窗局部 state（否则重
 assert('下拉菜单限高常量仍在生效（防长列表顶满视口盖住对话框页脚）',
 	/MENU_MAX_HEIGHT = \d+/.test(clientSrc) && /Math\.min\(vh - 96, MENU_MAX_HEIGHT\)/.test(clientSrc))
 
+
+// 11. Task5 客户端清理与自动 ID 生成回归
+{
+	const helpersSrc = readFileSync(join(process.cwd(), 'src/client/helpers.js'), 'utf8')
+	const helpers = new Function('getLang', helpersSrc + '\nreturn { autoSlugifyName, cloneTeamToDraft, teamToDraft, isTeamDraftDirty }')(() => 'zh')
+	const slug = helpers.autoSlugifyName('Data Analyst', [], 'agent')
+	assert('autoSlugifyName：ASCII 名称转 kebab-case', slug === 'data-analyst')
+	const cjk1 = helpers.autoSlugifyName('数据分析师', [], 'agent')
+	const cjk2 = helpers.autoSlugifyName('数据分析师', [], 'agent')
+	assert('autoSlugifyName：纯 CJK 名称生成确定性短 hash（同输入不跳变）', cjk1 === cjk2 && /^agent-[a-z0-9]+$/.test(cjk1))
+	assert('autoSlugifyName：对已有 ID 自动去重加后缀', helpers.autoSlugifyName('Data Analyst', ['data-analyst'], 'agent') === 'data-analyst-2')
+	const fakeTeam = { id: 'team-x', name: '团队X', description: 'd', mode: 'parallel', members: [{ memberId: 'm1', name: '成员', systemPrompt: 's', stage: 1 }] }
+	const cloned = helpers.cloneTeamToDraft(fakeTeam, ['team-x-copy'])
+	assert('cloneTeamToDraft：复制团队草稿并自动避撞 ID', cloned.id === 'team-x-copy-2' && cloned.isNew === true && cloned.members.length === 1)
+	const draft = helpers.teamToDraft(fakeTeam)
+	assert('isTeamDraftDirty 对内嵌成员字段差异敏感', helpers.isTeamDraftDirty({ ...draft, members: [{ ...draft.members[0], systemPrompt: 'changed' }] }, draft) === true)
+	const editorSrc = readFileSync(join(process.cwd(), 'src/client/editor.js'), 'utf8')
+	const teamsSrc = readFileSync(join(process.cwd(), 'src/client/teams.js'), 'utf8')
+	const panelSrc = readFileSync(join(process.cwd(), 'src/client/panel.js'), 'utf8')
+	assert('4 处 scope UI 控件已从客户端移除', !editorSrc.includes('fieldScope') && !teamsSrc.includes('fieldScope') && !panelSrc.includes('starterScopeLabel') && !panelSrc.includes('settingsDefaultScope'))
+	assert('Editor / TeamEditor 已接上 idTouched 自动填 ID', editorSrc.includes('idTouched') && teamsSrc.includes('idTouched') && editorSrc.includes('autoSlugifyName') && teamsSrc.includes('autoSlugifyName'))
+}
+
 console.log('done')

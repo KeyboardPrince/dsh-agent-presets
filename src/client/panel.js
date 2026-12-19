@@ -386,7 +386,6 @@ function StarterGalleryDialog(props) {
 	const [activeId, setActiveId] = useState('')
 	const [selected, setSelected] = useState(() => new Set())
 	const [selectedTeams, setSelectedTeams] = useState(() => new Set())
-	const [scope, setScope] = useState('user')
 	const [inheritEffort, setInheritEffort] = useState(false)
 	const [conflictMode, setConflictMode] = useState('rename')
 	const [busy, setBusy] = useState(false)
@@ -475,7 +474,6 @@ function StarterGalleryDialog(props) {
 		try {
 			const common = {
 				lang,
-				scope: scope === 'workspace' && workspaceAvailable ? 'workspace' : 'user',
 				conflictMode,
 				inheritReasoningEffort: inheritEffort,
 				returnState: true,
@@ -715,21 +713,6 @@ function StarterGalleryDialog(props) {
 				h('div', { className: 'af-starter-preview' }, isTeams ? renderTeamPreview(active) : renderPreview(active)),
 			),
 			h('div', { className: 'af-starter-options' },
-				h(Field, {
-					label: t('starterScopeLabel'),
-					hint: workspaceAvailable ? undefined : t('starterScopeUnavailable'),
-				},
-					h(StarterChoice, {
-						label: t('starterScopeLabel'),
-						value: scope,
-						disabled: busy,
-						options: [
-							{ value: 'user', label: t('starterScopeUser') },
-							{ value: 'workspace', label: t('starterScopeWorkspace'), disabled: !workspaceAvailable, reason: t('starterScopeUnavailable') },
-						],
-						onChange: setScope,
-					}),
-				),
 				h(Field, { label: t('starterEffortLabel'), hint: t('starterEffortHint') },
 					h('div', { className: 'af-starter-switch' },
 						h(Switch, {
@@ -895,7 +878,6 @@ function BatchModelDialog(props) {
 function SettingsDialog(props) {
 	const init = props.settings || {}
 	const [orchestration, setOrchestration] = useState(init.orchestration === true)
-	const [defaultScope, setDefaultScope] = useState(init.defaultScope === 'workspace' && props.workspaceAvailable ? 'workspace' : 'user')
 	const [defaultModel, setDefaultModel] = useState(init.defaultModel || '')
 	const [defaultEffort, setDefaultEffort] = useState(init.defaultReasoningEffort || '')
 	const [showUsageStats, setShowUsageStats] = useState(init.showUsageStats !== false)
@@ -943,7 +925,6 @@ function SettingsDialog(props) {
 				action: 'updateSettings',
 				settings: {
 					orchestration,
-					defaultScope: props.workspaceAvailable ? defaultScope : 'user',
 					defaultModel,
 					defaultReasoningEffort: defaultEffort,
 					showUsageStats,
@@ -1007,21 +988,6 @@ function SettingsDialog(props) {
 		),
 		h('div', { className: 'af-settings-section' },
 			h('h3', { className: 'af-settings-section-title' }, t('settingsSectionDefaults')),
-			props.workspaceAvailable ? h('div', { className: 'af-settings-row' },
-				h('div', { className: 'af-settings-row-info' },
-					h('span', { className: 'af-settings-row-title' }, t('settingsDefaultScope')),
-					h('span', { className: 'af-settings-row-desc' }, t('settingsDefaultScopeHint')),
-				),
-				h(SegmentedControl, {
-					value: defaultScope,
-					ariaLabel: t('settingsDefaultScope'),
-					options: [
-						{ value: 'user', label: t('scopeUser') },
-						{ value: 'workspace', label: t('scopeWorkspace') },
-					],
-					onChange: setDefaultScope,
-				}),
-			) : null,
 			h('div', { className: 'af-grid-2' },
 				h(Field, { label: t('settingsDefaultModel') },
 					h(OptionSelect, {
@@ -1497,7 +1463,6 @@ function Panel() {
 	const openNewPreset = () => {
 		const base = blankDraft(existingPresetIds)
 		const prefs = state.settings || {}
-		if (state.workspaceAvailable && prefs.defaultScope === 'workspace') base.scope = 'workspace'
 		if (prefs.defaultModel) base.model = prefs.defaultModel
 		if (prefs.defaultReasoningEffort) base.reasoningEffort = prefs.defaultReasoningEffort
 		setEditingPreset(base)

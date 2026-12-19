@@ -69,6 +69,7 @@ function TeamEditor(props) {
 	const [error, setError] = useState('')
 	const [fieldErrors, setFieldErrors] = useState({})
 	const [confirmDiscard, setConfirmDiscard] = useState(false)
+	const [idTouched, setIdTouched] = useState(!props.initial.isNew)
 	const saveRef = useRef(null)
 	const cancelRef = useRef(null)
 
@@ -111,6 +112,16 @@ function TeamEditor(props) {
 	const set = (key, value) => {
 		setDraft((old) => ({ ...old, [key]: value }))
 		setFieldErrors((old) => (old[key] ? { ...old, [key]: '' } : old))
+	}
+
+	const handleNameChange = (e) => {
+		const nextName = e.target.value
+		setDraft((old) => {
+			const next = { ...old, name: nextName }
+			if (old.isNew && !idTouched && nextName.trim() !== '') next.id = autoSlugifyName(nextName, props.existingTeamIds || [], 'team')
+			return next
+		})
+		setFieldErrors((old) => (old.name ? { ...old, name: '' } : old))
 	}
 
 	const requestCancel = () => {
@@ -206,9 +217,22 @@ function TeamEditor(props) {
 				members: draft.members.map((m) => {
 					const item = {
 						memberId: m.memberId,
-						presetId: m.presetId,
+						name: m.name || '',
+						description: m.description || '',
+						systemPrompt: m.systemPrompt || '',
 						stage: draft.mode === 'staged' ? (m.stage || 1) : 1,
 					}
+					if (Array.isArray(m.tools) && m.tools.length > 0) item.tools = m.tools.slice()
+					if (m.model && m.model.trim()) item.model = m.model.trim()
+					if (m.reasoningEffort && m.reasoningEffort.trim()) item.reasoningEffort = m.reasoningEffort.trim()
+					if (Array.isArray(m.skills) && m.skills.length > 0) item.skills = m.skills.slice()
+					if (Array.isArray(m.mcp) && m.mcp.length > 0) item.mcp = m.mcp.slice()
+					if (m.runtimeContext && m.runtimeContext.trim()) item.runtimeContext = m.runtimeContext.trim()
+					if (m.personaMode && m.personaMode.trim()) item.personaMode = m.personaMode.trim()
+					if (m.enabled === false) item.enabled = false
+					if (Array.isArray(m.extraPlugins) && m.extraPlugins.length > 0) item.extraPlugins = m.extraPlugins
+					if (m.sourcePresetId && m.sourcePresetId.trim()) item.sourcePresetId = m.sourcePresetId.trim()
+					if (m.degraded === true) item.degraded = true
 					if (m.alias && m.alias.trim()) item.alias = m.alias.trim()
 					if (m.roleInTeam && m.roleInTeam.trim()) item.roleInTeam = m.roleInTeam.trim()
 					return item
@@ -216,9 +240,6 @@ function TeamEditor(props) {
 			}
 			if (draft.notes && draft.notes.trim()) team.notes = draft.notes.trim()
 			const payload = { action: 'upsertTeam', team, originalId: draft.isNew ? null : props.initial.id, returnState: true }
-			if (props.workspaceAvailable && (draft.scope === 'user' || draft.scope === 'workspace')) {
-				payload.scope = draft.scope
-			}
 			const res = await api(payload)
 			await props.onSaved(trimmedName, res.state)
 		} catch (err) {
@@ -325,14 +346,14 @@ function TeamEditor(props) {
 							className: 'af-input', value: draft.name, placeholder: t('teamNamePh'),
 							disabled: busy,
 							'aria-invalid': Boolean(fieldErrors.name) || undefined,
-							onChange: (e) => set('name', e.target.value),
+							onChange: handleNameChange,
 						}),
 						fieldErrors.name ? h('div', { className: 'af-inline-error', role: 'alert' }, fieldErrors.name) : null,
 					),
 					h(Field, {
 						label: t('teamIdLabel'),
 						meta: draft.isNew && draft.name.trim()
-							? h(Button, { small: true, disabled: busy, onClick: () => set('id', slugifyName(draft.name, props.existingTeamIds, 'team')) }, t('slugFromName'))
+							? h(Button, { small: true, disabled: busy, onClick: () => { setIdTouched(true); set('id', autoSlugifyName(draft.name, props.existingTeamIds, 'team')) } }, t('slugFromName'))
 							: null,
 						hint: t('teamIdHint'),
 					},
@@ -340,7 +361,7 @@ function TeamEditor(props) {
 							className: 'af-input', value: draft.id, placeholder: 'release-review',
 							disabled: busy,
 							'aria-invalid': Boolean(fieldErrors.id) || undefined,
-							onChange: (e) => set('id', e.target.value),
+							onChange: (e) => { setIdTouched(true); set('id', e.target.value) },
 						}),
 						fieldErrors.id ? h('div', { className: 'af-inline-error', role: 'alert' }, fieldErrors.id) : null,
 					),
@@ -464,19 +485,6 @@ function TeamEditor(props) {
 						onChange: (e) => set('notes', e.target.value),
 					}),
 				),
-				props.workspaceAvailable ? h(Field, { label: t('fieldScope'), hint: t('fieldScopeHint') },
-					h(OptionSelect, {
-						value: draft.scope || 'user',
-						searchable: false,
-						options: [
-							{ value: 'user', label: t('scopeUser'), sub: '' },
-							{ value: 'workspace', label: t('scopeWorkspace'), sub: '' },
-						],
-						ariaLabel: t('fieldScope'),
-						disabled: busy,
-						onChange: (val) => set('scope', val || 'user'),
-					}),
-				) : null,
 				h('div', { className: 'af-setting-row' },
 					h('div', { className: 'af-setting-main' },
 						h('span', { className: 'af-setting-title' }, t('enableTeamTitle')),

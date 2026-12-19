@@ -18,7 +18,7 @@ function blankDraft(existingIds) {
 	return {
 		id, name: '', description: '', systemPrompt: '',
 		model: '', reasoningEffort: '',
-		mcpText: '', skills: [], scope: 'user',
+		mcpText: '', skills: [],
 		tools: ['read', 'glob', 'grep'], enabled: true, isNew: true,
 		_legacy: {},
 	}
@@ -41,7 +41,6 @@ function presetToDraft(preset, meta) {
 		reasoningEffort: preset.reasoningEffort || '',
 		mcpText: Array.isArray(preset.mcp) ? preset.mcp.join(', ') : '',
 		skills: Array.isArray(preset.skills) ? preset.skills.slice() : [],
-		scope: (meta && meta.scope) || 'user',
 		tools: Array.isArray(preset.tools) ? preset.tools.slice() : [],
 		enabled: preset.enabled !== false,
 		isNew: false,
@@ -78,13 +77,35 @@ function blankTeamDraft(existingTeamIds) {
 		mode: 'parallel',
 		notes: '',
 		enabled: true,
-		scope: 'user',
 		members: [],
 		isNew: true,
 	}
 }
 
-function teamToDraft(team, meta) {
+function teamMemberToDraft(m) {
+	return {
+		memberId: m.memberId || '',
+		name: m.name || '',
+		description: m.description || '',
+		systemPrompt: m.systemPrompt || '',
+		tools: Array.isArray(m.tools) ? m.tools.slice() : [],
+		model: m.model || '',
+		reasoningEffort: m.reasoningEffort || '',
+		skills: Array.isArray(m.skills) ? m.skills.slice() : [],
+		mcp: Array.isArray(m.mcp) ? m.mcp.slice() : [],
+		runtimeContext: m.runtimeContext || '',
+		personaMode: m.personaMode || '',
+		enabled: m.enabled !== false,
+		extraPlugins: Array.isArray(m.extraPlugins) ? m.extraPlugins : [],
+		sourcePresetId: m.sourcePresetId || m.presetId || '',
+		degraded: m.degraded === true,
+		alias: m.alias || '',
+		roleInTeam: m.roleInTeam || '',
+		stage: m.stage || 1,
+	}
+}
+
+function teamToDraft(team) {
 	return {
 		id: team.id,
 		name: team.name || '',
@@ -92,16 +113,54 @@ function teamToDraft(team, meta) {
 		mode: team.mode === 'staged' ? 'staged' : 'parallel',
 		notes: team.notes || '',
 		enabled: team.enabled !== false,
-		scope: (meta && meta.scope) || 'user',
-		members: Array.isArray(team.members) ? team.members.map((m) => ({
-			memberId: m.memberId || '',
-			presetId: m.presetId,
-			alias: m.alias || '',
-			roleInTeam: m.roleInTeam || '',
-			stage: m.stage || 1,
-		})) : [],
+		members: Array.isArray(team.members) ? team.members.map(teamMemberToDraft) : [],
 		isNew: false,
 	}
+}
+
+/** 克隆已有团队为新草稿（team id 自动避撞）。 */
+function cloneTeamToDraft(team, existingTeamIds) {
+	const taken = new Set(existingTeamIds || [])
+	let nextId = team.id + '-copy'
+	let seq = 2
+	while (taken.has(nextId)) nextId = team.id + '-copy-' + seq++
+	const base = teamToDraft(team)
+	return {
+		...base,
+		id: nextId,
+		name: (team.name || '') + (getLang() === 'en' ? ' (Copy)' : ' 副本'),
+		isNew: true,
+	}
+}
+
+function fnv1aHash(str) {
+	let h = 2166136261
+	for (let i = 0; i < str.length; i++) {
+		h ^= str.charCodeAt(i)
+		h = Math.imul(h, 16777619)
+	}
+	return (h >>> 0).toString(36)
+}
+
+/** 从名称确定性推导合法 slug ID：ASCII 词转 kebab-case；纯 CJK 用 FNV-1a 短 hash（打字不跳变），并自动避撞。 */
+function autoSlugifyName(name, existingIds, prefix) {
+	const taken = new Set(existingIds || [])
+	const raw = String(name == null ? '' : name).trim()
+	if (raw === '') return ''
+	const p = typeof prefix === 'string' && prefix !== '' ? prefix : 'agent'
+	let ascii = raw.normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '')
+	let base
+	if (ascii === '' || !/[a-z]/.test(ascii)) {
+		base = p + '-' + fnv1aHash(raw)
+	} else {
+		if (!/^[a-z]/.test(ascii)) ascii = p + '-' + ascii
+		base = ascii
+	}
+	base = base.slice(0, 32).replace(/-+$/, '')
+	let candidate = base
+	let seq = 2
+	while (taken.has(candidate)) candidate = base.slice(0, 28) + '-' + seq++
+	return candidate
 }
 
 /** 从名称推导合法 slug ID。 */
@@ -172,7 +231,6 @@ function isDraftDirty(draft, initial) {
 	if (draft.systemPrompt !== initial.systemPrompt) return true
 	if ((draft.model || '') !== (initial.model || '')) return true
 	if ((draft.reasoningEffort || '') !== (initial.reasoningEffort || '')) return true
-	if ((draft.scope || 'user') !== (initial.scope || 'user')) return true
 	if (Boolean(draft.enabled) !== Boolean(initial.enabled)) return true
 	if ((draft.mcpText || '') !== (initial.mcpText || '')
 		&& !sameOrderedStrings(parseMcpText(draft.mcpText || ''), parseMcpText(initial.mcpText || ''))) return true
@@ -187,21 +245,12 @@ function isTeamDraftDirty(draft, initial) {
 	if (draft.description !== initial.description) return true
 	if (draft.mode !== initial.mode) return true
 	if ((draft.notes || '') !== (initial.notes || '')) return true
-	if ((draft.scope || 'user') !== (initial.scope || 'user')) return true
 	if (Boolean(draft.enabled) !== Boolean(initial.enabled)) return true
 	const a = draft.members || []
 	const b = initial.members || []
 	if (a.length !== b.length) return true
 	for (let i = 0; i < a.length; i++) {
-		const ma = a[i]
-		const mb = b[i]
-		if (ma === mb) continue
-		if (!ma || !mb) return true
-		if (ma.memberId !== mb.memberId
-			|| ma.presetId !== mb.presetId
-			|| (ma.alias || '') !== (mb.alias || '')
-			|| (ma.roleInTeam || '') !== (mb.roleInTeam || '')
-			|| (ma.stage || 1) !== (mb.stage || 1)) return true
+		if (JSON.stringify(teamMemberToDraft(a[i])) !== JSON.stringify(teamMemberToDraft(b[i]))) return true
 	}
 	return false
 }

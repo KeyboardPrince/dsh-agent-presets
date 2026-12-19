@@ -2772,7 +2772,7 @@ window.__ModuleLoader__.load({
 			return {
 				id, name: '', description: '', systemPrompt: '',
 				model: '', reasoningEffort: '',
-				mcpText: '', skills: [], scope: 'user',
+				mcpText: '', skills: [],
 				tools: ['read', 'glob', 'grep'], enabled: true, isNew: true,
 				_legacy: {},
 			}
@@ -2795,7 +2795,6 @@ window.__ModuleLoader__.load({
 				reasoningEffort: preset.reasoningEffort || '',
 				mcpText: Array.isArray(preset.mcp) ? preset.mcp.join(', ') : '',
 				skills: Array.isArray(preset.skills) ? preset.skills.slice() : [],
-				scope: (meta && meta.scope) || 'user',
 				tools: Array.isArray(preset.tools) ? preset.tools.slice() : [],
 				enabled: preset.enabled !== false,
 				isNew: false,
@@ -2832,13 +2831,35 @@ window.__ModuleLoader__.load({
 				mode: 'parallel',
 				notes: '',
 				enabled: true,
-				scope: 'user',
 				members: [],
 				isNew: true,
 			}
 		}
 
-		function teamToDraft(team, meta) {
+		function teamMemberToDraft(m) {
+			return {
+				memberId: m.memberId || '',
+				name: m.name || '',
+				description: m.description || '',
+				systemPrompt: m.systemPrompt || '',
+				tools: Array.isArray(m.tools) ? m.tools.slice() : [],
+				model: m.model || '',
+				reasoningEffort: m.reasoningEffort || '',
+				skills: Array.isArray(m.skills) ? m.skills.slice() : [],
+				mcp: Array.isArray(m.mcp) ? m.mcp.slice() : [],
+				runtimeContext: m.runtimeContext || '',
+				personaMode: m.personaMode || '',
+				enabled: m.enabled !== false,
+				extraPlugins: Array.isArray(m.extraPlugins) ? m.extraPlugins : [],
+				sourcePresetId: m.sourcePresetId || m.presetId || '',
+				degraded: m.degraded === true,
+				alias: m.alias || '',
+				roleInTeam: m.roleInTeam || '',
+				stage: m.stage || 1,
+			}
+		}
+
+		function teamToDraft(team) {
 			return {
 				id: team.id,
 				name: team.name || '',
@@ -2846,16 +2867,54 @@ window.__ModuleLoader__.load({
 				mode: team.mode === 'staged' ? 'staged' : 'parallel',
 				notes: team.notes || '',
 				enabled: team.enabled !== false,
-				scope: (meta && meta.scope) || 'user',
-				members: Array.isArray(team.members) ? team.members.map((m) => ({
-					memberId: m.memberId || '',
-					presetId: m.presetId,
-					alias: m.alias || '',
-					roleInTeam: m.roleInTeam || '',
-					stage: m.stage || 1,
-				})) : [],
+				members: Array.isArray(team.members) ? team.members.map(teamMemberToDraft) : [],
 				isNew: false,
 			}
+		}
+
+		/** 克隆已有团队为新草稿（team id 自动避撞）。 */
+		function cloneTeamToDraft(team, existingTeamIds) {
+			const taken = new Set(existingTeamIds || [])
+			let nextId = team.id + '-copy'
+			let seq = 2
+			while (taken.has(nextId)) nextId = team.id + '-copy-' + seq++
+			const base = teamToDraft(team)
+			return {
+				...base,
+				id: nextId,
+				name: (team.name || '') + (getLang() === 'en' ? ' (Copy)' : ' 副本'),
+				isNew: true,
+			}
+		}
+
+		function fnv1aHash(str) {
+			let h = 2166136261
+			for (let i = 0; i < str.length; i++) {
+				h ^= str.charCodeAt(i)
+				h = Math.imul(h, 16777619)
+			}
+			return (h >>> 0).toString(36)
+		}
+
+		/** 从名称确定性推导合法 slug ID：ASCII 词转 kebab-case；纯 CJK 用 FNV-1a 短 hash（打字不跳变），并自动避撞。 */
+		function autoSlugifyName(name, existingIds, prefix) {
+			const taken = new Set(existingIds || [])
+			const raw = String(name == null ? '' : name).trim()
+			if (raw === '') return ''
+			const p = typeof prefix === 'string' && prefix !== '' ? prefix : 'agent'
+			let ascii = raw.normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '')
+			let base
+			if (ascii === '' || !/[a-z]/.test(ascii)) {
+				base = p + '-' + fnv1aHash(raw)
+			} else {
+				if (!/^[a-z]/.test(ascii)) ascii = p + '-' + ascii
+				base = ascii
+			}
+			base = base.slice(0, 32).replace(/-+$/, '')
+			let candidate = base
+			let seq = 2
+			while (taken.has(candidate)) candidate = base.slice(0, 28) + '-' + seq++
+			return candidate
 		}
 
 		/** 从名称推导合法 slug ID。 */
@@ -2926,7 +2985,6 @@ window.__ModuleLoader__.load({
 			if (draft.systemPrompt !== initial.systemPrompt) return true
 			if ((draft.model || '') !== (initial.model || '')) return true
 			if ((draft.reasoningEffort || '') !== (initial.reasoningEffort || '')) return true
-			if ((draft.scope || 'user') !== (initial.scope || 'user')) return true
 			if (Boolean(draft.enabled) !== Boolean(initial.enabled)) return true
 			if ((draft.mcpText || '') !== (initial.mcpText || '')
 				&& !sameOrderedStrings(parseMcpText(draft.mcpText || ''), parseMcpText(initial.mcpText || ''))) return true
@@ -2941,21 +2999,12 @@ window.__ModuleLoader__.load({
 			if (draft.description !== initial.description) return true
 			if (draft.mode !== initial.mode) return true
 			if ((draft.notes || '') !== (initial.notes || '')) return true
-			if ((draft.scope || 'user') !== (initial.scope || 'user')) return true
 			if (Boolean(draft.enabled) !== Boolean(initial.enabled)) return true
 			const a = draft.members || []
 			const b = initial.members || []
 			if (a.length !== b.length) return true
 			for (let i = 0; i < a.length; i++) {
-				const ma = a[i]
-				const mb = b[i]
-				if (ma === mb) continue
-				if (!ma || !mb) return true
-				if (ma.memberId !== mb.memberId
-					|| ma.presetId !== mb.presetId
-					|| (ma.alias || '') !== (mb.alias || '')
-					|| (ma.roleInTeam || '') !== (mb.roleInTeam || '')
-					|| (ma.stage || 1) !== (mb.stage || 1)) return true
+				if (JSON.stringify(teamMemberToDraft(a[i])) !== JSON.stringify(teamMemberToDraft(b[i]))) return true
 			}
 			return false
 		}
@@ -3792,6 +3841,7 @@ window.__ModuleLoader__.load({
 			const [error, setError] = useState('')
 			const [fieldErrors, setFieldErrors] = useState({})
 			const [confirmDiscard, setConfirmDiscard] = useState(false)
+			const [idTouched, setIdTouched] = useState(!props.initial.isNew)
 			const saveRef = useRef(null)
 			const cancelRef = useRef(null)
 
@@ -3813,6 +3863,16 @@ window.__ModuleLoader__.load({
 			const set = (key, value) => {
 				setDraft((old) => ({ ...old, [key]: value }))
 				setFieldErrors((old) => (old[key] ? { ...old, [key]: '' } : old))
+			}
+
+			const handleNameChange = (e) => {
+				const nextName = e.target.value
+				setDraft((old) => {
+					const next = { ...old, name: nextName }
+					if (old.isNew && !idTouched && nextName.trim() !== '') next.id = autoSlugifyName(nextName, props.existingIds || [], 'agent')
+					return next
+				})
+				setFieldErrors((old) => (old.name ? { ...old, name: '' } : old))
 			}
 
 			const requestCancel = () => {
@@ -3969,9 +4029,6 @@ window.__ModuleLoader__.load({
 					if (legacy.pinned === true) preset.pinned = true
 
 					const payload = { action: 'upsert', preset, originalId: draft.isNew ? null : props.initial.id, returnState: true }
-					if (props.workspaceAvailable && (draft.scope === 'user' || draft.scope === 'workspace')) {
-						payload.scope = draft.scope
-					}
 					const res = await api(payload)
 					await props.onSaved(trimmedName, res.state)
 				} catch (err) {
@@ -4023,14 +4080,14 @@ window.__ModuleLoader__.load({
 									className: 'af-input', value: draft.name, placeholder: t('fieldNamePh'),
 									disabled: busy,
 									'aria-invalid': Boolean(fieldErrors.name) || undefined,
-									onChange: (e) => set('name', e.target.value),
+									onChange: handleNameChange,
 								}),
 								fieldErrors.name ? h('div', { className: 'af-inline-error', role: 'alert' }, fieldErrors.name) : null,
 							),
 							h(Field, {
 								label: t('fieldId'),
 								meta: draft.isNew && draft.name.trim()
-									? h(Button, { small: true, disabled: busy, onClick: () => set('id', slugifyName(draft.name, props.existingIds)) }, t('slugFromName'))
+									? h(Button, { small: true, disabled: busy, onClick: () => { setIdTouched(true); set('id', autoSlugifyName(draft.name, props.existingIds, 'agent')) } }, t('slugFromName'))
 									: null,
 								hint: draft.isNew ? t('fieldIdHintNew') : t('fieldIdHintEdit'),
 							},
@@ -4038,7 +4095,7 @@ window.__ModuleLoader__.load({
 									className: 'af-input', value: draft.id, placeholder: 'reviewer',
 									disabled: busy,
 									'aria-invalid': Boolean(fieldErrors.id) || undefined,
-									onChange: (e) => set('id', e.target.value),
+									onChange: (e) => { setIdTouched(true); set('id', e.target.value) },
 								}),
 								fieldErrors.id ? h('div', { className: 'af-inline-error', role: 'alert' }, fieldErrors.id) : null,
 							),
@@ -4219,19 +4276,6 @@ window.__ModuleLoader__.load({
 									)),
 								),
 						),
-						props.workspaceAvailable ? h(Field, { label: t('fieldScope'), hint: t('fieldScopeHint') },
-							h(OptionSelect, {
-								value: draft.scope || 'user',
-								searchable: false,
-								options: [
-									{ value: 'user', label: t('scopeUser'), sub: '' },
-									{ value: 'workspace', label: t('scopeWorkspace'), sub: '' },
-								],
-								ariaLabel: t('fieldScope'),
-								disabled: busy,
-								onChange: (val) => set('scope', val || 'user'),
-							}),
-						) : null,
 						h('div', { className: 'af-setting-row' },
 							h('div', { className: 'af-setting-main' },
 								h('span', { className: 'af-setting-title' }, t('enablePresetTitle')),
@@ -4328,6 +4372,7 @@ window.__ModuleLoader__.load({
 			const [error, setError] = useState('')
 			const [fieldErrors, setFieldErrors] = useState({})
 			const [confirmDiscard, setConfirmDiscard] = useState(false)
+			const [idTouched, setIdTouched] = useState(!props.initial.isNew)
 			const saveRef = useRef(null)
 			const cancelRef = useRef(null)
 
@@ -4370,6 +4415,16 @@ window.__ModuleLoader__.load({
 			const set = (key, value) => {
 				setDraft((old) => ({ ...old, [key]: value }))
 				setFieldErrors((old) => (old[key] ? { ...old, [key]: '' } : old))
+			}
+
+			const handleNameChange = (e) => {
+				const nextName = e.target.value
+				setDraft((old) => {
+					const next = { ...old, name: nextName }
+					if (old.isNew && !idTouched && nextName.trim() !== '') next.id = autoSlugifyName(nextName, props.existingTeamIds || [], 'team')
+					return next
+				})
+				setFieldErrors((old) => (old.name ? { ...old, name: '' } : old))
 			}
 
 			const requestCancel = () => {
@@ -4465,9 +4520,22 @@ window.__ModuleLoader__.load({
 						members: draft.members.map((m) => {
 							const item = {
 								memberId: m.memberId,
-								presetId: m.presetId,
+								name: m.name || '',
+								description: m.description || '',
+								systemPrompt: m.systemPrompt || '',
 								stage: draft.mode === 'staged' ? (m.stage || 1) : 1,
 							}
+							if (Array.isArray(m.tools) && m.tools.length > 0) item.tools = m.tools.slice()
+							if (m.model && m.model.trim()) item.model = m.model.trim()
+							if (m.reasoningEffort && m.reasoningEffort.trim()) item.reasoningEffort = m.reasoningEffort.trim()
+							if (Array.isArray(m.skills) && m.skills.length > 0) item.skills = m.skills.slice()
+							if (Array.isArray(m.mcp) && m.mcp.length > 0) item.mcp = m.mcp.slice()
+							if (m.runtimeContext && m.runtimeContext.trim()) item.runtimeContext = m.runtimeContext.trim()
+							if (m.personaMode && m.personaMode.trim()) item.personaMode = m.personaMode.trim()
+							if (m.enabled === false) item.enabled = false
+							if (Array.isArray(m.extraPlugins) && m.extraPlugins.length > 0) item.extraPlugins = m.extraPlugins
+							if (m.sourcePresetId && m.sourcePresetId.trim()) item.sourcePresetId = m.sourcePresetId.trim()
+							if (m.degraded === true) item.degraded = true
 							if (m.alias && m.alias.trim()) item.alias = m.alias.trim()
 							if (m.roleInTeam && m.roleInTeam.trim()) item.roleInTeam = m.roleInTeam.trim()
 							return item
@@ -4475,9 +4543,6 @@ window.__ModuleLoader__.load({
 					}
 					if (draft.notes && draft.notes.trim()) team.notes = draft.notes.trim()
 					const payload = { action: 'upsertTeam', team, originalId: draft.isNew ? null : props.initial.id, returnState: true }
-					if (props.workspaceAvailable && (draft.scope === 'user' || draft.scope === 'workspace')) {
-						payload.scope = draft.scope
-					}
 					const res = await api(payload)
 					await props.onSaved(trimmedName, res.state)
 				} catch (err) {
@@ -4584,14 +4649,14 @@ window.__ModuleLoader__.load({
 									className: 'af-input', value: draft.name, placeholder: t('teamNamePh'),
 									disabled: busy,
 									'aria-invalid': Boolean(fieldErrors.name) || undefined,
-									onChange: (e) => set('name', e.target.value),
+									onChange: handleNameChange,
 								}),
 								fieldErrors.name ? h('div', { className: 'af-inline-error', role: 'alert' }, fieldErrors.name) : null,
 							),
 							h(Field, {
 								label: t('teamIdLabel'),
 								meta: draft.isNew && draft.name.trim()
-									? h(Button, { small: true, disabled: busy, onClick: () => set('id', slugifyName(draft.name, props.existingTeamIds, 'team')) }, t('slugFromName'))
+									? h(Button, { small: true, disabled: busy, onClick: () => { setIdTouched(true); set('id', autoSlugifyName(draft.name, props.existingTeamIds, 'team')) } }, t('slugFromName'))
 									: null,
 								hint: t('teamIdHint'),
 							},
@@ -4599,7 +4664,7 @@ window.__ModuleLoader__.load({
 									className: 'af-input', value: draft.id, placeholder: 'release-review',
 									disabled: busy,
 									'aria-invalid': Boolean(fieldErrors.id) || undefined,
-									onChange: (e) => set('id', e.target.value),
+									onChange: (e) => { setIdTouched(true); set('id', e.target.value) },
 								}),
 								fieldErrors.id ? h('div', { className: 'af-inline-error', role: 'alert' }, fieldErrors.id) : null,
 							),
@@ -4723,19 +4788,6 @@ window.__ModuleLoader__.load({
 								onChange: (e) => set('notes', e.target.value),
 							}),
 						),
-						props.workspaceAvailable ? h(Field, { label: t('fieldScope'), hint: t('fieldScopeHint') },
-							h(OptionSelect, {
-								value: draft.scope || 'user',
-								searchable: false,
-								options: [
-									{ value: 'user', label: t('scopeUser'), sub: '' },
-									{ value: 'workspace', label: t('scopeWorkspace'), sub: '' },
-								],
-								ariaLabel: t('fieldScope'),
-								disabled: busy,
-								onChange: (val) => set('scope', val || 'user'),
-							}),
-						) : null,
 						h('div', { className: 'af-setting-row' },
 							h('div', { className: 'af-setting-main' },
 								h('span', { className: 'af-setting-title' }, t('enableTeamTitle')),
@@ -5615,7 +5667,6 @@ window.__ModuleLoader__.load({
 			const [activeId, setActiveId] = useState('')
 			const [selected, setSelected] = useState(() => new Set())
 			const [selectedTeams, setSelectedTeams] = useState(() => new Set())
-			const [scope, setScope] = useState('user')
 			const [inheritEffort, setInheritEffort] = useState(false)
 			const [conflictMode, setConflictMode] = useState('rename')
 			const [busy, setBusy] = useState(false)
@@ -5704,7 +5755,6 @@ window.__ModuleLoader__.load({
 				try {
 					const common = {
 						lang,
-						scope: scope === 'workspace' && workspaceAvailable ? 'workspace' : 'user',
 						conflictMode,
 						inheritReasoningEffort: inheritEffort,
 						returnState: true,
@@ -5944,21 +5994,6 @@ window.__ModuleLoader__.load({
 						h('div', { className: 'af-starter-preview' }, isTeams ? renderTeamPreview(active) : renderPreview(active)),
 					),
 					h('div', { className: 'af-starter-options' },
-						h(Field, {
-							label: t('starterScopeLabel'),
-							hint: workspaceAvailable ? undefined : t('starterScopeUnavailable'),
-						},
-							h(StarterChoice, {
-								label: t('starterScopeLabel'),
-								value: scope,
-								disabled: busy,
-								options: [
-									{ value: 'user', label: t('starterScopeUser') },
-									{ value: 'workspace', label: t('starterScopeWorkspace'), disabled: !workspaceAvailable, reason: t('starterScopeUnavailable') },
-								],
-								onChange: setScope,
-							}),
-						),
 						h(Field, { label: t('starterEffortLabel'), hint: t('starterEffortHint') },
 							h('div', { className: 'af-starter-switch' },
 								h(Switch, {
@@ -6124,7 +6159,6 @@ window.__ModuleLoader__.load({
 		function SettingsDialog(props) {
 			const init = props.settings || {}
 			const [orchestration, setOrchestration] = useState(init.orchestration === true)
-			const [defaultScope, setDefaultScope] = useState(init.defaultScope === 'workspace' && props.workspaceAvailable ? 'workspace' : 'user')
 			const [defaultModel, setDefaultModel] = useState(init.defaultModel || '')
 			const [defaultEffort, setDefaultEffort] = useState(init.defaultReasoningEffort || '')
 			const [showUsageStats, setShowUsageStats] = useState(init.showUsageStats !== false)
@@ -6172,7 +6206,6 @@ window.__ModuleLoader__.load({
 						action: 'updateSettings',
 						settings: {
 							orchestration,
-							defaultScope: props.workspaceAvailable ? defaultScope : 'user',
 							defaultModel,
 							defaultReasoningEffort: defaultEffort,
 							showUsageStats,
@@ -6236,21 +6269,6 @@ window.__ModuleLoader__.load({
 				),
 				h('div', { className: 'af-settings-section' },
 					h('h3', { className: 'af-settings-section-title' }, t('settingsSectionDefaults')),
-					props.workspaceAvailable ? h('div', { className: 'af-settings-row' },
-						h('div', { className: 'af-settings-row-info' },
-							h('span', { className: 'af-settings-row-title' }, t('settingsDefaultScope')),
-							h('span', { className: 'af-settings-row-desc' }, t('settingsDefaultScopeHint')),
-						),
-						h(SegmentedControl, {
-							value: defaultScope,
-							ariaLabel: t('settingsDefaultScope'),
-							options: [
-								{ value: 'user', label: t('scopeUser') },
-								{ value: 'workspace', label: t('scopeWorkspace') },
-							],
-							onChange: setDefaultScope,
-						}),
-					) : null,
 					h('div', { className: 'af-grid-2' },
 						h(Field, { label: t('settingsDefaultModel') },
 							h(OptionSelect, {
@@ -6726,7 +6744,6 @@ window.__ModuleLoader__.load({
 			const openNewPreset = () => {
 				const base = blankDraft(existingPresetIds)
 				const prefs = state.settings || {}
-				if (state.workspaceAvailable && prefs.defaultScope === 'workspace') base.scope = 'workspace'
 				if (prefs.defaultModel) base.model = prefs.defaultModel
 				if (prefs.defaultReasoningEffort) base.reasoningEffort = prefs.defaultReasoningEffort
 				setEditingPreset(base)
