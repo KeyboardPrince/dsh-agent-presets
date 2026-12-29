@@ -14,10 +14,11 @@
  * @module dsh-agent-presets/panel
  */
 
-import { validateConfig, validatePreset, KNOWN_TOOLS } from './config.js'
-import { lintPreset } from './linter.js'
-import { applyImportPayload, applyTeamImportPayload, exportPresetPack, inspectImportPayload } from './pack.js'
-import { buildPresetTeamRefsMap, diagnoseTeamHealth, validateTeam } from './teams.js'
+import { isDefaultCloudSourceUrl, normalizeLang, validateTemplateSourceUrl } from './cloud-starters.js'
+import { DEFAULT_COMPACTION_THRESHOLD_RATIO, validateCompactionThresholdRatio, validateConfig, validatePreset, KNOWN_TOOLS } from './config.js'
+import { lintPreset, lintTeam } from './linter.js'
+import { applyImportPayload, applyTeamImportPayload, auditPresetSecurity, auditTeamSecurity, exportPresetPack, inspectImportPayload } from './pack.js'
+import { buildPresetTeamRefsMap, computePresetSourceHash, diagnoseTeamHealth, validateTeam } from './teams.js'
 import { classifyToolCapabilities } from './tools-map.js'
 
 /** 面板调用的唯一路由。 */
@@ -91,7 +92,7 @@ function createPanelHandler(deps) {
 /** 写操作携带 returnState: true 时顺带回传最新可变状态切片，消除客户端二次全量 GET。 */
 const STATE_PATCH_ACTIONS = new Set([
 	'upsert', 'delete', 'setEnabled', 'batchPatch', 'setPinned',
-	'upsertTeam', 'deleteTeam', 'setTeamEnabled', 'batchPatchTeams', 'saveMemberAsPreset',
+	'upsertTeam', 'deleteTeam', 'setTeamEnabled', 'batchPatchTeams', 'saveMemberAsPreset', 'syncTeamMemberFromSource',
 	'setOrchestration', 'updateSettings', 'clearTelemetry',
 	'applyImport', 'importStarters', 'importStarterTeams',
 	'rollback', 'restoreTrash', 'purgeTrash',
@@ -138,10 +139,19 @@ function readSettings(deps) {
 		showUsageStats: true,
 		projectScopedRecent: true,
 		templateSourceUrl: '',
+		compactionEnabled: true,
+		compactionThresholdRatio: DEFAULT_COMPACTION_THRESHOLD_RATIO,
+		timeContextEnabled: false,
+		keepPresetsRegisteredOnStartup: false,
 	}
 	if (typeof deps.getSettings !== 'function') return base
 	const raw = deps.getSettings()
 	if (!raw || typeof raw !== 'object') return base
+	let thresholdRatio = base.compactionThresholdRatio
+	if (raw.compactionThresholdRatio !== undefined) {
+		const checked = validateCompactionThresholdRatio(raw.compactionThresholdRatio)
+		if (checked.ok) thresholdRatio = checked.value
+	}
 	return {
 		orchestration: typeof raw.orchestration === 'boolean' ? raw.orchestration : base.orchestration,
 		defaultScope: raw.defaultScope === 'workspace' ? 'workspace' : 'user',
@@ -150,6 +160,10 @@ function readSettings(deps) {
 		showUsageStats: raw.showUsageStats !== false,
 		projectScopedRecent: raw.projectScopedRecent !== false,
 		templateSourceUrl: typeof raw.templateSourceUrl === 'string' ? raw.templateSourceUrl : '',
+		compactionEnabled: raw.compactionEnabled !== false,
+		compactionThresholdRatio: thresholdRatio,
+		timeContextEnabled: raw.timeContextEnabled === true,
+		keepPresetsRegisteredOnStartup: raw.keepPresetsRegisteredOnStartup === true,
 	}
 }
 
@@ -162,9 +176,20 @@ function readUsageSummary(deps) {
 	for (const [id, item] of Object.entries(raw && typeof raw === 'object' ? raw : {})) {
 		if (!item || typeof item.dispatches !== 'number' || item.dispatches <= 0) continue
 		totalDispatches += item.dispatches
+		const launchSuccessRate = typeof item.launchSuccessRate === 'number'
+			? item.launchSuccessRate
+			: (typeof item.successRate === 'number' ? item.successRate : null)
 		byPreset[id] = {
 			dispatches: item.dispatches,
-			successRate: typeof item.successRate === 'number' ? item.successRate : null,
+			successRate: typeof item.successRate === 'number' ? item.successRate : launchSuccessRate,
+			launchSuccessRate,
+			completionRate: typeof item.completionRate === 'number' ? item.completionRate : null,
+			completed: typeof item.completed === 'number' ? item.completed : 0,
+			settled: typeof item.settled === 'number' ? item.settled : 0,
+			maxTokensCount: typeof item.stopReasons?.['max-tokens'] === 'number' ? item.stopReasons['max-tokens'] : 0,
+			effortDowngraded: typeof item.effortDowngraded === 'number' ? item.effortDowngraded : 0,
+			avgRunDurationMs: typeof item.avgRunDurationMs === 'number' ? item.avgRunDurationMs : 0,
+			reworkTurns: typeof item.reworkTurns === 'number' ? item.reworkTurns : 0,
 			lastUsedAt: item.lastUsedAt || null,
 			stale: item.stale === true,
 		}
@@ -243,10 +268,10 @@ async function handleGet(deps, request) {
 		if (!found) {
 			return Response.json({ ok: false, error: `找不到预设：${presetId}` }, { status: 404 })
 		}
-		return Response.json({ ok: true, rev, preset: found })
+		return Response.json({ ok: true, rev, preset: found, sourceHash: computePresetSourceHash(found) })
 	}
 
-	// 1. 云端模板库按需视图：走 cloudStarters 管理器（支持 &refresh=1 强制刷新）
+	// 1. 混合模板库按需视图：首屏零网络秒开 getLocalCatalog()，&refresh=1 强制云端检查更新
 	if (view === 'starters') {
 		const manager = deps.cloudStarters
 		if (!manager || typeof manager.getCatalog !== 'function') {
@@ -254,10 +279,12 @@ async function handleGet(deps, request) {
 				ok: true,
 				startersByLang: { zh: [], en: [] },
 				starterTeamsByLang: { zh: [], en: [] },
-				meta: { syncedAt: null, sourceUrl: '', fromCache: false },
+				meta: { syncedAt: null, sourceUrl: '', source: 'none', catalogRevision: 0, fromCache: false },
 			})
 		}
-		const cloud = await manager.getCatalog({ forceRefresh: startersRefresh })
+		const cloud = typeof manager.getLocalCatalog === 'function'
+			? manager.getLocalCatalog()
+			: await manager.getCatalog({ forceRefresh: false })
 		if (!cloud.ok) {
 			return Response.json({
 				ok: false,
@@ -267,11 +294,24 @@ async function handleGet(deps, request) {
 				retryable: true,
 			})
 		}
+		const catalog = cloud.catalog
 		return Response.json({
 			ok: true,
-			startersByLang: { zh: manager.getPresetTemplates('zh'), en: manager.getPresetTemplates('en') },
-			starterTeamsByLang: { zh: manager.getTeamTemplates('zh'), en: manager.getTeamTemplates('en') },
-			meta: cloud.meta || { syncedAt: cloud.syncedAt || null, sourceUrl: cloud.sourceUrl || '', fromCache: cloud.fromCache === true },
+			startersByLang: {
+				zh: manager.getPresetTemplates('zh', catalog),
+				en: manager.getPresetTemplates('en', catalog),
+			},
+			starterTeamsByLang: {
+				zh: manager.getTeamTemplates('zh', catalog),
+				en: manager.getTeamTemplates('en', catalog),
+			},
+			meta: cloud.meta || {
+				syncedAt: cloud.syncedAt || null,
+				sourceUrl: cloud.sourceUrl || '',
+				source: cloud.source || 'cloud-cache',
+				catalogRevision: cloud.catalogRevision || 0,
+				fromCache: cloud.fromCache === true,
+			},
 		})
 	}
 
@@ -375,11 +415,19 @@ async function handleGet(deps, request) {
 	const workflows = typeof deps.listWorkflows === 'function' ? deps.listWorkflows() : []
 	let startersByLang = { zh: [], en: [] }
 	let starterTeamsByLang = { zh: [], en: [] }
-	if (deps.cloudStarters && typeof deps.cloudStarters.getCatalog === 'function') {
-		const cloud = await deps.cloudStarters.getCatalog({ forceRefresh: false }).catch(() => ({ ok: false }))
+	if (deps.cloudStarters && (typeof deps.cloudStarters.getLocalCatalog === 'function' || typeof deps.cloudStarters.getCatalog === 'function')) {
+		const cloud = typeof deps.cloudStarters.getLocalCatalog === 'function'
+			? deps.cloudStarters.getLocalCatalog()
+			: await deps.cloudStarters.getCatalog({ forceRefresh: false }).catch(() => ({ ok: false }))
 		if (cloud && cloud.ok) {
-			startersByLang = { zh: deps.cloudStarters.getPresetTemplates('zh'), en: deps.cloudStarters.getPresetTemplates('en') }
-			starterTeamsByLang = { zh: deps.cloudStarters.getTeamTemplates('zh'), en: deps.cloudStarters.getTeamTemplates('en') }
+			startersByLang = {
+				zh: deps.cloudStarters.getPresetTemplates('zh', cloud.catalog),
+				en: deps.cloudStarters.getPresetTemplates('en', cloud.catalog),
+			}
+			starterTeamsByLang = {
+				zh: deps.cloudStarters.getTeamTemplates('zh', cloud.catalog),
+				en: deps.cloudStarters.getTeamTemplates('en', cloud.catalog),
+			}
 		}
 	}
 	const starters = lang === 'en' ? startersByLang.en : startersByLang.zh
@@ -484,17 +532,26 @@ const ACTION_HANDLERS = {
 			patch.projectScopedRecent = body.settings.projectScopedRecent
 		}
 		if (body.settings.templateSourceUrl !== undefined) {
-			if (typeof body.settings.templateSourceUrl !== 'string') throw badRequest('settings.templateSourceUrl 必须是字符串')
-			const v = body.settings.templateSourceUrl.trim()
-			if (v !== '') {
-				try {
-					const u = new URL(v)
-					if (u.protocol !== 'http:' && u.protocol !== 'https:') throw new Error('protocol')
-				} catch {
-					throw badRequest('settings.templateSourceUrl 必须是空字符串或有效的 http(s) URL')
-				}
-			}
-			patch.templateSourceUrl = v
+			const checkedUrl = validateTemplateSourceUrl(body.settings.templateSourceUrl)
+			if (!checkedUrl.ok) throw badRequest(checkedUrl.message)
+			patch.templateSourceUrl = checkedUrl.value
+		}
+		if (body.settings.compactionEnabled !== undefined) {
+			if (typeof body.settings.compactionEnabled !== 'boolean') throw badRequest('settings.compactionEnabled 必须是布尔值')
+			patch.compactionEnabled = body.settings.compactionEnabled
+		}
+		if (body.settings.compactionThresholdRatio !== undefined) {
+			const checkedRatio = validateCompactionThresholdRatio(body.settings.compactionThresholdRatio)
+			if (!checkedRatio.ok) throw badRequest(checkedRatio.message)
+			patch.compactionThresholdRatio = checkedRatio.value
+		}
+		if (body.settings.timeContextEnabled !== undefined) {
+			if (typeof body.settings.timeContextEnabled !== 'boolean') throw badRequest('settings.timeContextEnabled 必须是布尔值')
+			patch.timeContextEnabled = body.settings.timeContextEnabled
+		}
+		if (body.settings.keepPresetsRegisteredOnStartup !== undefined) {
+			if (typeof body.settings.keepPresetsRegisteredOnStartup !== 'boolean') throw badRequest('settings.keepPresetsRegisteredOnStartup 必须是布尔值')
+			patch.keepPresetsRegisteredOnStartup = body.settings.keepPresetsRegisteredOnStartup
 		}
 		if (typeof deps.writeSettings === 'function') {
 			const settings = await deps.writeSettings(patch)
@@ -678,9 +735,33 @@ const ACTION_HANDLERS = {
 	},
 
 	async lint(deps, body) {
+		if (body.team && typeof body.team === 'object') {
+			return { report: lintTeam(body.team) }
+		}
 		if (!body.preset || typeof body.preset !== 'object') throw badRequest('lint 需要 preset 对象')
 		const platform = typeof deps.getPlatform === 'function' ? deps.getPlatform() : process.platform
-		return { report: lintPreset(body.preset, { allPresets: deps.getPresets(), platform }) }
+		let availableSkillIds
+		if (typeof deps.listSkills === 'function') {
+			try {
+				const list = deps.listSkills()
+				if (Array.isArray(list)) availableSkillIds = list.map((s) => s?.id).filter(Boolean)
+			} catch { /* ignore */ }
+		}
+		let availableMcpServers
+		if (typeof deps.getCapabilities === 'function') {
+			try {
+				const caps = await deps.getCapabilities()
+				if (Array.isArray(caps?.mcpServers)) availableMcpServers = caps.mcpServers.map((s) => (typeof s === 'string' ? s : s?.id)).filter(Boolean)
+			} catch { /* ignore */ }
+		}
+		return {
+			report: lintPreset(body.preset, {
+				allPresets: deps.getPresets(),
+				platform,
+				...(availableSkillIds ? { availableSkillIds } : {}),
+				...(availableMcpServers ? { availableMcpServers } : {}),
+			}),
+		}
 	},
 
 	async testRun(deps, body) {
@@ -701,19 +782,45 @@ const ACTION_HANDLERS = {
 
 	async importStarters(deps, body) {
 		const ids = requireIdList(body.ids, 'importStarters')
-		const lang = body.lang === 'en' ? 'en' : 'zh'
+		const lang = normalizeLang(body.lang)
 		const manager = deps.cloudStarters
-		if (!manager || typeof manager.getCatalog !== 'function') throw new Error('当前环境未配置云端模板库。')
-		const cloud = await manager.getCatalog({ forceRefresh: false })
-		if (!cloud.ok) throw new Error(cloud.message || cloud.error || '云端模板库不可用')
-		const templates = manager.getPresetTemplates(lang)
+		if (!manager || (typeof manager.getEffectiveCatalog !== 'function' && typeof manager.getCatalog !== 'function')) {
+			throw new Error('当前环境未配置云端模板库。')
+		}
+
+		const cloud = typeof manager.getEffectiveCatalog === 'function'
+			? manager.getEffectiveCatalog(body.expectedRevision)
+			: await manager.getCatalog({ forceRefresh: false })
+		if (!cloud.ok) {
+			if (cloud.code === 'catalog_revision_mismatch') throw badRequest(cloud.message)
+			throw new Error(cloud.message || cloud.error || '模板库不可用')
+		}
+		const sourceUrl = typeof cloud.sourceUrl === 'string' ? cloud.sourceUrl.trim() : (typeof cloud.meta?.sourceUrl === 'string' ? cloud.meta.sourceUrl.trim() : '')
+		const isExternalSource = sourceUrl !== '' && !isDefaultCloudSourceUrl(sourceUrl)
+		const templates = manager.getPresetTemplates(lang, cloud.catalog)
 		const catalog = new Map(templates.map((t) => [t.id, t]))
 		const missing = ids.filter((id) => !catalog.has(id))
 		if (missing.length > 0) throw badRequest(`未知模板 ID：${missing.join(', ')}`)
+
 		const warnings = []
+		const securityWarnings = []
+		const blocked = []
+		const ignoredMcp = []
 		for (const id of ids) {
 			const tpl = catalog.get(id)
 			if (Array.isArray(tpl.droppedTools) && tpl.droppedTools.length > 0) warnings.push({ id, droppedTools: tpl.droppedTools })
+			if (Array.isArray(tpl.mcp) && tpl.mcp.length > 0) ignoredMcp.push({ id, mcp: tpl.mcp })
+			const audit = auditPresetSecurity(tpl)
+			const hasExtraPlugins = Array.isArray(tpl.extraPlugins) && tpl.extraPlugins.length > 0
+			if (audit.risk !== 'low' || hasExtraPlugins) {
+				securityWarnings.push({ id, name: tpl.name, risk: audit.risk, flags: audit.flags, findings: audit.findings })
+			}
+			if (isExternalSource && (hasExtraPlugins || audit.risk === 'high')) {
+				blocked.push(`${id}（${audit.flags.join('、') || '高危权限'}）`)
+			}
+		}
+		if (blocked.length > 0 && body.confirmHighRisk !== true) {
+			throw badRequest(`已阻断外部模板源的高危模板静默导入：${blocked.join('；')}。请核验来源后显式确认 confirmHighRisk。`)
 		}
 		const imported = []
 		const skipped = []
@@ -740,6 +847,7 @@ const ACTION_HANDLERS = {
 					name: tpl.name,
 					description: tpl.description,
 					systemPrompt: tpl.systemPrompt,
+					mcpMode: 'none',
 					enabled: true,
 				}
 				if (tpl.reasoningEffort && !inheritReasoningEffort) candidate.reasoningEffort = tpl.reasoningEffort
@@ -754,7 +862,13 @@ const ACTION_HANDLERS = {
 			}
 			return next
 		}, { scopeOverrides })
-		return { imported, skipped, warnings }
+		return {
+			imported,
+			skipped,
+			warnings,
+			...(ignoredMcp.length > 0 ? { ignoredMcp } : {}),
+			...(securityWarnings.length > 0 ? { securityWarnings } : {}),
+		}
 	},
 
 	async importStarterTeams(deps, body) {
@@ -762,26 +876,74 @@ const ACTION_HANDLERS = {
 		const ids = requireIdList(body.ids, 'importStarterTeams')
 		const lang = body.lang === 'en' ? 'en' : 'zh'
 		const manager = deps.cloudStarters
-		if (!manager || typeof manager.getCatalog !== 'function') throw new Error('当前环境未配置云端模板库。')
-		const cloud = await manager.getCatalog({ forceRefresh: false })
-		if (!cloud.ok) throw new Error(cloud.message || cloud.error || '云端模板库不可用')
-		const templates = manager.getTeamTemplates(lang)
+		if (!manager || (typeof manager.getEffectiveCatalog !== 'function' && typeof manager.getCatalog !== 'function')) {
+			throw new Error('当前环境未配置云端模板库。')
+		}
+		const cloud = typeof manager.getEffectiveCatalog === 'function'
+			? manager.getEffectiveCatalog(body.expectedRevision)
+			: await manager.getCatalog({ forceRefresh: false })
+		if (!cloud.ok) {
+			if (cloud.code === 'catalog_revision_mismatch') throw badRequest(cloud.message)
+			throw new Error(cloud.message || cloud.error || '模板库不可用')
+		}
+		const sourceUrl = typeof cloud.sourceUrl === 'string' ? cloud.sourceUrl.trim() : (typeof cloud.meta?.sourceUrl === 'string' ? cloud.meta.sourceUrl.trim() : '')
+		const isExternalSource = sourceUrl !== '' && !isDefaultCloudSourceUrl(sourceUrl)
+		const templates = manager.getTeamTemplates(lang, cloud.catalog)
 		const catalog = new Map(templates.map((t) => [t.id, t]))
 		const unknown = ids.filter((id) => !catalog.has(id))
 		if (unknown.length > 0) throw badRequest(`未知团队模板 ID：${unknown.join(', ')}`)
 		const selected = ids.map((id) => catalog.get(id))
+		const stripExtraPlugins = body.stripExtraPlugins === true
 		const warnings = []
+		const securityWarnings = []
+		const blockedExtraPlugins = []
+		const blockedHighRisk = []
 		for (const tpl of selected) {
 			const dropped = [...new Set((tpl.members || []).flatMap((m) => Array.isArray(m.droppedTools) ? m.droppedTools : []))]
 			if (dropped.length > 0) warnings.push({ id: tpl.id, droppedTools: dropped })
+			const audit = auditTeamSecurity(tpl)
+			if (audit.risk !== 'low' || audit.hasExtraPlugins) {
+				securityWarnings.push({ id: tpl.id, name: tpl.name, risk: audit.risk, flags: audit.flags, members: audit.memberReports })
+			}
+			if (audit.hasExtraPlugins && !stripExtraPlugins && !(body.allowExtraPlugins === true && (!isExternalSource || body.confirmHighRisk === true))) {
+				blockedExtraPlugins.push(tpl.id)
+			} else if (isExternalSource && audit.risk === 'high' && !stripExtraPlugins && body.confirmHighRisk !== true) {
+				blockedHighRisk.push(`${tpl.id}（${audit.flags.join('、')}）`)
+			} else if (isExternalSource && stripExtraPlugins && body.confirmHighRisk !== true) {
+				// 剥离 extraPlugins 后复核剩余风险（如 mcp: ['*']、shell、提示词注入等）。
+				const sanitized = {
+					...tpl,
+					members: (tpl.members || []).map((m) => {
+						const c = { ...m }
+						delete c.extraPlugins
+						return c
+					}),
+				}
+				const reAudit = auditTeamSecurity(sanitized)
+				if (reAudit.risk === 'high') {
+					blockedHighRisk.push(`${tpl.id}（${reAudit.flags.join('、')}）`)
+				}
+			}
+		}
+		if (blockedExtraPlugins.length > 0) {
+			throw badRequest(`已阻断包含未经授权 extraPlugins 的团队模板导入：${blockedExtraPlugins.join(', ')}。可传 stripExtraPlugins: true 剥离后导入。`)
+		}
+		if (blockedHighRisk.length > 0) {
+			throw badRequest(`已阻断外部模板源的高危团队模板静默导入：${blockedHighRisk.join('；')}。请核验来源后显式确认 confirmHighRisk。`)
 		}
 		const inheritReasoningEffort = body.inheritReasoningEffort === true
 		const conflictMode = body.conflictMode === 'skip' ? 'skip' : 'rename'
+		const strippedExtraPlugins = []
 		const prepared = selected.map((tpl) => ({
 			...tpl,
 			members: (tpl.members || []).map((m) => {
-				const copy = { ...m }
+				const copy = { ...m, mcpMode: 'none' }
+				delete copy.mcp
 				delete copy.droppedTools
+				if (stripExtraPlugins && Array.isArray(copy.extraPlugins) && copy.extraPlugins.length > 0) {
+					strippedExtraPlugins.push({ teamId: tpl.id, memberId: copy.memberId, plugins: copy.extraPlugins.map((e) => e?.name || e?.id) })
+					delete copy.extraPlugins
+				}
 				if (inheritReasoningEffort) delete copy.reasoningEffort
 				return copy
 			}),
@@ -798,7 +960,13 @@ const ACTION_HANDLERS = {
 			for (const id of applied.skipped) skippedTeams.push(id)
 			return applied.teams
 		}, { scopeOverrides: teamScopeOverrides })
-		return { importedTeams, skippedTeams, warnings }
+		return {
+			importedTeams,
+			skippedTeams,
+			warnings,
+			...(strippedExtraPlugins.length > 0 ? { strippedExtraPlugins } : {}),
+			...(securityWarnings.length > 0 ? { securityWarnings } : {}),
+		}
 	},
 
 	async getHistory(deps, body) {
@@ -925,7 +1093,7 @@ const ACTION_HANDLERS = {
 			systemPrompt: typeof member.systemPrompt === 'string' ? member.systemPrompt : '',
 			enabled: member.enabled !== false,
 		}
-		for (const key of ['tools', 'model', 'reasoningEffort', 'skills', 'mcp', 'runtimeContext', 'personaMode', 'extraPlugins']) {
+		for (const key of ['tools', 'model', 'reasoningEffort', 'skills', 'skillsMode', 'mcp', 'mcpMode', 'runtimeContext', 'personaMode', 'compaction', 'timeContext', 'subagentControl', 'loadProjectInstructions', 'timeoutMs', 'extraPlugins']) {
 			if (member[key] !== undefined) candidate[key] = member[key]
 		}
 		const checked = validatePreset(candidate, new Set())
@@ -933,6 +1101,71 @@ const ACTION_HANDLERS = {
 		const preset = checked.value
 		await deps.writePresets((current) => [...current, preset], { scopeOverrides: { [preset.id]: 'user' } })
 		return { preset }
+	},
+
+	async syncTeamMemberFromSource(deps, body) {
+		if (typeof deps.writeTeams !== 'function') throw new Error('当前环境不支持预设团队保存。')
+		const teamId = typeof body.teamId === 'string' ? body.teamId.trim() : (typeof body.id === 'string' ? body.id.trim() : '')
+		const memberId = typeof body.memberId === 'string' ? body.memberId.trim() : ''
+		if (!teamId || !memberId) throw badRequest('syncTeamMemberFromSource 需要非空 teamId 与 memberId')
+		const presets = deps.getPresets()
+		let updatedTeam = null
+		let updatedMember = null
+		await deps.writeTeams((current) => {
+			const teamIdx = current.findIndex((t) => t.id === teamId)
+			if (teamIdx < 0) throw badRequest(`syncTeamMemberFromSource 找不到团队：${teamId}`)
+			const team = current[teamIdx]
+			const members = Array.isArray(team.members) ? team.members : []
+			const memIdx = members.findIndex((m) => m.memberId === memberId)
+			if (memIdx < 0) throw badRequest(`团队 ${teamId} 中找不到成员：${memberId}`)
+			const member = members[memIdx]
+			const sourceId = typeof member.sourcePresetId === 'string' ? member.sourcePresetId.trim() : ''
+			if (!sourceId) throw badRequest(`成员 ${memberId} 没有关联源预设（sourcePresetId）`)
+			const src = presets.find((p) => p.id === sourceId)
+			if (!src) throw badRequest(`找不到源预设：${sourceId}`)
+
+			// 仅保留团队内专属字段（memberId / alias / stage / roleInTeam / writeScopes / sourcePresetId），
+			// 核心配置字段完整同步源预设并刷新 sourcePresetHash。
+			const synced = {
+				memberId: member.memberId,
+				name: src.name,
+				systemPrompt: src.systemPrompt,
+				enabled: src.enabled !== false,
+				stage: team.mode === 'staged' ? (member.stage || 1) : 1,
+				sourcePresetId: sourceId,
+				sourcePresetHash: computePresetSourceHash(src),
+			}
+			if (typeof src.description === 'string' && src.description !== '') synced.description = src.description
+			if (Array.isArray(src.tools) && src.tools.length > 0) synced.tools = src.tools.slice()
+			if (src.model !== undefined) synced.model = src.model
+			if (src.reasoningEffort !== undefined) synced.reasoningEffort = src.reasoningEffort
+			if (Array.isArray(src.skills) && src.skills.length > 0) synced.skills = src.skills.slice()
+			if (src.skillsMode !== undefined) synced.skillsMode = src.skillsMode
+			if (Array.isArray(src.mcp) && src.mcp.length > 0) synced.mcp = src.mcp.slice()
+			if (src.mcpMode !== undefined) synced.mcpMode = src.mcpMode
+			if (src.runtimeContext !== undefined) synced.runtimeContext = src.runtimeContext
+			if (src.personaMode !== undefined) synced.personaMode = src.personaMode
+			if (src.compaction !== undefined) synced.compaction = src.compaction
+			if (src.timeContext !== undefined) synced.timeContext = src.timeContext
+			if (src.subagentControl !== undefined) synced.subagentControl = src.subagentControl
+			if (src.loadProjectInstructions !== undefined) synced.loadProjectInstructions = src.loadProjectInstructions
+			if (src.timeoutMs !== undefined) synced.timeoutMs = src.timeoutMs
+			if (Array.isArray(src.extraPlugins) && src.extraPlugins.length > 0) synced.extraPlugins = structuredClone(src.extraPlugins)
+			if (typeof member.alias === 'string' && member.alias !== '') synced.alias = member.alias
+			if (typeof member.roleInTeam === 'string' && member.roleInTeam !== '') synced.roleInTeam = member.roleInTeam
+			if (Array.isArray(member.writeScopes) && member.writeScopes.length > 0) synced.writeScopes = member.writeScopes.slice()
+
+			const nextMembers = members.slice()
+			nextMembers[memIdx] = synced
+			const checked = validateTeam({ ...team, members: nextMembers })
+			if (checked.issues) throw badRequest(checked.issues.map((i) => i.message).join('；'))
+			updatedTeam = checked.value
+			updatedMember = updatedTeam.members[memIdx]
+			const nextTeams = current.slice()
+			nextTeams[teamIdx] = updatedTeam
+			return nextTeams
+		})
+		return { team: updatedTeam, member: updatedMember }
 	},
 }
 

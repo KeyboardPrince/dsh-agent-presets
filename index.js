@@ -20,11 +20,12 @@ import { existsSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { discoverCapabilities } from './src/capabilities.js'
-import { Config, KNOWN_TOOLS } from './src/config.js'
+import { Config, KNOWN_TOOLS, validateCompactionThresholdRatio } from './src/config.js'
 import { createCloudStartersManager } from './src/cloud-starters.js'
 import { defineTool } from './src/define-tool.js'
 import { createHotRegistrar } from './src/hot-registrar.js'
 import { registerPanel } from './src/panel.js'
+import { createSessionBindings } from './src/session-bindings.js'
 import { discoverSkills, resolveSkillDirs, resolveSkillsContent } from './src/skills.js'
 import { createPresetStore } from './src/store.js'
 import { buildPresetTeamRefsMap, diagnoseTeamHealth, validateTeam } from './src/teams.js'
@@ -32,17 +33,19 @@ import { createTelemetry } from './src/telemetry.js'
 import { stableStringify } from './src/utils.js'
 import { createWorkflowStore } from './src/workflows.js'
 import { safeProp, createModelCache } from './src/models.js'
-import { presetListText } from './src/prompt-catalog.js'
+import { presetCatalogText, presetListText, presetRulesText } from './src/prompt-catalog.js'
 import { runPresetPlayground } from './src/playground.js'
-import { attachMcpLock, getTempMcpSpec } from './src/mcp-guard.js'
-import { PRESET_KEY_PREFIX } from './src/tools-map.js'
+import { attachMcpLock, buildPresetMcpSpec, lookupMcpSpec } from './src/mcp-guard.js'
+import { DEFAULT_RUNTIME_SETTINGS, isDsh04Host, PRESET_KEY_PREFIX } from './src/tools-map.js'
 import { buildListPresetsTool, buildGetPresetTool, buildSavePresetTool, buildDeletePresetTool, buildSavePresetsTool, buildPatchPresetsTool } from './src/tools/presets.js'
 import { buildPresetHistoryTool } from './src/tools/history.js'
 import { buildDispatchTeamTool, buildManageTeamsTool } from './src/tools/teams.js'
 import { buildWorkflowTool } from './src/tools/workflows.js'
 import { buildDispatchTool } from './src/tools/dispatch.js'
 import { buildLookupPresetTool, buildManagePresetsTool } from './src/tools/unified.js'
+import { registerPresetActionCard } from './src/action-card.js'
 import { registerPresetCommands } from './src/commands.js'
+import { registerAgentPresetsSkill } from './src/skill-entry.js'
 
 export { Config }
 
@@ -193,45 +196,157 @@ export function apply(ctx, config) {
 	}
 
 	const readOrchestration = () => (store ? store.getOrchestration() : initialOrchestration)
+	const memorySettings = {
+		orchestration: initialOrchestration,
+		defaultScope: 'user',
+		defaultModel: '',
+		defaultReasoningEffort: '',
+		showUsageStats: true,
+		projectScopedRecent: true,
+		templateSourceUrl: '',
+		...DEFAULT_RUNTIME_SETTINGS,
+	}
+	const getRuntimeSettings = () => (store ? store.getSettings() : { ...memorySettings, orchestration: readOrchestration() })
+	const sessionBindings = createSessionBindings({ dir: store?.userDir ?? null, logger: ctx.logger })
+	const childPresetMap = new Map()
+	const endedChildIds = new Set()
+	const onChildLaunched = (childId, presetId) => {
+		if (typeof childId !== 'string' || !childId || typeof presetId !== 'string' || !presetId) return
+		childPresetMap.delete(childId)
+		childPresetMap.set(childId, presetId)
+		while (childPresetMap.size > 1000) {
+			const oldest = childPresetMap.keys().next().value
+			childPresetMap.delete(oldest)
+		}
+	}
 	const readPresetMeta = (id) => (store ? store.getMeta(id) : undefined)
 	const getAvailableModels = createModelCache(ctx)
 
-	// ── 1. 按需借壳预设注册器（启动 0 注册，DSH 模式下拉框与设置页 0 污染）──
-	// 不再启动时把所有预设常驻塞进宿主 agentPresets；改为在 dispatch 时按 preset.id
-	// 并发安全地临时注册（同预设多开共享租约），startActivation 返回后立刻注销。
-	const hotRegistrar = createHotRegistrar(ctx, { resolveSkills })
+	// ── 1. 按需借壳预设注册器（默认启动 0 注册；开启 keepPresetsRegisteredOnStartup 时复苏）──
+	const hotRegistrar = createHotRegistrar(ctx, {
+		resolveSkills,
+		dsh04: () => isDsh04Host(ctx),
+		getRuntimeSettings,
+	})
 	ctx.effect(() => () => hotRegistrar.disposeAll(), 'agent-presets: on-demand preset registrar')
+
+	// B4 / M4：高级开关 keepPresetsRegisteredOnStartup（默认 false）开启时，
+	// 启动期除常规启用预设外，同时复苏 .session-bindings.json 中的有效变体与 __team__* 快照及 MCP 锁。
+	if (getRuntimeSettings().keepPresetsRegisteredOnStartup === true && typeof ctx.agentPresets?.register === 'function') {
+		ctx.effect(() => {
+			let cancelled = false
+			const bootTask = (async () => {
+				const enabled = readEnabled()
+				for (const preset of enabled) {
+					if (cancelled) return
+					try {
+						const built = hotRegistrar.buildSnapshotPayload(preset, false)
+						await hotRegistrar.acquireSnapshot(built.definition, built.mcpSpec, null)
+					} catch (error) {
+						ctx.logger?.warn?.(`agent-presets: 启动常驻预设 ${preset.id} 注册失败：${String(error?.message ?? error)}`)
+					}
+				}
+				const bindings = sessionBindings.listAll()
+				const seenDefs = new Set()
+				for (const b of bindings) {
+					if (cancelled) return
+					if (seenDefs.has(b.definitionId)) continue
+					seenDefs.add(b.definitionId)
+					try {
+						await hotRegistrar.acquireSnapshot({
+							id: b.definitionId,
+							name: b.label || b.presetId,
+							description: b.description || '',
+							plugins: b.plugins,
+						}, b.mcpSpec, null)
+					} catch (error) {
+						ctx.logger?.warn?.(`agent-presets: 启动复苏绑定快照 ${b.definitionId} 失败：${String(error?.message ?? error)}`)
+					}
+				}
+			})()
+			bootTask.catch((error) => {
+				ctx.logger?.warn?.(`agent-presets: 启动常驻复苏异常：${String(error?.message ?? error)}`)
+			})
+			return () => { cancelled = true }
+		}, 'agent-presets: startup pinned presets')
+	}
 
 	if (store) {
 		ctx.effect(() => store.startWatching(), 'agent-presets: file watcher')
 	}
 
-	// ── 2. 主会话发现：提示词里注入极简清单（不含完整 systemPrompt）────
-	// 按数据版本戳记忆化：预设/团队/编排/遥测未变时，每轮对话 O(1) 返回缓存字符串。
-	const promptSectionCache = new Map()
+	// ── 2. 主会话发现：拆分为静态规则段 + 会话级冻结目录段 ─────────────
+	// DSH 0.4.0 中非 complete section 变动会以 `surfaceOp: 'append'` 往会话日志尾部
+	// 重复追加 system/message。这里用 WeakMap<Session, ...> 按会话冻结首次组装结果，
+	// 并彻底移除 telemetry.getVersion() 对缓存键的动态扰动。
+	const rulesSessionCache = new WeakMap()
+	const catalogSessionCache = new WeakMap()
+	const rulesFallbackCache = new Map()
+	const catalogFallbackCache = new Map()
+	const renderCatalogSnapshot = () => {
+		const enabledList = readEnabled()
+		const needTelemetry = enabledList.length > 8
+		const revKey = `${readStoreRev()}:${workflowStore.getVersion()}`
+		const hit = catalogFallbackCache.get(revKey)
+		if (hit !== undefined) return { rev: revKey, text: hit }
+		const rendered = presetCatalogText(enabledList, {
+			telemetryStats: needTelemetry ? (id) => telemetry.getDispatchCount(id) : null,
+			teams: readEnabledTeams(),
+			workflows: workflowStore.listEnabled(),
+		})
+		if (catalogFallbackCache.size >= 4) catalogFallbackCache.clear()
+		catalogFallbackCache.set(revKey, rendered)
+		return { rev: revKey, text: rendered }
+	}
+	const renderRulesSnapshot = () => {
+		const orch = readOrchestration()
+		const key = orch ? '1' : '0'
+		let text = rulesFallbackCache.get(key)
+		if (text === undefined) {
+			text = presetRulesText(orch)
+			rulesFallbackCache.set(key, text)
+		}
+		return text
+	}
 	ctx.effect(
 		() => ctx.systemPrompt.section({
-			name: 'agent-presets:presets',
+			name: 'agent-presets:rules',
+			order: 849,
+			interpolate: false,
+			text: (params) => {
+				if (params?.agent?.session?.header?.origin === 'subagent') return ''
+				const session = params?.agent?.session
+				if (session && typeof session === 'object') {
+					const frozen = rulesSessionCache.get(session)
+					if (frozen !== undefined) return frozen
+					const text = renderRulesSnapshot()
+					rulesSessionCache.set(session, text)
+					return text
+				}
+				return renderRulesSnapshot()
+			},
+		}),
+		'agent-presets: rules section',
+	)
+	ctx.effect(
+		() => ctx.systemPrompt.section({
+			name: 'agent-presets:catalog',
 			order: 850,
 			interpolate: false,
 			text: (params) => {
 				if (params?.agent?.session?.header?.origin === 'subagent') return ''
-				const enabledList = readEnabled()
-				const needTelemetry = enabledList.length > 8
-				const cacheKey = `${readStoreRev()}:${workflowStore.getVersion()}:${needTelemetry ? telemetry.getVersion() : 0}`
-				const hit = promptSectionCache.get(cacheKey)
-				if (hit !== undefined) return hit
-				const rendered = presetListText(enabledList, readOrchestration(), {
-					telemetryStats: needTelemetry ? (id) => telemetry.getDispatchCount(id) : null,
-					teams: readEnabledTeams(),
-					workflows: workflowStore.listEnabled(),
-				})
-				if (promptSectionCache.size >= 4) promptSectionCache.clear()
-				promptSectionCache.set(cacheKey, rendered)
-				return rendered
+				const session = params?.agent?.session
+				if (session && typeof session === 'object') {
+					const frozen = catalogSessionCache.get(session)
+					if (frozen !== undefined) return frozen.text
+					const snap = renderCatalogSnapshot()
+					catalogSessionCache.set(session, snap)
+					return snap.text
+				}
+				return renderCatalogSnapshot().text
 			},
 		}),
-		'agent-presets: preset list section',
+		'agent-presets: preset catalog section',
 	)
 
 	// ── 3. 派发与管理工具：收敛为 4 个精简工具，仅给主会话（根 Agent）─────
@@ -239,9 +354,9 @@ export function apply(ctx, config) {
 	// 必须在 agent/created 时镜像到 agent.ctx 才真正可用。两份都注册：
 	// 全局那份给 standalone/programmatic 调用，agent 那份给模型。
 	const allTools = [
-		defineTool(buildDispatchTool(ctx, readPresets, telemetry, hotRegistrar)),
-		defineTool(buildDispatchTeamTool(ctx, readTeams, readPresets, telemetry, hotRegistrar)),
-		defineTool(buildLookupPresetTool({ readPresets, readPresetMeta, readTeams, telemetry })),
+		defineTool(buildDispatchTool(ctx, readPresets, telemetry, hotRegistrar, { sessionBindings, onChildLaunched })),
+		defineTool(buildDispatchTeamTool(ctx, readTeams, readPresets, telemetry, hotRegistrar, { sessionBindings, onChildLaunched })),
+		defineTool(buildLookupPresetTool({ readPresets, readPresetMeta, readTeams, telemetry, cloudStarters })),
 		defineTool(buildManagePresetsTool({ readPresets, writePresets, readTeams, writeTeams, store })),
 	]
 	ctx.inject(['tools'], (scope) => {
@@ -266,10 +381,41 @@ export function apply(ctx, config) {
 		// agent 销毁时 effect 自动注销并从 Map 移除；插件卸载时遍历 Map
 		// 兜底（agent.ctx 的注册不会随插件卸载自动消失）。
 		const agentDisposers = new Map()
+		const recoveryInFlight = new Map()
+		const recoverRootBindings = (agent) => {
+			const rootId = agent?.id
+			if (typeof rootId !== 'string' || !rootId) return
+			const bindings = sessionBindings.listByRoot(rootId)
+			if (bindings.length === 0 || recoveryInFlight.has(rootId)) return
+			const seenDefs = new Set()
+			const task = (async () => {
+				for (const b of bindings) {
+					if (seenDefs.has(b.definitionId)) continue
+					seenDefs.add(b.definitionId)
+					try {
+						await hotRegistrar.acquireSnapshot({
+							id: b.definitionId,
+							name: b.label || b.presetId,
+							description: b.description || '',
+							plugins: b.plugins,
+						}, b.mcpSpec, agent)
+					} catch (error) {
+						ctx.logger?.warn?.(`agent-presets: 根会话 ${rootId} 复苏子会话绑定 ${b.definitionId} 失败：${String(error?.message ?? error)}`)
+					}
+				}
+			})().catch((error) => {
+				ctx.logger?.warn?.(`agent-presets: 根会话 ${rootId} 复苏绑定异常：${String(error?.message ?? error)}`)
+			}).finally(() => {
+				recoveryInFlight.delete(rootId)
+			})
+			recoveryInFlight.set(rootId, task)
+		}
 		const attach = (agent) => {
 			// 只给根/普通独立 Agent。子 Agent 必须守自己的工具白名单，不能额外
 			// 得到派发或管理预设工具。created 阶段 Activation 尚未建立，不能用 rootOf()。
 			if (!agent || agent.session?.header?.origin === 'subagent' || agentDisposers.has(agent.id)) return
+			// B4 / M5：异步按需复苏该根会话下持久化的子会话不可变快照绑定（去重 + 挂根 ctx.effect）。
+			recoverRootBindings(agent)
 			const agentCtx = agent.ctx
 			if (!agentCtx || typeof agentCtx.tools?.register !== 'function') return
 			// 同样不能冒泡，理由同全局注册：插件整体 FAILED 比少一个工具严重得多。
@@ -279,6 +425,23 @@ export function apply(ctx, config) {
 					try {
 						for (const tool of allTools) {
 							offs.push(agentCtx.tools.register(tool))
+						}
+						// B5：监听 subagent/end（读 info?.id，绝不读 childId），累计返工轮次 reworkTurns。
+						if (typeof agentCtx.on === 'function') {
+							offs.push(agentCtx.on('subagent/end', (info) => {
+								const endedId = info?.id
+								if (typeof endedId !== 'string' || !endedId) return
+								if (endedChildIds.has(endedId)) {
+									const presetId = childPresetMap.get(endedId) || sessionBindings.getByChild(endedId)?.presetId
+									if (presetId) telemetry.recordRework({ presetId, childSessionId: endedId })
+									return
+								}
+								endedChildIds.add(endedId)
+								while (endedChildIds.size > 1000) {
+									const oldest = endedChildIds.values().next().value
+									endedChildIds.delete(oldest)
+								}
+							}))
 						}
 					} catch (error) {
 						// 半截注册自己收干净，否则同名残留会让下次重载再撞一次。
@@ -318,14 +481,22 @@ export function apply(ctx, config) {
 					? ctx.agentPresets.presetForSession(agent?.session)
 					: null)
 			if (typeof key !== 'string' || !key.startsWith(PRESET_KEY_PREFIX)) return null
-			// Playground 试跑的临时预设：key 不在预设存储里，用进程内登记表拿锁规格
-			//（只读试跑整段禁用 MCP；关掉只读实跑时沿用草稿自己的白名单）。
-			const tempSpec = getTempMcpSpec(key)
-			if (tempSpec) return tempSpec
-			const id = key.slice(PRESET_KEY_PREFIX.length)
-			const preset = readPresetById(id)
-			const whitelist = Array.isArray(preset?.mcp) ? preset.mcp : null
-			// 留空 = 不限制全局 MCP（保持既有语义与 24 套内置模板行为不变）。
+			// 1. 优先按完整 definition.id 查不可变锁规格快照表（覆盖普通预设、__team__* 内嵌成员、
+			//    ~<hash12> 派生变体键与 Playground 临时预设）；显式 unrestricted 直接返回 null。
+			const snapshot = lookupMcpSpec(key)
+			if (snapshot.hit) return snapshot.spec
+			const rawId = key.slice(PRESET_KEY_PREFIX.length)
+			// 2. 严禁截断 ~<hash12> 后回查可变预设表（M3）；无快照记录的派生变体或内嵌团队成员 fail-closed 禁用 MCP。
+			if (rawId.includes('~') || rawId.startsWith('__team__')) {
+				return { denyAll: true }
+			}
+			// 3. 仅对无快照记录的存量 agent-presets-<id> 回退读取当前预设表（尊重 mcpMode）。
+			const preset = readPresetById(rawId)
+			if (!preset) return null
+			const built = buildPresetMcpSpec(preset)
+			if (built.unrestricted === true) return null
+			if (built.denyAll === true) return built
+			const whitelist = Array.isArray(preset.mcp) ? preset.mcp : null
 			if (!whitelist || whitelist.length === 0) return null
 			let wrapped = mcpSpecWrapCache.get(whitelist)
 			if (!wrapped) {
@@ -366,29 +537,28 @@ export function apply(ctx, config) {
 			() => registerPanel(scope, {
 				getPresets: readPresets,
 				getOrchestration: readOrchestration,
-				getSettings: () => (store
-					? store.getSettings()
-					: {
-						orchestration: readOrchestration(),
-						defaultScope: 'user',
-						defaultModel: '',
-						defaultReasoningEffort: '',
-						showUsageStats: true,
-						projectScopedRecent: true,
-						templateSourceUrl: '',
-					}),
+				getSettings: getRuntimeSettings,
 				writeSettings: async (patch) => {
 					if (store) return store.writeSettings(patch)
-					if (typeof patch?.orchestration === 'boolean') await writeOrchestration(patch.orchestration)
-					return {
-						orchestration: readOrchestration(),
-						defaultScope: 'user',
-						defaultModel: '',
-						defaultReasoningEffort: '',
-						showUsageStats: true,
-						projectScopedRecent: true,
-						templateSourceUrl: '',
+					if (patch?.compactionThresholdRatio !== undefined) {
+						const checked = validateCompactionThresholdRatio(patch.compactionThresholdRatio)
+						if (!checked.ok) throw new Error(checked.message)
+						memorySettings.compactionThresholdRatio = checked.value
 					}
+					if (typeof patch?.orchestration === 'boolean') {
+						await writeOrchestration(patch.orchestration)
+						memorySettings.orchestration = patch.orchestration
+					}
+					if (patch?.defaultScope === 'user' || patch?.defaultScope === 'workspace') memorySettings.defaultScope = patch.defaultScope
+					if (typeof patch?.defaultModel === 'string') memorySettings.defaultModel = patch.defaultModel.trim()
+					if (typeof patch?.defaultReasoningEffort === 'string') memorySettings.defaultReasoningEffort = patch.defaultReasoningEffort.trim()
+					if (typeof patch?.showUsageStats === 'boolean') memorySettings.showUsageStats = patch.showUsageStats
+					if (typeof patch?.projectScopedRecent === 'boolean') memorySettings.projectScopedRecent = patch.projectScopedRecent
+					if (typeof patch?.templateSourceUrl === 'string') memorySettings.templateSourceUrl = patch.templateSourceUrl.trim()
+					if (typeof patch?.compactionEnabled === 'boolean') memorySettings.compactionEnabled = patch.compactionEnabled
+					if (typeof patch?.timeContextEnabled === 'boolean') memorySettings.timeContextEnabled = patch.timeContextEnabled
+					if (typeof patch?.keepPresetsRegisteredOnStartup === 'boolean') memorySettings.keepPresetsRegisteredOnStartup = patch.keepPresetsRegisteredOnStartup
+					return { ...memorySettings, orchestration: readOrchestration() }
 				},
 				getWorkspaceKey: () => (store?.workspaceDir ? dirname(dirname(store.workspaceDir)) : ''),
 				getStorageInfo: () => ({
@@ -418,7 +588,11 @@ export function apply(ctx, config) {
 				writeTeams,
 				listSkills,
 				isWorkspaceAvailable: () => Boolean(store?.workspaceDir),
-				testRun: (req) => runPresetPlayground(ctx, req, readPresets(), { resolveSkills }),
+				testRun: (req) => runPresetPlayground(ctx, req, readPresets(), {
+					resolveSkills,
+					dsh04: isDsh04Host(ctx),
+					runtimeSettings: getRuntimeSettings(),
+				}),
 				writePresets,
 				writeOrchestration,
 				...(store ? {
@@ -436,16 +610,89 @@ export function apply(ctx, config) {
 
 	ctx.effect(() => () => telemetry.flushSync(), 'agent-presets: telemetry flush')
 
-	// ── 5. 斜杠命令：/preset <需求> 与 /team <需求> ──────────────────────
-	ctx.inject(['commands'], (scope) => {
-		scope.effect(
-			() => registerPresetCommands(scope.commands, {
-				readPresets,
-				readTeams,
+	// ── 4.5 对话内原生 action-cards 交互面板（DSH 0.4.0+ 可选注入）────────
+	try {
+		ctx.inject(['actionCards'], (scope) => {
+			scope.effect(
+				() => registerPresetActionCard(scope, {
+					readPresets,
+					writePresets,
+					readTeams,
+					writeTeams,
+					logger: ctx.logger,
+				}),
+				'agent-presets: action card',
+			)
+		})
+	} catch (error) {
+		ctx.logger?.warn?.(`agent-presets: 注册 actionCards 失败（已忽略）：${String(error?.message ?? error)}`)
+	}
+
+	// ── 5. 单一原生 Skill `agent-presets` 与旧宿主无竞态降级命令 ─────────
+	const hasActionCards = () => {
+		try { return Boolean(ctx.get?.('actionCards')) } catch { return false }
+	}
+	let disposed = false
+	let hasNativeSkill = false
+	let commandsApi = null
+	let disposeFallbackCommand = null
+
+	const disposeFallback = () => {
+		if (disposeFallbackCommand) {
+			const off = disposeFallbackCommand
+			disposeFallbackCommand = null
+			try { off() } catch { /* ignore */ }
+		}
+	}
+
+	const syncFallbackCommand = () => {
+		if (disposed || hasNativeSkill || !commandsApi) {
+			disposeFallback()
+			return
+		}
+		if (disposeFallbackCommand) return
+		disposeFallbackCommand = registerPresetCommands(commandsApi, {
+			readPresets,
+			readTeams,
+			hasActionCards,
+			logger: ctx.logger,
+		})
+	}
+
+	ctx.effect(() => () => {
+		disposed = true
+		disposeFallback()
+	}, 'agent-presets: skill/command lifecycle guard')
+
+	ctx.inject(['skills'], (scope) => {
+		let offSkill = null
+		try {
+			offSkill = registerAgentPresetsSkill(scope.skills, {
+				hasActionCards,
 				logger: ctx.logger,
-			}),
-			'agent-presets: slash commands',
-		)
+			})
+			hasNativeSkill = true
+			syncFallbackCommand()
+		} catch (error) {
+			ctx.logger?.warn?.(`agent-presets: 注册原生 Skill agent-presets 失败，保留 /agent-presets 降级命令：${String(error?.message ?? error)}`)
+			if (!disposed) syncFallbackCommand()
+			return
+		}
+		scope.effect(() => () => {
+			try { offSkill?.() } catch { /* ignore */ }
+			offSkill = null
+			hasNativeSkill = false
+			if (!disposed) syncFallbackCommand()
+		}, 'agent-presets: native skill')
+	})
+
+	ctx.inject(['commands'], (scope) => {
+		commandsApi = scope.commands
+		syncFallbackCommand()
+		scope.effect(() => () => {
+			commandsApi = null
+			disposeFallback()
+		}, 'agent-presets: fallback slash command')
 	})
 
 	/**
@@ -526,6 +773,8 @@ export function verifyLandedPresets(intended, landed) {
 export { agentOptionsOf, createModelCache, listAvailableModels } from './src/models.js'
 export { presetListText } from './src/prompt-catalog.js'
 export { runPresetPlayground } from './src/playground.js'
+export { createSessionBindings } from './src/session-bindings.js'
+export { isDsh04Host } from './src/tools-map.js'
 export { buildDeletePresetTool, buildGetPresetTool, buildListPresetsTool, buildPatchPresetsTool, buildSavePresetTool, buildSavePresetsTool } from './src/tools/presets.js'
 export { buildPresetHistoryTool } from './src/tools/history.js'
 export { buildDispatchTeamTool, buildManageTeamsTool } from './src/tools/teams.js'

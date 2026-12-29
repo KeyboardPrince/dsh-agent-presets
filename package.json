@@ -18,11 +18,13 @@
   "type": "module",
   "scripts": {
     "build:client": "node scripts/build-client.mjs",
-    "test": "node test/panel.test.mjs && node test/host.test.mjs && node test/store.test.mjs && node test/phase2.test.mjs && node test/phase3.test.mjs && node test/teams-skills.test.mjs && node test/hooks.test.mjs && node test/mcp-guard.test.mjs && node test/ui-spec.test.mjs && node test/perf-invariants.test.mjs && node test/cloud-starters.test.mjs"
+    "test": "node test/panel.test.mjs && node test/host.test.mjs && node test/store.test.mjs && node test/phase2.test.mjs && node test/phase3.test.mjs && node test/teams-skills.test.mjs && node test/hooks.test.mjs && node test/mcp-guard.test.mjs && node test/ui-spec.test.mjs && node test/perf-invariants.test.mjs && node test/cloud-starters.test.mjs && node test/batch-b.test.mjs && node test/action-card.test.mjs && node test/batch-c.test.mjs && node test/phase1-arch.test.mjs && node scripts/build-client.mjs --check"
   },
   "exports": {
     ".": "./index.js",
     "./client": "./client.js",
+    "./persona-literal": "./src/persona-literal.js",
+    "./skill-loader-tool": "./src/skill-loader-tool.js",
     "./package.json": "./package.json",
     "./cordis.patch.yml": "./cordis.patch.yml",
     "./locale/*.json": "./locale/*.json",
@@ -33,6 +35,7 @@
     "client.js",
     "src/*.js",
     "src/tools/*.js",
+    "templates/catalog.json",
     "cordis.patch.yml",
     "locale/*.json",
     "icon.svg",
@@ -49,7 +52,8 @@
       "immediately": true,
       "inject": [
         "@deepseek-ai/dsh-client-locale",
-        "@deepseek-ai/dsh-client-ui-slots"
+        "@deepseek-ai/dsh-client-ui-slots",
+        "@deepseek-ai/dsh-client-ui-action-cards"
       ]
     }
   },
