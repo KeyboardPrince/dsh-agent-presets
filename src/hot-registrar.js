@@ -1,39 +1,76 @@
 /**
  * 零重启增量预设注册器（HotPresetRegistrar）。
  *
- * 维护当前已在宿主 `agentPresets` 注册的预设集合，每次预设增删改只对真正发生
- * 变化的 preset.id 做增量注销 / 重注册，未变更的预设纹丝不动，且绝不重启插件。
- *
- * 严格遵循慢注册防竞态规则：
- * - 更新同一 ID 时，必须先等待旧注册完成并彻底注销，再注册新版本；
- * - 插件卸载时，disposeAll() 等待所有进行中的同步和注册完成并全部注销。
+ * 维护当前已在宿主 `agentPresets` 注册的预设集合与按需借壳租约：
+ * - 启动时 0 注册；派发时按需挂载，绑定在主会话生命周期上保障 `send_message` 续聊；
+ * - 无 `vars` 替换且无跨会话签名冲突时沿用稳态键 `agent-presets-<id>`；
+ * - 存在 `vars` 真实替换或同 `id` 已有不同签名的活跃/释放中租约时，派生独立变体键
+ *   `agent-presets-<id>~<hash12>`（哈希撞签名或撞释放中租约时自动加盐重算）；
+ * - 全局 `leases` 与 `releaseLease` 一律按完整 `definition.id` 索引，**绝不** `await existing.released`
+ *   等待跨主会话释放，彻底消除多主会话热编辑死锁；
+ * - 每次注册同步向 `mcp-guard` 的不可变锁规格表登记/释放完整 `definition.id` 快照（M3）。
  *
  * @module dsh-agent-presets/hot-registrar
  */
 
+import { createHash } from 'node:crypto'
+import { acquireMcpSpec, buildPresetMcpSpec, releaseMcpSpec } from './mcp-guard.js'
 import { buildPresetPlugins, presetKey } from './tools-map.js'
 import { stableStringify } from './utils.js'
 
-/** 生成用于宿主注册的完整定义对象与内容签名。 */
-function buildDefinition(preset, resolveSkills) {
-	const definition = {
-		id: presetKey(preset.id),
+const DEFAULT_MAX_VARIANTS_PER_OWNER = 16
+
+/** 生成预设内容签名（不含 definition.id，用于确定性派生 ~<hash12>）。 */
+function buildContentPayload(preset, resolveSkills, runtimeOptions = {}) {
+	const payload = {
 		name: preset.name,
 		description: preset.description,
-		plugins: buildPresetPlugins(preset, { resolveSkills }),
+		plugins: buildPresetPlugins(preset, {
+			resolveSkills,
+			dsh04: runtimeOptions.dsh04 === true,
+			runtimeSettings: runtimeOptions.runtimeSettings,
+			isTeamMember: runtimeOptions.isTeamMember === true,
+		}),
 	}
-	return { definition, signature: stableStringify(definition) }
+	return { payload, contentSignature: stableStringify(payload) }
+}
+
+/** 计算 `contentSignature` 的 sha256 前 12 位 hex（可选加盐解决极端碰撞）。 */
+function hash12(contentSignature, salt = 0) {
+	const input = salt > 0 ? `${contentSignature}#${salt}` : contentSignature
+	return createHash('sha256').update(input).digest('hex').slice(0, 12)
+}
+
+/** 生成用于宿主注册的完整定义对象与内容签名。 */
+function buildDefinition(preset, resolveSkills, overrideKey, runtimeOptions = {}) {
+	const { payload, contentSignature } = buildContentPayload(preset, resolveSkills, runtimeOptions)
+	const id = overrideKey || presetKey(preset.id)
+	const definition = {
+		id,
+		...payload,
+	}
+	return { definition, signature: contentSignature }
 }
 
 /**
- * 创建增量热同步注册器。
+ * 创建增量热同步与按需借壳注册器。
  *
  * @param ctx - Cordis 插件上下文（需含 `agentPresets.register` 与可选 `logger.warn`）。
- * @param options - `{ resolveSkills?: (ids: string[]) => { resolved: Array<object> } }`
+ * @param options - `{ resolveSkills?, maxVariantsPerOwner?, dsh04?, getRuntimeSettings? }`
  */
 export function createHotRegistrar(ctx, options = {}) {
 	const resolveSkills = typeof options.resolveSkills === 'function' ? options.resolveSkills : undefined
-	/** @type {Map<string, { signature: string, presetRef: object, skillsVersion: number | undefined, pending: Promise<(() => unknown) | undefined> }>} */
+	const maxVariantsPerOwner = Number.isInteger(options.maxVariantsPerOwner) && options.maxVariantsPerOwner >= 0
+		? options.maxVariantsPerOwner
+		: DEFAULT_MAX_VARIANTS_PER_OWNER
+	const readDsh04 = () => (typeof options.dsh04 === 'function' ? options.dsh04() === true : options.dsh04 === true)
+	const readRuntimeSettings = () => (typeof options.getRuntimeSettings === 'function' ? options.getRuntimeSettings() : options.runtimeSettings)
+	const runtimeOpts = (isTeamMember = false) => ({
+		dsh04: readDsh04(),
+		runtimeSettings: readRuntimeSettings(),
+		isTeamMember,
+	})
+	/** @type {Map<string, { definitionId: string, signature: string, presetRef: object, skillsVersion: number | undefined, pending: Promise<(() => unknown) | undefined> }>} */
 	const active = new Map()
 	let disposed = false
 	/** 是否已经走过一次「首次同步注册」快速路径。 */
@@ -49,10 +86,13 @@ export function createHotRegistrar(ctx, options = {}) {
 			await dispose?.()
 		} catch (error) {
 			ctx.logger?.warn?.(`agent-presets: 预设 ${id} 注销失败：${String(error?.message ?? error)}`)
+		} finally {
+			if (entry.definitionId) releaseMcpSpec(entry.definitionId)
 		}
 	}
 
-	const startRegister = (id, definition) => {
+	const startRegister = (id, definition, mcpSpec) => {
+		acquireMcpSpec(definition.id, mcpSpec)
 		// 同步发起 register() 调用以保留原有调用时序，异步接住结果与异常。
 		return (async () => {
 			try {
@@ -67,9 +107,6 @@ export function createHotRegistrar(ctx, options = {}) {
 	/**
 	 * 把逐预设的技能解析收敛为「每次 sync 只扫一次盘」：
 	 * 先用本轮全部技能 ID 一次性解析并缓存，再按预设取子集，消除 N+1 磁盘扫描。
-	 *
-	 * @param enabledPresets - 本轮需要注册的预设。
-	 * @returns 与 `resolveSkills` 同形的解析函数；未配置解析器时返回 undefined。
 	 */
 	const createBatchSkillResolver = (enabledPresets) => {
 		if (typeof resolveSkills !== 'function') return undefined
@@ -88,7 +125,6 @@ export function createHotRegistrar(ctx, options = {}) {
 						if (item && typeof item.id === 'string') cache.set(item.id, item)
 					}
 				} catch {
-					// 预取失败时退化为逐预设解析，行为与旧版一致
 					prefetchFailed = true
 					return resolveSkills(wanted)
 				}
@@ -106,17 +142,11 @@ export function createHotRegistrar(ctx, options = {}) {
 
 	/**
 	 * 把宿主注册表同步到最新预设清单（按 ID 增量 Diff + 未变预设引用/技能版本短路）。
-	 *
-	 * @param presets - 最新完整预设数组（含停用项，内部自动过滤 enabled !== false）。
-	 * @param syncOptions - 可选 `{ skillsVersion?: number }`，提供时对未变引用且同技能版本的预设零计算跳过。
 	 */
 	function sync(presets, syncOptions = {}) {
 		const skillsVersion = syncOptions?.skillsVersion
 		const enabled = (Array.isArray(presets) ? presets : []).filter((p) => p && p.enabled !== false)
 
-		// 识别哪些预设需要重算定义：
-		// - 无 skills 的预设：只要对象引用一致即严格未变；
-		// - 带 skills 的预设：仅当显式传入 skillsVersion 且引用与技能版本均一致时才可跳过。
 		const unchangedIds = new Set()
 		const toEvaluate = []
 		for (let i = 0; i < enabled.length; i++) {
@@ -132,12 +162,10 @@ export function createHotRegistrar(ctx, options = {}) {
 			else toEvaluate.push(preset)
 		}
 
-		// 全部未变且没有需要移除的活跃项：零分配快速返回。
 		if (bootstrapped && toEvaluate.length === 0 && unchangedIds.size === active.size && pendingSteps === 0) {
 			return queue
 		}
 
-		// 单次同步周期内仅对需要重算的预设一次性预解析全部技能，消除逐预设重复扫盘的 N+1。
 		const resolveSkillsOnce = toEvaluate.length > 0 ? createBatchSkillResolver(toEvaluate) : undefined
 		const desired = new Map()
 		for (let i = 0; i < enabled.length; i++) {
@@ -146,19 +174,30 @@ export function createHotRegistrar(ctx, options = {}) {
 				const existing = active.get(preset.id)
 				desired.set(preset.id, { unchanged: true, signature: existing.signature, presetRef: preset, skillsVersion })
 			} else {
-				const built = buildDefinition(preset, resolveSkillsOnce)
-				desired.set(preset.id, { unchanged: false, definition: built.definition, signature: built.signature, presetRef: preset, skillsVersion })
+				const built = buildDefinition(preset, resolveSkillsOnce, undefined, runtimeOpts(false))
+				desired.set(preset.id, {
+					unchanged: false,
+					definition: built.definition,
+					signature: built.signature,
+					presetRef: preset,
+					skillsVersion,
+					mcpSpec: buildPresetMcpSpec(preset),
+				})
 			}
 		}
 
-		// 仅在「首次引导」且没有任何进行中的增量步骤时，才直接同步发起首次注册，
-		// 保持与旧版 apply() 首次注册完全一致的同步占坑行为。
 		if (!disposed && !bootstrapped && pendingSteps === 0 && active.size === 0 && desired.size > 0) {
 			bootstrapped = true
 			const initialEntries = []
 			for (const [id, item] of desired.entries()) {
-				const pending = startRegister(id, item.definition)
-				active.set(id, { signature: item.signature, presetRef: item.presetRef, skillsVersion: item.skillsVersion, pending })
+				const pending = startRegister(id, item.definition, item.mcpSpec)
+				active.set(id, {
+					definitionId: item.definition.id,
+					signature: item.signature,
+					presetRef: item.presetRef,
+					skillsVersion: item.skillsVersion,
+					pending,
+				})
 				initialEntries.push(pending)
 			}
 			const batch = Promise.all(initialEntries).then(() => undefined)
@@ -168,7 +207,6 @@ export function createHotRegistrar(ctx, options = {}) {
 
 		const runStep = async () => {
 			if (disposed) return
-			// 1. 先移除已删除或已停用的预设
 			const toRemove = []
 			for (const [id, entry] of active.entries()) {
 				if (!desired.has(id)) {
@@ -179,7 +217,6 @@ export function createHotRegistrar(ctx, options = {}) {
 			if (toRemove.length > 0) await Promise.all(toRemove)
 			if (disposed) return
 
-			// 2. 对变更的预设先注销旧实例再注册新实例；新增的直接注册；未变的跳过。
 			const tasks = []
 			for (const [id, item] of desired.entries()) {
 				const existing = active.get(id)
@@ -188,15 +225,22 @@ export function createHotRegistrar(ctx, options = {}) {
 					existing.skillsVersion = item.skillsVersion
 					continue
 				}
-				const definition = item.definition ?? buildDefinition(item.presetRef, resolveSkillsOnce).definition
+				const definition = item.definition ?? buildDefinition(item.presetRef, resolveSkillsOnce, undefined, runtimeOpts(false)).definition
+				const mcpSpec = item.mcpSpec ?? buildPresetMcpSpec(item.presetRef)
 				tasks.push((async () => {
 					if (existing) {
 						active.delete(id)
 						await disposeEntry(id, existing)
 					}
 					if (disposed) return
-					const pending = startRegister(id, definition)
-					active.set(id, { signature: item.signature, presetRef: item.presetRef, skillsVersion: item.skillsVersion, pending })
+					const pending = startRegister(id, definition, mcpSpec)
+					active.set(id, {
+						definitionId: definition.id,
+						signature: item.signature,
+						presetRef: item.presetRef,
+						skillsVersion: item.skillsVersion,
+						pending,
+					})
 					await pending
 				})())
 			}
@@ -216,69 +260,254 @@ export function createHotRegistrar(ctx, options = {}) {
 		return queue
 	}
 
-	/** 按需借壳租约表：按 preset.id 维护并发引用计数，避免并发同预设派发撞名或提前注销。 */
+	/**
+	 * 全局租约表：按**完整 `definition.id`** 索引（稳态键 `agent-presets-<id>` 或变体键
+	 * `agent-presets-<id>~<hash12>`）。多签名多键共存，彻底消除 `await existing.released` 死锁。
+	 */
 	const leases = new Map()
-	/** 主会话保活表：ownerId -> { held: Set<presetId>, disposeOwner?: () => void } */
+	/**
+	 * 主会话保活表：
+	 * `ownerId -> { held: Map<definitionId, { lease, baseId, isVariant, activeCalls, lastUsedAt }>, disposeOwner?: () => void }`
+	 */
 	const ownerHolders = new Map()
+	/** 启动常驻表（keepPresetsRegisteredOnStartup=true 时持有，仅在 disposeAll 时释放）。 */
+	const startupPinned = new Map()
+	let touchSeq = 0
 
-	/** 内部：为指定 preset 获取一份租约（递增引用计数并等待 register 完成）。 */
-	async function acquireLease(preset) {
-		if (disposed) throw new Error(`预设注册器已卸载，无法派发预设 ${preset.id}`)
-		const id = preset.id
-		const { definition, signature } = buildDefinition(preset, resolveSkills)
+	/**
+	 * 为指定 preset 选择最终注册键并获取租约（完全同步决策，绝不等待旧租约释放）。
+	 *
+	 * - 无 `forceVariant` 且稳态键空闲（或活跃且同签名）→ 沿用 `agent-presets-<id>`；
+	 * - `forceVariant === true` 或稳态键已被不同签名/释放中的租约占用 → 派生
+	 *   `agent-presets-<id>~<hash12>`（碰撞时递增 salt 重算）。
+	 */
+	function selectOrCreateLease(preset, { forceVariant = false, isTeamMember = false } = {}) {
+		const baseId = presetKey(preset.id)
+		const { payload, contentSignature } = buildContentPayload(preset, resolveSkills, runtimeOpts(isTeamMember))
+		const mcpSpec = buildPresetMcpSpec(preset)
 
-		let lease
-		while (true) {
-			if (disposed) throw new Error(`预设注册器已卸载，无法派发预设 ${id}`)
-			const existing = leases.get(id)
+		const tryClaim = (candidateId) => {
+			const existing = leases.get(candidateId)
 			if (!existing) {
-				let resolveReleased
-				const released = new Promise((resolve) => { resolveReleased = resolve })
-				const pending = (async () => {
-					return await ctx.agentPresets.register(definition)
-				})()
-				lease = { signature, count: 1, disposing: false, pending, done: null, released, resolveReleased }
-				leases.set(id, lease)
-				break
+				acquireMcpSpec(candidateId, mcpSpec)
+				const definition = { id: candidateId, ...payload }
+				const pending = (async () => ctx.agentPresets.register(definition))()
+				const lease = {
+					definitionId: candidateId,
+					baseId,
+					signature: contentSignature,
+					definition,
+					mcpSpec,
+					count: 1,
+					disposing: false,
+					pending,
+					done: null,
+					releasedMcp: false,
+				}
+				leases.set(candidateId, lease)
+				return lease
 			}
-			// 同签名且尚未进入释放阶段：直接复用并递增引用计数
-			if (!existing.disposing && existing.signature === signature) {
+			if (!existing.disposing && existing.signature === contentSignature) {
 				existing.count += 1
-				lease = existing
-				break
+				return existing
 			}
-			// 正在释放或签名已变：等待当前租约彻底释放完毕后再重试（绝不自旋）
-			await existing.released
+			return null
 		}
 
+		if (!forceVariant) {
+			const steady = tryClaim(baseId)
+			if (steady) return steady
+		}
+
+		// 派生独立变体键：若发生 sha256 前 12 位撞不同签名或撞释放中租约，则加盐重算。
+		for (let salt = 0; salt < 1024; salt++) {
+			const candidateId = `${baseId}~${hash12(contentSignature, salt)}`
+			const claimed = tryClaim(candidateId)
+			if (claimed) return claimed
+		}
+		throw new Error(`无法为预设 ${preset.id} 分配无冲突的变体键`)
+	}
+
+	/** 内部：为指定 preset 获取一份租约并等待宿主 register 完成。 */
+	async function acquireLease(preset, regOptions) {
+		if (disposed) throw new Error(`预设注册器已卸载，无法派发预设 ${preset.id}`)
+		const lease = selectOrCreateLease(preset, regOptions)
 		try {
 			await lease.pending
 			return lease
 		} catch (error) {
-			await releaseLease(id, lease)
+			await releaseLease(lease.definitionId, lease)
 			throw error
 		}
 	}
 
-	/** 内部：释放一份租约，引用计数归零时真正调用宿主 disposer。 */
-	async function releaseLease(id, lease) {
+	/** 内部：按完整 `definition.id` 释放一份租约，引用计数归零时注销宿主条目并释放 MCP 快照。 */
+	async function releaseLease(definitionId, lease) {
 		if (!lease) return
-		lease.count -= 1
+		const key = typeof definitionId === 'string' && definitionId !== '' ? definitionId : lease.definitionId
+		if (lease.count > 0) lease.count -= 1
 		if (lease.count > 0) return
+		if (lease.done) {
+			await lease.done
+			return
+		}
 		lease.disposing = true
 		const donePromise = (async () => {
 			try {
 				const dispose = await lease.pending.catch(() => undefined)
 				await dispose?.()
 			} catch (error) {
-				ctx.logger?.warn?.(`agent-presets: 临时预设 ${id} 注销失败：${String(error?.message ?? error)}`)
+				ctx.logger?.warn?.(`agent-presets: 临时预设 ${key} 注销失败：${String(error?.message ?? error)}`)
 			} finally {
-				if (leases.get(id) === lease) leases.delete(id)
-				lease.resolveReleased()
+				if (!lease.releasedMcp) {
+					lease.releasedMcp = true
+					releaseMcpSpec(key)
+				}
+				if (leases.get(key) === lease) leases.delete(key)
 			}
 		})()
 		lease.done = donePromise
 		await donePromise
+	}
+
+	/**
+	 * 软上限清理：当单个 owner 持有的变体/已被替代租约数量超过 `maxVariantsPerOwner` 时，
+	 * 仅淘汰最久未使用且 `activeCalls === 0` 的非活跃条目，绝不提前注销活跃引用的租约。
+	 */
+	function evictOverflowVariants(holder, protectedDefinitionId) {
+		const variants = []
+		for (const [defId, entry] of holder.held.entries()) {
+			if (entry.isVariant) variants.push([defId, entry])
+		}
+		if (variants.length <= maxVariantsPerOwner) return
+		const idle = variants
+			.filter(([defId, entry]) => defId !== protectedDefinitionId && entry.activeCalls === 0)
+			.sort((a, b) => a[1].lastUsedAt - b[1].lastUsedAt)
+		let excess = variants.length - maxVariantsPerOwner
+		for (const [defId, entry] of idle) {
+			if (excess <= 0) break
+			holder.held.delete(defId)
+			excess -= 1
+			void releaseLease(entry.lease.definitionId, entry.lease)
+		}
+	}
+
+	/**
+	 * 从不可变快照（`.session-bindings.json` 冷恢复或启动常驻）直接注册租约并登记 MCP 锁。
+	 *
+	 * - 若该 `definition.id` 已有活跃未释放租约，直接复用并递增引用计数；
+	 * - 若传入带 `ctx.effect` 的根 `owner`，将租约绑定至根会话生命周期随关闭释放；
+	 * - 若未传入 `owner`（如 `keepPresetsRegisteredOnStartup`），挂入 `startupPinned` 常驻至插件卸载。
+	 *
+	 * @param definition - `{ id, name, description?, plugins }`
+	 * @param mcpSpec - 冻结的 MCP 锁规格
+	 * @param owner - 可选根 Agent
+	 */
+	async function acquireSnapshot(definition, mcpSpec, owner) {
+		if (disposed || !definition || typeof definition.id !== 'string' || definition.id === '' || !Array.isArray(definition.plugins)) {
+			return null
+		}
+		if (typeof ctx?.agentPresets?.register !== 'function') return definition.id
+		const defId = definition.id
+		const payload = {
+			name: definition.name || defId,
+			description: definition.description || '',
+			plugins: definition.plugins,
+		}
+		const contentSignature = stableStringify(payload)
+		const normalizedSpec = mcpSpec && typeof mcpSpec === 'object' ? mcpSpec : { unrestricted: true }
+		const ownerId = owner?.id
+		const canBindOwner = Boolean(ownerId && typeof owner?.ctx?.effect === 'function')
+
+		if (canBindOwner) {
+			let holder = ownerHolders.get(ownerId)
+			if (!holder) {
+				holder = { held: new Map(), disposeOwner: null }
+				ownerHolders.set(ownerId, holder)
+				try {
+					holder.disposeOwner = owner.ctx.effect(() => () => {
+						void releaseOwner(ownerId)
+					}, 'agent-presets: session preset lease')
+				} catch {
+					ownerHolders.delete(ownerId)
+					holder = null
+				}
+			}
+			if (holder && holder.held.has(defId)) {
+				const existingHeld = holder.held.get(defId)
+				if (existingHeld && !existingHeld.lease.disposing) {
+					existingHeld.lastUsedAt = ++touchSeq
+					return defId
+				}
+			}
+		} else if (startupPinned.has(defId)) {
+			return defId
+		}
+
+		let lease = leases.get(defId)
+		if (lease && !lease.disposing) {
+			lease.count += 1
+		} else {
+			if (lease && lease.disposing) {
+				// 正在释放中的同键无法原地重注，等待其释放完成后再重建快照（冷恢复场景，非热编辑死锁）。
+				await (lease.done || Promise.resolve()).catch(() => {})
+			}
+			if (disposed) return null
+			lease = leases.get(defId)
+			if (lease && !lease.disposing) {
+				lease.count += 1
+			} else {
+				const defCopy = { id: defId, ...payload }
+				acquireMcpSpec(defId, normalizedSpec)
+				const pending = (async () => ctx.agentPresets.register(defCopy))()
+				lease = {
+					definitionId: defId,
+					baseId: defId.includes('~') ? defId.slice(0, defId.indexOf('~')) : defId,
+					signature: contentSignature,
+					definition: defCopy,
+					mcpSpec: normalizedSpec,
+					count: 1,
+					disposing: false,
+					pending,
+					done: null,
+					releasedMcp: false,
+				}
+				leases.set(defId, lease)
+			}
+		}
+
+		try {
+			await lease.pending
+		} catch (error) {
+			await releaseLease(defId, lease)
+			throw error
+		}
+
+		if (canBindOwner) {
+			const holder = ownerHolders.get(ownerId)
+			if (!holder) {
+				await releaseLease(defId, lease)
+				return null
+			}
+			if (holder.held.has(defId)) {
+				await releaseLease(defId, lease)
+				return defId
+			}
+			holder.held.set(defId, {
+				lease,
+				baseId: lease.baseId,
+				isVariant: defId.includes('~'),
+				activeCalls: 0,
+				lastUsedAt: ++touchSeq,
+			})
+			return defId
+		}
+		if (startupPinned.has(defId)) {
+			await releaseLease(defId, lease)
+			return defId
+		}
+		startupPinned.set(defId, lease)
+		return defId
 	}
 
 	/** 释放某个主会话持有的全部按需保活租约（主会话关闭或插件卸载时调用）。 */
@@ -286,29 +515,32 @@ export function createHotRegistrar(ctx, options = {}) {
 		const holder = ownerHolders.get(ownerId)
 		if (!holder) return
 		ownerHolders.delete(ownerId)
-		const items = [...holder.held.entries()]
+		const items = [...holder.held.values()]
 		holder.held.clear()
-		await Promise.all(items.map(([id, lease]) => releaseLease(id, lease)))
+		await Promise.all(items.map((entry) => releaseLease(entry.lease.definitionId, entry.lease)))
 	}
 
 	/**
-	 * 按需临时注册单个预设并在回调结束后自动注销（并发安全 + 引用计数复用）。
+	 * 按需临时注册单个预设并在回调期间保持可用，回调接收最终注册的完整 `definition.id`。
 	 *
-	 * - 平时不往宿主 `agentPresets` 常驻任何条目，DSH 模式下拉框与设置页永远 0 污染；
-	 * - 当传入带 `ctx.effect` 的主会话 `owner`（即 `exec.agent`）时，将该预设租约绑定到
-	 *   主会话生命周期：同一会话内多次派发与 `send_message` 续聊期间始终有效，主会话关闭后自动注销；
+	 * - 平时不往宿主 `agentPresets` 常驻任何条目；
+	 * - 传入带 `ctx.effect` 的主会话 `owner`（即 `exec.agent`）时，租约随主会话保活以支持
+	 *   `send_message` 续聊，主会话关闭时自动按 `definitionId` 注销；
 	 * - 未传入有效 `owner` 时退化为单次调用级租约（`fn()` 返回后立刻注销）；
-	 * - 宿主未提供 `agentPresets.register` 时（如极简单测桩）直接透传执行 `fn()`。
+	 * - 宿主未提供 `agentPresets.register` 时直接透传 `fn(presetKey(preset.id))`。
 	 *
-	 * @param preset - 要派发的预设对象。
-	 * @param fn - 注册生效期间执行的异步回调（通常是 `subagents.startActivation`）。
-	 * @param owner - 可选父级主会话 Agent（用于绑定会话级保活，保障 `send_message` 续聊）。
+	 * @param preset - 要派发的预设对象（已渲染 `systemPrompt`）。
+	 * @param fn - 注册生效期间执行的异步回调 `(definitionId) => Promise<T>`。
+	 * @param owner - 可选父级主会话 Agent。
+	 * @param regOptions - 可选 `{ forceVariant?: boolean }`。
 	 */
-	async function withRegistered(preset, fn, owner) {
+	async function withRegistered(preset, fn, owner, regOptions = {}) {
 		if (!preset || typeof ctx?.agentPresets?.register !== 'function') {
-			return fn()
+			return fn(preset ? presetKey(preset.id) : undefined, null)
 		}
-		const id = preset.id
+		const baseId = presetKey(preset.id)
+		const forceVariant = regOptions?.forceVariant === true
+		const isTeamMember = regOptions?.isTeamMember === true
 		const ownerId = owner?.id
 		const canBindOwner = Boolean(ownerId && typeof owner?.ctx?.effect === 'function')
 
@@ -327,39 +559,95 @@ export function createHotRegistrar(ctx, options = {}) {
 				}
 			}
 			if (holder) {
-				const { signature } = buildDefinition(preset, resolveSkills)
-				const prevLease = holder.held.get(id)
-				if (prevLease && !prevLease.disposing && prevLease.signature === signature) {
-					return await fn()
+				const { contentSignature } = buildContentPayload(preset, resolveSkills, runtimeOpts(isTeamMember))
+				// 先检查当前主会话是否已持有完全同签名且未释放的租约（优先匹配稳态键或变体键）
+				let reusable = null
+				if (!forceVariant) {
+					const steadyEntry = holder.held.get(baseId)
+					if (steadyEntry && !steadyEntry.lease.disposing && steadyEntry.lease.signature === contentSignature) {
+						reusable = steadyEntry
+					}
 				}
-				if (prevLease) {
-					holder.held.delete(id)
-					await releaseLease(id, prevLease)
+				if (!reusable) {
+					const preferredVariantPrefix = `${baseId}~${hash12(contentSignature, 0)}`
+					const exactVariant = holder.held.get(preferredVariantPrefix)
+					if (exactVariant && !exactVariant.lease.disposing && exactVariant.lease.signature === contentSignature) {
+						reusable = exactVariant
+					}
 				}
-				const lease = await acquireLease(preset)
+				if (reusable) {
+					reusable.activeCalls += 1
+					reusable.lastUsedAt = ++touchSeq
+					try {
+						return await fn(reusable.lease.definitionId, {
+							definition: reusable.lease.definition,
+							mcpSpec: reusable.lease.mcpSpec,
+						})
+					} finally {
+						reusable.activeCalls -= 1
+						evictOverflowVariants(holder, null)
+					}
+				}
+
+				const lease = await acquireLease(preset, { forceVariant, isTeamMember })
+				const defId = lease.definitionId
 				// 若在等待注册期间主会话已关闭，立刻释放避免泄漏
 				if (!ownerHolders.has(ownerId)) {
-					await releaseLease(id, lease)
-					throw new Error(`主会话 ${ownerId} 已关闭，取消派发预设 ${id}`)
+					await releaseLease(defId, lease)
+					throw new Error(`主会话 ${ownerId} 已关闭，取消派发预设 ${preset.id}`)
 				}
-				const existingHeld = holder.held.get(id)
-				if (existingHeld === lease) {
-					// 同一主会话并发多次派发同预设：归还本次多余的引用计数，由 holder 统一持有一份
-					await releaseLease(id, lease)
+
+				let entry = holder.held.get(defId)
+				if (entry && entry.lease === lease) {
+					// 同一主会话并发多次派发同预设：归还多余引用计数，由 holder 统一持有一份
+					await releaseLease(defId, lease)
 				} else {
-					if (existingHeld) await releaseLease(id, existingHeld)
-					holder.held.set(id, lease)
+					if (entry) {
+						holder.held.delete(defId)
+						await releaseLease(entry.lease.definitionId, entry.lease)
+					}
+					entry = {
+						lease,
+						baseId,
+						isVariant: defId !== baseId,
+						activeCalls: 0,
+						lastUsedAt: ++touchSeq,
+					}
+					holder.held.set(defId, entry)
 				}
-				return await fn()
+
+				// 若同 baseId 下此前存在旧的非变体/旧签名租约，将其标记为可参与变体软上限淘汰，
+				// 但不立即注销——确保旧子会话在未被淘汰前仍可继续 send_message 且跨会话 B 不受影响。
+				for (const [heldDefId, heldEntry] of holder.held.entries()) {
+					if (heldDefId !== defId && heldEntry.baseId === baseId && heldEntry.lease.signature !== contentSignature) {
+						heldEntry.isVariant = true
+					}
+				}
+
+				entry.activeCalls += 1
+				entry.lastUsedAt = ++touchSeq
+				evictOverflowVariants(holder, defId)
+				try {
+					return await fn(defId, {
+						definition: lease.definition,
+						mcpSpec: lease.mcpSpec,
+					})
+				} finally {
+					entry.activeCalls -= 1
+					evictOverflowVariants(holder, null)
+				}
 			}
 		}
 
-		// 无主会话生命周期可绑定：走单次调用级租约，fn 返回后立刻注销
-		const lease = await acquireLease(preset)
+		// 无主会话生命周期可绑定：走单次调用级租约，fn 返回后立刻按完整 definition.id 注销
+		const lease = await acquireLease(preset, { forceVariant, isTeamMember })
 		try {
-			return await fn()
+			return await fn(lease.definitionId, {
+				definition: lease.definition,
+				mcpSpec: lease.mcpSpec,
+			})
 		} finally {
-			await releaseLease(id, lease)
+			await releaseLease(lease.definitionId, lease)
 		}
 	}
 
@@ -369,31 +657,36 @@ export function createHotRegistrar(ctx, options = {}) {
 		const entries = [...active.entries()]
 		active.clear()
 		await Promise.all(entries.map(([id, entry]) => disposeEntry(id, entry)))
-		// 清理全部主会话保活表
+
 		const owners = [...ownerHolders.entries()]
 		ownerHolders.clear()
 		for (const [, holder] of owners) {
 			try { holder.disposeOwner?.() } catch { /* ignore */ }
 			holder.held.clear()
 		}
-		// 等待并清理所有进行中的按需借壳租约
+		startupPinned.clear()
+
 		const activeLeases = [...leases.entries()]
 		leases.clear()
-		await Promise.all(activeLeases.map(async ([id, lease]) => {
+		await Promise.all(activeLeases.map(async ([defId, lease]) => {
 			if (lease.done) {
 				await lease.done.catch(() => {})
 				return
 			}
+			lease.disposing = true
 			try {
 				const dispose = await lease.pending.catch(() => undefined)
 				await dispose?.()
 			} catch (error) {
-				ctx.logger?.warn?.(`agent-presets: 临时预设 ${id} 卸载注销失败：${String(error?.message ?? error)}`)
+				ctx.logger?.warn?.(`agent-presets: 临时预设 ${defId} 卸载注销失败：${String(error?.message ?? error)}`)
 			} finally {
-				lease.resolveReleased?.()
+				if (!lease.releasedMcp) {
+					lease.releasedMcp = true
+					releaseMcpSpec(defId)
+				}
 			}
 		}))
-		// 排空队列后再次清理（防并发 sync 在 disposer 切换间隙插入）
+
 		await queue.catch(() => {})
 		if (active.size > 0) {
 			const leftover = [...active.entries()]
@@ -405,8 +698,17 @@ export function createHotRegistrar(ctx, options = {}) {
 	return {
 		sync,
 		withRegistered,
+		acquireSnapshot,
 		disposeAll,
 		activeIds: () => [...active.keys()],
 		leaseIds: () => [...leases.keys()],
+		ownerLeaseIds: (ownerId) => {
+			const holder = ownerHolders.get(ownerId)
+			return holder ? [...holder.held.keys()] : []
+		},
+		buildSnapshotPayload: (preset, isTeamMember = false) => ({
+			...buildDefinition(preset, resolveSkills, undefined, runtimeOpts(isTeamMember)),
+			mcpSpec: buildPresetMcpSpec(preset),
+		}),
 	}
 }

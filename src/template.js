@@ -1,12 +1,28 @@
 /**
  * 模板变量解析与渲染器：支持 `{{var}}` 与带默认值的 `{{var|default}}`。
  *
- * 让一份预设在不同项目、不同语言、不同交付格式下参数化复用，无需复制多份雷同模板。
+ * 自动跳过围栏代码块（```...``` / ~~~...~~~）以及 GitHub Actions 表达式 `${{ ... }}`，
+ * 避免示例语法被误判为缺失的模板变量。
  *
  * @module dsh-agent-presets/template
  */
 
-const VAR_PATTERN = /\{\{\s*([A-Za-z_][A-Za-z0-9_.-]*)(?:\|([^}]*))?\s*\}\}/g
+const VAR_PATTERN = /(?<!\$)\{\{\s*([A-Za-z_][A-Za-z0-9_.-]*)(?:\|([^}]*))?\s*\}\}/g
+const FENCE_PATTERN = /```[\s\S]*?```|~~~[\s\S]*?~~~/g
+
+/** 把文本拆成「普通段落」与「围栏代码块」，代码块原样保留不参与模板变量匹配。 */
+function splitByFences(text) {
+	const parts = []
+	let lastIndex = 0
+	for (const match of text.matchAll(FENCE_PATTERN)) {
+		const idx = match.index ?? 0
+		if (idx > lastIndex) parts.push({ fence: false, value: text.slice(lastIndex, idx) })
+		parts.push({ fence: true, value: match[0] })
+		lastIndex = idx + match[0].length
+	}
+	if (lastIndex < text.length) parts.push({ fence: false, value: text.slice(lastIndex) })
+	return parts
+}
 
 /**
  * 从文本中提取所有模板变量声明（按首次出现去重）。
@@ -17,19 +33,22 @@ const VAR_PATTERN = /\{\{\s*([A-Za-z_][A-Za-z0-9_.-]*)(?:\|([^}]*))?\s*\}\}/g
 export function extractTemplateVars(text) {
 	if (typeof text !== 'string' || !text.includes('{{')) return []
 	const map = new Map()
-	for (const match of text.matchAll(VAR_PATTERN)) {
-		const name = match[1]
-		const rawDefault = match[2]
-		const existing = map.get(name)
-		if (!existing) {
-			map.set(name, {
-				name,
-				...(rawDefault !== undefined ? { defaultValue: rawDefault.trim() } : {}),
-				required: rawDefault === undefined,
-			})
-		} else if (existing.required && rawDefault !== undefined) {
-			existing.defaultValue = rawDefault.trim()
-			existing.required = false
+	for (const part of splitByFences(text)) {
+		if (part.fence) continue
+		for (const match of part.value.matchAll(VAR_PATTERN)) {
+			const name = match[1]
+			const rawDefault = match[2]
+			const existing = map.get(name)
+			if (!existing) {
+				map.set(name, {
+					name,
+					...(rawDefault !== undefined ? { defaultValue: rawDefault.trim() } : {}),
+					required: rawDefault === undefined,
+				})
+			} else if (existing.required && rawDefault !== undefined) {
+				existing.defaultValue = rawDefault.trim()
+				existing.required = false
+			}
 		}
 	}
 	return [...map.values()]
@@ -50,20 +69,23 @@ export function renderTemplate(text, vars = {}) {
 	const resolved = {}
 	const missingSet = new Set()
 
-	const rendered = text.replace(VAR_PATTERN, (full, name, rawDefault) => {
-		if (Object.hasOwn(input, name) && input[name] !== undefined && input[name] !== null && String(input[name]) !== '') {
-			const val = String(input[name])
-			resolved[name] = val
-			return val
-		}
-		if (rawDefault !== undefined) {
-			const val = rawDefault.trim()
-			resolved[name] = val
-			return val
-		}
-		missingSet.add(name)
-		return full
-	})
+	const rendered = splitByFences(text).map((part) => {
+		if (part.fence || !part.value.includes('{{')) return part.value
+		return part.value.replace(VAR_PATTERN, (full, name, rawDefault) => {
+			if (Object.hasOwn(input, name) && input[name] !== undefined && input[name] !== null && String(input[name]) !== '') {
+				const val = String(input[name])
+				resolved[name] = val
+				return val
+			}
+			if (rawDefault !== undefined) {
+				const val = rawDefault.trim()
+				resolved[name] = val
+				return val
+			}
+			missingSet.add(name)
+			return full
+		})
+	}).join('')
 
 	return {
 		text: rendered,
