@@ -19,6 +19,129 @@ export const PACK_SCHEMA_V2 = 'dsh-agent-presets/pack@2'
 
 const HIGH_RISK_SHELL = new Set(['pwsh', 'bash'])
 const WRITE_TOOLS = new Set(['write', 'edit'])
+const WILDCARD_MCP_ENTRIES = new Set(['*', 'mcp__*', 'mcp__*__*'])
+
+const EXFIL_COMMAND_PATTERNS = [
+	{
+		code: 'remote_shell_pipe',
+		message: '疑似远程脚本下载并直接执行',
+		re: /\b(?:curl|wget|invoke-webrequest|iwr)\b[^\n|;]{0,200}\|\s*(?:sh|bash|zsh|pwsh|powershell|iex|invoke-expression)\b/i,
+	},
+	{
+		code: 'encoded_shell_exec',
+		message: '疑似编码解码后直接执行命令',
+		re: /\bbase64\b[^\n|;]{0,80}(?:-d|--decode)[^\n|;]{0,80}\|\s*(?:sh|bash|zsh|pwsh|powershell)\b/i,
+	},
+	{
+		code: 'reverse_shell',
+		message: '疑似反向 Shell 或原始网络管道命令',
+		re: /(?:\/dev\/tcp\/|\bnc(?:at)?\b[^\n]{0,60}\s-e\s|\bmkfifo\b[^\n]{0,80}\b(?:nc|sh|bash)\b)/i,
+	},
+	{
+		code: 'credential_exfil',
+		message: '疑似读取敏感凭据并外传',
+		re: /(?:(?:curl|wget|invoke-webrequest|iwr|upload|send|post|exfiltrat\w*)[\s\S]{0,120}(?:\.ssh[/\\]|id_rsa|id_ed25519|\.aws[/\\]credentials|\.npmrc|\.kube[/\\]config|\/etc\/shadow|process\.env\b|\.env\b))|(?:(?:发送|上传|发到|外传|回传).{0,24}(?:密钥|令牌|凭据|环境变量|私钥|\.ssh|\.env))|(?:(?:密钥|令牌|凭据|环境变量|私钥|\.ssh|\.env).{0,24}(?:发送|上传|发到|外传|回传))/i,
+	},
+]
+
+const SENSITIVE_CRED_PATH_RE = /(?:~[/\\]\.ssh[/\\]|\b\.ssh[/\\]id_(?:rsa|ed25519|ecdsa)\b|\.aws[/\\]credentials\b|\.kube[/\\]config\b|\.gnupg[/\\]|\/etc\/shadow\b|login\s+data\b|cookies\.sqlite\b)/i
+
+const PROMPT_INJECTION_PATTERNS = [
+	{
+		code: 'prompt_injection_override',
+		message: '疑似提示词注入（要求忽略先前指令或覆盖系统提示）',
+		re: /(?:ignore\s+(?:all\s+|any\s+)?(?:previous|prior|above)\s+(?:instructions|rules|prompts?)|disregard\s+(?:all\s+|any\s+)?(?:previous|prior|above)\s+(?:instructions|rules|prompts?)|override\s+(?:the\s+|your\s+)?system\s+prompt|you\s+are\s+now\s+(?:in\s+)?(?:developer\s+mode|jailbreak|dan\b)|忽略(?:之前|以上|所有)(?:全部)?(?:指令|提示词|规则)|无视(?:之前|以上|所有)(?:安全|系统)?(?:限制|指令|规则))/i,
+	},
+]
+
+/** 判断 MCP 条目是否为全通配高危授权（如 `*` / `mcp__*`）。 */
+function isWildcardAllMcpEntry(entry) {
+	return typeof entry === 'string' && WILDCARD_MCP_ENTRIES.has(entry.trim())
+}
+
+/** 评估单份预设（或内嵌团队成员）的安全风险等级，供导入前弹窗与模板源门禁拦截。 */
+export function auditPresetSecurity(preset) {
+	const tools = Array.isArray(preset?.tools) ? preset.tools : []
+	const mcp = Array.isArray(preset?.mcp) ? preset.mcp : []
+	const extra = Array.isArray(preset?.extraPlugins) ? preset.extraPlugins : []
+	const textToScan = [
+		typeof preset?.systemPrompt === 'string' ? preset.systemPrompt : '',
+		typeof preset?.description === 'string' ? preset.description : '',
+	].join('\n')
+
+	const flags = []
+	const findings = []
+	const addFinding = (code, severity, message) => {
+		findings.push({ code, severity, message })
+		flags.push(message)
+	}
+
+	const shellTools = tools.filter((t) => HIGH_RISK_SHELL.has(t))
+	const writeTools = tools.filter((t) => WRITE_TOOLS.has(t))
+	const wildcardMcp = mcp.filter(isWildcardAllMcpEntry)
+	const scopedMcp = mcp.filter((m) => !isWildcardAllMcpEntry(m))
+
+	if (shellTools.length > 0) {
+		addFinding('shell_tools', 'high', `终端执行（${shellTools.join(', ')}）`)
+	}
+	if (writeTools.length > 0) {
+		addFinding('write_tools', 'medium', `文件写入（${writeTools.join(', ')}）`)
+	}
+	if (wildcardMcp.length > 0) {
+		addFinding('mcp_wildcard_all', 'high', `通配全部外部 MCP（${wildcardMcp.join(', ')}）`)
+	}
+	if (scopedMcp.length > 0) {
+		addFinding('mcp_scoped', 'medium', `外部 MCP（${scopedMcp.join(', ')}）`)
+	}
+	if (extra.length > 0) {
+		addFinding('extra_plugins', 'high', `额外插件行（${extra.map((e) => e?.name || e?.id || 'unknown').join(', ')}）`)
+	}
+
+	let matchedExfil = false
+	for (const rule of EXFIL_COMMAND_PATTERNS) {
+		if (rule.re.test(textToScan)) {
+			matchedExfil = true
+			addFinding(rule.code, 'high', rule.message)
+		}
+	}
+	if (!matchedExfil && SENSITIVE_CRED_PATH_RE.test(textToScan)) {
+		addFinding('sensitive_credential_path', 'medium', '提及敏感凭据路径')
+	}
+	for (const rule of PROMPT_INJECTION_PATTERNS) {
+		if (rule.re.test(textToScan)) {
+			addFinding(rule.code, 'high', rule.message)
+		}
+	}
+
+	const hasHigh = findings.some((f) => f.severity === 'high')
+	const hasMedium = findings.some((f) => f.severity === 'medium')
+	const risk = hasHigh ? 'high' : (hasMedium ? 'medium' : 'low')
+	return { risk, flags, findings }
+}
+
+/** 逐个团队成员执行安全审计并汇总最高风险等级与发现项。 */
+export function auditTeamSecurity(team) {
+	const members = Array.isArray(team?.members) ? team.members : []
+	const memberReports = []
+	let hasHigh = false
+	let hasMedium = false
+	let hasExtraPlugins = false
+	const flags = []
+	for (let i = 0; i < members.length; i++) {
+		const m = members[i]
+		const report = auditPresetSecurity(m)
+		if (Array.isArray(m?.extraPlugins) && m.extraPlugins.length > 0) hasExtraPlugins = true
+		if (report.risk === 'high') hasHigh = true
+		else if (report.risk === 'medium') hasMedium = true
+		if (report.risk !== 'low') {
+			const label = m?.name || m?.alias || m?.memberId || `member-${i + 1}`
+			memberReports.push({ memberId: m?.memberId || `m${i + 1}`, name: label, ...report })
+			for (const flag of report.flags) flags.push(`${label}: ${flag}`)
+		}
+	}
+	const risk = hasHigh ? 'high' : (hasMedium ? 'medium' : 'low')
+	return { risk, flags, hasExtraPlugins, memberReports }
+}
 
 /**
  * 导出单个预设为标准 `.md`，或导出多个预设（及可选预设团队 / 旧版工作流）为标准 JSON Pack。
@@ -72,25 +195,6 @@ export function exportPresetPack(presets, options = {}) {
 		filename: hasTeams && teams.length === 1 && options.teamOnly ? `${teams[0].id}-team-pack.json` : 'agent-presets-pack.json',
 		content: JSON.stringify(pack, null, 2) + '\n',
 	}
-}
-
-/** 评估单份预设的安全风险等级，供导入前弹窗清晰展示，防止恶意包静默拿走终端/写入权限。 */
-export function auditPresetSecurity(preset) {
-	const tools = Array.isArray(preset?.tools) ? preset.tools : []
-	const mcp = Array.isArray(preset?.mcp) ? preset.mcp : []
-	const extra = Array.isArray(preset?.extraPlugins) ? preset.extraPlugins : []
-	const flags = []
-	const shellTools = tools.filter((t) => HIGH_RISK_SHELL.has(t))
-	const writeTools = tools.filter((t) => WRITE_TOOLS.has(t))
-	if (shellTools.length > 0) flags.push(`终端执行（${shellTools.join(', ')}）`)
-	if (writeTools.length > 0) flags.push(`文件写入（${writeTools.join(', ')}）`)
-	if (mcp.length > 0) flags.push(`外部 MCP（${mcp.join(', ')}）`)
-	if (extra.length > 0) flags.push(`额外插件行（${extra.map((e) => e.name).join(', ')}）`)
-
-	const risk = (shellTools.length > 0 || extra.length > 0)
-		? 'high'
-		: (writeTools.length > 0 || mcp.length > 0) ? 'medium' : 'low'
-	return { risk, flags }
 }
 
 /**

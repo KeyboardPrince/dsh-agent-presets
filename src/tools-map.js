@@ -11,7 +11,99 @@
  * @module dsh-agent-presets/tools-map
  */
 
-import { formatSkillsPromptSection } from './skills.js'
+import { formatSkillsCatalogSection, formatSkillsPromptSection } from './skills.js'
+
+const DEFAULT_SKILL_LOADER_MAX_BYTES = 64 * 1024
+import {
+	DEFAULT_COMPACTION_THRESHOLD_RATIO,
+	MAX_COMPACTION_THRESHOLD_RATIO,
+	MIN_COMPACTION_THRESHOLD_RATIO,
+} from './config.js'
+
+/** 全局运行默认值（供 DSH 0.4.0 分层默认挂载与设置页共用）。 */
+export const DEFAULT_RUNTIME_SETTINGS = Object.freeze({
+	compactionEnabled: true,
+	compactionThresholdRatio: DEFAULT_COMPACTION_THRESHOLD_RATIO,
+	timeContextEnabled: false,
+	keepPresetsRegisteredOnStartup: false,
+})
+
+const SHELL_TOOLS = new Set(['pwsh', 'bash'])
+const INSTRUCTION_TOOLS = new Set(['read', 'write', 'edit', 'glob', 'grep', 'pwsh', 'bash'])
+
+/** 将阈值比例夹紧在 M8 规定的 [0.50, 0.90] 范围内。 */
+function clampThresholdRatio(raw) {
+	if (typeof raw !== 'number' || !Number.isFinite(raw)) return DEFAULT_COMPACTION_THRESHOLD_RATIO
+	const clamped = Math.min(MAX_COMPACTION_THRESHOLD_RATIO, Math.max(MIN_COMPACTION_THRESHOLD_RATIO, raw))
+	return Math.round(clamped * 100) / 100
+}
+
+/** 比较 semver 是否 >= 0.4.0-rc.1（零外部依赖）。 */
+function isSemverAtLeast040Rc1(rawVersion) {
+	if (typeof rawVersion !== 'string') return false
+	const m = rawVersion.trim().match(/^v?(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?(?:\+[0-9A-Za-z.-]+)?$/)
+	if (!m) return false
+	const major = Number(m[1])
+	const minor = Number(m[2])
+	const patch = Number(m[3])
+	const pre = m[4] || ''
+	if (major > 0) return true
+	if (minor > 4) return true
+	if (minor < 4) return false
+	if (patch > 0) return true
+	if (!pre) return true
+	// 同 0.4.0 预发布：按 dot-separated prerelease 标识符与 rc.1 对比
+	const a = pre.split('.')
+	const b = ['rc', '1']
+	for (let i = 0; i < Math.max(a.length, b.length); i++) {
+		if (i >= a.length) return false
+		if (i >= b.length) return true
+		const ai = a[i]
+		const bi = b[i]
+		const aNum = /^\d+$/.test(ai)
+		const bNum = /^\d+$/.test(bi)
+		if (aNum && bNum) {
+			const diff = Number(ai) - Number(bi)
+			if (diff !== 0) return diff > 0
+		} else if (aNum !== bNum) {
+			return !aNum
+		} else if (ai !== bi) {
+			return ai > bi
+		}
+	}
+	return true
+}
+
+/**
+ * 纯探测当前宿主是否为 DSH >= 0.4.0-rc.1（规避 N4 preflight 静默 disabled）。
+ *
+ * - 优先读取 `ctx.get('profileContext')?.runtimeVersion`；
+ * - 若未暴露版本串，回退检查 0.4.0 特有服务/契约（`actionCards` 或 `tools.registrations.getAll`）；
+ * - 绝不通过 `try/catch register` 或插件目录 `createRequire` 探测。
+ *
+ * @param ctx - Cordis 上下文。
+ * @returns {boolean}
+ */
+export function isDsh04Host(ctx) {
+	if (!ctx || typeof ctx !== 'object') return false
+	let profileCtx
+	try {
+		profileCtx = typeof ctx.get === 'function' ? ctx.get('profileContext') : undefined
+	} catch {
+		profileCtx = undefined
+	}
+	const runtimeVersion = profileCtx?.runtimeVersion
+	if (typeof runtimeVersion === 'string' && runtimeVersion.trim() !== '') {
+		return isSemverAtLeast040Rc1(runtimeVersion)
+	}
+	try {
+		if (typeof ctx.get === 'function' && ctx.get('actionCards')) return true
+	} catch { /* ignore */ }
+	try {
+		if (typeof ctx.tools?.registrations?.getAll === 'function') return true
+	} catch { /* ignore */ }
+	return false
+}
 
 /**
  * @typedef {object} Preset
@@ -97,6 +189,7 @@ export function classifyToolCapabilities(tools, mcp) {
  */
 export function buildPresetPlugins(preset, options = {}) {
 	const prefixParts = [preset.systemPrompt]
+	let progressiveSkillLoaderRow = null
 	if (Array.isArray(preset.skills) && preset.skills.length > 0) {
 		let resolvedSkills = Array.isArray(options.resolvedSkills) ? options.resolvedSkills : null
 		if (!resolvedSkills && typeof options.resolveSkills === 'function') {
@@ -107,12 +200,46 @@ export function buildPresetPlugins(preset, options = {}) {
 				resolvedSkills = []
 			}
 		}
-		const skillsSection = formatSkillsPromptSection(resolvedSkills || [])
-		if (skillsSection) {
-			prefixParts.push('', skillsSection)
+		const skillsList = Array.isArray(resolvedSkills) ? resolvedSkills : []
+		if (preset.skillsMode === 'progressive') {
+			if (skillsList.length > 0) {
+				const catalogSection = formatSkillsCatalogSection(skillsList)
+				if (catalogSection) prefixParts.push('', catalogSection)
+				progressiveSkillLoaderRow = {
+					id: 'preset-skill-loader',
+					name: 'dsh-agent-presets/skill-loader-tool',
+					config: {
+						allowedSkills: skillsList.map((s) => ({
+							id: s.id,
+							name: s.name || s.id,
+							dir: s.dirPath || s.dir,
+							filePath: s.filePath,
+							...(typeof s.description === 'string' && s.description !== '' ? { description: s.description } : {}),
+						})),
+						maxBytes: DEFAULT_SKILL_LOADER_MAX_BYTES,
+					},
+				}
+			}
+		} else {
+			const skillsSection = formatSkillsPromptSection(skillsList)
+			if (skillsSection) {
+				prefixParts.push('', skillsSection)
+			}
 		}
 	}
-	if (Array.isArray(preset.mcp) && preset.mcp.length > 0) {
+	if (preset.mcpMode === 'none') {
+		prefixParts.push(
+			'',
+			'# MCP 权限范围',
+			'本次运行已禁用全部外部 MCP 工具与 MCP 资源工具。',
+		)
+	} else if (preset.mcpMode === 'allowlist' && (!Array.isArray(preset.mcp) || preset.mcp.length === 0)) {
+		prefixParts.push(
+			'',
+			'# MCP 权限范围',
+			'当前为仅白名单模式且白名单为空，禁止调用任何外部 MCP 工具。',
+		)
+	} else if (preset.mcpMode !== 'unrestricted' && Array.isArray(preset.mcp) && preset.mcp.length > 0) {
 		prefixParts.push(
 			'',
 			'# 授权 MCP 工具范围',
@@ -122,7 +249,7 @@ export function buildPresetPlugins(preset, options = {}) {
 	const rows = [
 		{
 			id: 'persona',
-			name: '@deepseek-ai/dsh-persona',
+			name: 'dsh-agent-presets/persona-literal',
 			config: {
 				prefix: prefixParts.join('\n'),
 				complete: resolvePersonaComplete(preset),
@@ -130,7 +257,90 @@ export function buildPresetPlugins(preset, options = {}) {
 			},
 		},
 	]
-	rows.push(...toolRows(preset.tools ?? []))
+	const tools = Array.isArray(preset.tools) ? preset.tools : []
+	rows.push(...toolRows(tools))
+	if (progressiveSkillLoaderRow) rows.push(progressiveSkillLoaderRow)
+
+	// DSH >= 0.4.0-rc.1 Preset-Plane 分层默认挂载（规避 N4；旧宿主与旧单测保持零变化）
+	if (options.dsh04 === true) {
+		const runtimeSettings = options.runtimeSettings && typeof options.runtimeSettings === 'object'
+			? options.runtimeSettings
+			: DEFAULT_RUNTIME_SETTINGS
+		const isTeamMember = options.isTeamMember === true
+			|| (typeof preset.id === 'string' && preset.id.startsWith('__team__'))
+
+		// 1. compaction 隔离组（M8）：关闭时整组不挂；开启时仅传 { auto: true, thresholdRatio }，严禁传 headroomTokens
+		const compactionActive = preset.compaction === 'off'
+			? false
+			: (preset.compaction === 'auto' ? true : runtimeSettings.compactionEnabled !== false)
+		if (compactionActive) {
+			const thresholdRatio = clampThresholdRatio(runtimeSettings.compactionThresholdRatio)
+			rows.push({
+				id: 'compaction',
+				name: 'cordis:group',
+				group: true,
+				isolate: { compaction: true, toolResultPruner: true },
+				config: [
+					{
+						id: 'compaction-basic',
+						name: '@deepseek-ai/dsh-compaction-basic',
+						config: { auto: true, thresholdRatio },
+					},
+					{
+						id: 'tool-result-pruner',
+						name: '@deepseek-ai/dsh-compaction-tool-result-pruner',
+						config: { thresholdChars: 8192, headChars: 4096, tailChars: 1024 },
+					},
+				],
+			})
+		}
+
+		// 2. dsh-tool-jobs：含 pwsh 或 bash 时自动挂载
+		if (tools.some((t) => SHELL_TOOLS.has(t))) {
+			rows.push({
+				id: 'tool-jobs',
+				name: '@deepseek-ai/dsh-tool-jobs',
+				config: { maxConsecutiveWakes: 6 },
+			})
+		}
+
+		// 3. dsh-tool-subagent-control：团队默认开、单人默认关（严禁挂载 @deepseek-ai/dsh-tool-agent-team，M10）
+		const subagentControlActive = typeof preset.subagentControl === 'boolean'
+			? preset.subagentControl
+			: isTeamMember
+		if (subagentControlActive) {
+			rows.push({
+				id: 'tool-subagent-control',
+				name: '@deepseek-ai/dsh-tool-subagent-control',
+				config: { interrupt: false },
+			})
+		}
+
+		// 4. dsh-agent-instructions：loadProjectInstructions === true 或 (auto/省略 且含文件/搜索/shell 工具)
+		const loadInstr = preset.loadProjectInstructions
+		const instrActive = loadInstr === true
+			|| ((loadInstr === undefined || loadInstr === 'auto') && tools.some((t) => INSTRUCTION_TOOLS.has(t)))
+		if (instrActive) {
+			rows.push({
+				id: 'agent-instructions',
+				name: '@deepseek-ai/dsh-agent-instructions',
+				config: { maxBytes: 32768 },
+			})
+		}
+
+		// 5. dsh-time-context：与 includeRuntimeContext 彻底解耦，传 {}
+		const timeContextActive = typeof preset.timeContext === 'boolean'
+			? preset.timeContext
+			: runtimeSettings.timeContextEnabled === true
+		if (timeContextActive) {
+			rows.push({
+				id: 'time-context',
+				name: '@deepseek-ai/dsh-time-context',
+				config: {},
+			})
+		}
+	}
+
 	if (Array.isArray(preset.extraPlugins) && preset.extraPlugins.length > 0) {
 		const usedIds = new Set(rows.map((r) => r.id))
 		for (const extra of preset.extraPlugins) {
@@ -153,7 +363,7 @@ function toolRows(tools) {
 	const has = (name) => tools.includes(name)
 	const rows = []
 
-	// 文件读写（read / read_image / write / edit 四个开关在一行上）。
+	// 文件读写（read / read_image / write / edit 四个开关在一行上；显式传递 applyPatch: has('edit')，M7）。
 	if (tools.some((t) => ['read', 'read_image', 'write', 'edit'].includes(t))) {
 		rows.push({
 			id: 'tool-fs',
@@ -163,6 +373,7 @@ function toolRows(tools) {
 				readImage: has('read_image'),
 				write: has('write'),
 				edit: has('edit'),
+				applyPatch: has('edit'),
 			},
 		})
 	}

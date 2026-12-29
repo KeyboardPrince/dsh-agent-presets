@@ -10,14 +10,230 @@
  * @module dsh-agent-presets/teams
  */
 
-import { KNOWN_TOOLS, PERSONA_MODES, RUNTIME_CONTEXT_MODES } from './config.js'
+import { createHash } from 'node:crypto'
+import { isAbsolute } from 'node:path'
+import {
+	COMPACTION_MODES,
+	KNOWN_TOOLS,
+	MAX_TIMEOUT_MS,
+	MCP_MODES,
+	PERSONA_MODES,
+	RUNTIME_CONTEXT_MODES,
+	SKILLS_MODES,
+} from './config.js'
 import { renderTemplate } from './template.js'
+import { stableStringify } from './utils.js'
 
 const ID_PATTERN = /^[a-z][a-z0-9-]*$/
 const SAFE_MEMBER_ID = /^[A-Za-z0-9._-]+$/
+const HASH_PATTERN = /^[0-9a-f]{8,64}$/i
+const CONTROL_CHAR_RE = /[\u0000-\u001f\u007f]/
 const TOOL_NAME_SET = new Set(KNOWN_TOOLS)
 const RUNTIME_CONTEXT_SET = new Set(RUNTIME_CONTEXT_MODES)
 const PERSONA_MODE_SET = new Set(PERSONA_MODES)
+const MCP_MODE_SET = new Set(MCP_MODES)
+const COMPACTION_MODE_SET = new Set(COMPACTION_MODES)
+const SKILLS_MODE_SET = new Set(SKILLS_MODES)
+
+/** 视为带写或终端执行能力的工具集合（用于并行写冲突告警）。 */
+export const WRITE_OR_SHELL_TOOLS = new Set(['write', 'edit', 'apply_patch', 'pwsh', 'bash'])
+
+/** 计算源预设漂移哈希的核心配置字段清单（不包含启停状态 enabled 或置顶 pinned）。 */
+export const PRESET_SOURCE_HASH_FIELDS = [
+	'name', 'description', 'systemPrompt', 'tools', 'model',
+	'reasoningEffort', 'skills', 'skillsMode', 'mcp', 'mcpMode',
+	'runtimeContext', 'personaMode', 'compaction', 'timeContext',
+	'subagentControl', 'loadProjectInstructions', 'timeoutMs', 'extraPlugins',
+]
+
+function normalizeFieldForSourceHash(value) {
+	if (value === undefined || value === null || value === '') return undefined
+	if (Array.isArray(value)) return value.length > 0 ? value : undefined
+	return value
+}
+
+/**
+ * 计算源预设核心配置的稳定短 SHA-256（前 16 位 hex），用于团队成员源漂移检测。
+ *
+ * @param preset - 预设对象或含核心字段的成员对象。
+ * @returns 16 位小写十六进制哈希字符串。
+ */
+export function computePresetSourceHash(preset) {
+	const core = {}
+	if (preset && typeof preset === 'object') {
+		for (const key of PRESET_SOURCE_HASH_FIELDS) {
+			const val = normalizeFieldForSourceHash(preset[key])
+			if (val !== undefined) core[key] = val
+		}
+	}
+	return createHash('sha256').update(stableStringify(core)).digest('hex').slice(0, 16)
+}
+
+/** 比对内嵌团队成员与源预设核心字段差异，返回差异字段名数组（如 `['systemPrompt', 'tools']`）。 */
+export function diffMemberWithSourcePreset(member, sourcePreset) {
+	const diff = []
+	for (const key of PRESET_SOURCE_HASH_FIELDS) {
+		const mv = normalizeFieldForSourceHash(member?.[key])
+		const sv = normalizeFieldForSourceHash(sourcePreset?.[key])
+		if (stableStringify(mv) !== stableStringify(sv)) diff.push(key)
+	}
+	return diff
+}
+
+/** 校验并规范化咨询性写范围前缀（严禁绝对路径、`..` 段与控制字符，对齐原生 dsh-tool-agent-team 语义）。 */
+export function validateWriteScopes(raw, label = 'writeScopes') {
+	if (!Array.isArray(raw)) {
+		return { ok: false, message: `${label} 必须是字符串数组` }
+	}
+	const out = []
+	const seen = new Set()
+	for (let i = 0; i < raw.length; i++) {
+		const item = raw[i]
+		if (typeof item !== 'string') {
+			return { ok: false, message: `${label}[${i}] 必须是字符串` }
+		}
+		const trimmed = item.trim()
+		if (trimmed === '') {
+			return { ok: false, message: `${label} 不能包含空字符串` }
+		}
+		if (CONTROL_CHAR_RE.test(trimmed)) {
+			return { ok: false, message: `${label}[${i}] 不能包含控制字符` }
+		}
+		if (isAbsolute(trimmed) || /^[A-Za-z]:/.test(trimmed) || trimmed.startsWith('/') || trimmed.startsWith('\\')) {
+			return { ok: false, message: `${label} 严禁绝对路径：${JSON.stringify(trimmed)}` }
+		}
+		const posix = trimmed.replace(/\\/g, '/')
+		const segments = posix.split('/').filter((seg) => seg !== '' && seg !== '.')
+		if (segments.some((seg) => seg === '..')) {
+			return { ok: false, message: `${label} 严禁包含 ".." 路径段：${JSON.stringify(trimmed)}` }
+		}
+		const normalized = segments.length > 0 ? segments.join('/') : '.'
+		if (!seen.has(normalized)) {
+			seen.add(normalized)
+			out.push(normalized)
+		}
+	}
+	return { ok: true, value: out }
+}
+
+/** 校验可选交接参考文件清单（非空字符串数组、去空白、去重、拒绝控制字符）。 */
+export function validateHandoffFiles(raw) {
+	if (!Array.isArray(raw) || raw.length === 0) {
+		return { ok: false, message: 'handoff_files 必须是非空字符串数组' }
+	}
+	const out = []
+	const seen = new Set()
+	for (let i = 0; i < raw.length; i++) {
+		const item = raw[i]
+		if (typeof item !== 'string') {
+			return { ok: false, message: `handoff_files[${i}] 必须是字符串` }
+		}
+		if (CONTROL_CHAR_RE.test(item)) {
+			return { ok: false, message: `handoff_files[${i}] 不能包含控制字符` }
+		}
+		const trimmed = item.trim()
+		if (trimmed === '') {
+			return { ok: false, message: `handoff_files[${i}] 不能为空白` }
+		}
+		if (!seen.has(trimmed)) {
+			seen.add(trimmed)
+			out.push(trimmed)
+		}
+	}
+	return { ok: true, value: out }
+}
+
+function scopePrefixKey(raw) {
+	const posix = String(raw || '').replace(/\\/g, '/').replace(/^\.\//, '').replace(/\/+$/, '')
+	if (!posix || posix === '.') return '.'
+	const parts = posix.split('/')
+	const staticParts = []
+	for (const part of parts) {
+		if (!part || part === '.') continue
+		if (part.includes('*') || part.includes('?')) break
+		staticParts.push(part.toLowerCase())
+	}
+	return staticParts.length > 0 ? staticParts.join('/') : '.'
+}
+
+/**
+ * 判断两个咨询性 `writeScopes` 声明是否存在包含/重叠关系。
+ * 任一方为空/未声明时视为覆盖整个工作区，返回重叠。
+ */
+export function writeScopesOverlap(scopesA, scopesB) {
+	const aList = Array.isArray(scopesA) ? scopesA.filter((s) => typeof s === 'string' && s.trim() !== '') : []
+	const bList = Array.isArray(scopesB) ? scopesB.filter((s) => typeof s === 'string' && s.trim() !== '') : []
+	if (aList.length === 0 || bList.length === 0) {
+		return { overlaps: true, reason: 'undeclared', pairs: [] }
+	}
+	const pairs = []
+	for (const aRaw of aList) {
+		const a = scopePrefixKey(aRaw)
+		for (const bRaw of bList) {
+			const b = scopePrefixKey(bRaw)
+			if (a === '.' || b === '.' || a === b || a.startsWith(`${b}/`) || b.startsWith(`${a}/`)) {
+				pairs.push(`${aRaw} ↔ ${bRaw}`)
+			}
+		}
+	}
+	return pairs.length > 0
+		? { overlaps: true, reason: 'overlap', pairs }
+		: { overlaps: false, reason: 'disjoint', pairs: [] }
+}
+
+/**
+ * 检测同波次内 ≥2 个带写/终端工具成员的并行写冲突（咨询性告警，非文件锁）。
+ *
+ * @param team - 团队定义。
+ * @param options - 可选 `{ stage?: number }`；指定时仅检测该波次。
+ * @returns 告警对象数组。
+ */
+export function detectParallelWriteConflicts(team, options = {}) {
+	const members = Array.isArray(team?.members) ? team.members : []
+	const staged = team?.mode === 'staged'
+	const byStage = new Map()
+	for (const m of members) {
+		if (!m || m.enabled === false || m.degraded === true) continue
+		const stage = staged ? (m.stage || 1) : 1
+		if (options.stage !== undefined && stage !== Number(options.stage)) continue
+		let list = byStage.get(stage)
+		if (!list) {
+			list = []
+			byStage.set(stage, list)
+		}
+		list.push(m)
+	}
+	const conflicts = []
+	const stages = [...byStage.keys()].sort((a, b) => a - b)
+	for (const stage of stages) {
+		const writers = byStage.get(stage).filter((m) =>
+			Array.isArray(m.tools) && m.tools.some((t) => WRITE_OR_SHELL_TOOLS.has(t)))
+		if (writers.length < 2) continue
+		for (let i = 0; i < writers.length; i++) {
+			for (let j = i + 1; j < writers.length; j++) {
+				const a = writers[i]
+				const b = writers[j]
+				const check = writeScopesOverlap(a.writeScopes, b.writeScopes)
+				if (!check.overlaps) continue
+				const nameA = a.alias || a.name || a.memberId
+				const nameB = b.alias || b.name || b.memberId
+				const waveLabel = staged ? `阶段 ${stage}` : '并行波次'
+				const detail = check.reason === 'undeclared'
+					? '至少一方未声明 writeScopes'
+					: `重叠路径：${check.pairs.slice(0, 3).join('、')}`
+				conflicts.push({
+					stage,
+					reason: check.reason,
+					members: [a.memberId, b.memberId],
+					memberNames: [nameA, nameB],
+					pairs: check.pairs,
+					message: `并行写冲突告警（咨询性 writeScopes，非文件锁）：${waveLabel}中 [${nameA}] 与 [${nameB}] 同时具备写/终端权限（${detail}）。`,
+				})
+			}
+		}
+	}
+	return conflicts
+}
 
 /** 允许的团队协作模式：parallel 同时并行，staged 分阶段推进。 */
 export const TEAM_MODES = ['parallel', 'staged']
@@ -103,6 +319,55 @@ function assignOptionalMemberFields(raw, out, issues, at) {
 		}
 	}
 
+	if (raw.mcpMode !== undefined && raw.mcpMode !== null && raw.mcpMode !== '') {
+		if (typeof raw.mcpMode !== 'string' || !MCP_MODE_SET.has(raw.mcpMode)) {
+			issues.push({ message: `${at}的 mcpMode 必须是 ${MCP_MODES.join(' / ')} 之一` })
+		} else {
+			out.mcpMode = raw.mcpMode
+		}
+	}
+
+	if (raw.compaction !== undefined && raw.compaction !== null && raw.compaction !== '') {
+		if (typeof raw.compaction !== 'string' || !COMPACTION_MODE_SET.has(raw.compaction)) {
+			issues.push({ message: `${at}的 compaction 必须是 ${COMPACTION_MODES.join(' / ')} 之一` })
+		} else {
+			out.compaction = raw.compaction
+		}
+	}
+
+	if (raw.timeContext !== undefined && raw.timeContext !== null) {
+		if (typeof raw.timeContext !== 'boolean') {
+			issues.push({ message: `${at}的 timeContext 必须是布尔值` })
+		} else {
+			out.timeContext = raw.timeContext
+		}
+	}
+
+	if (raw.subagentControl !== undefined && raw.subagentControl !== null) {
+		if (typeof raw.subagentControl !== 'boolean') {
+			issues.push({ message: `${at}的 subagentControl 必须是布尔值` })
+		} else {
+			out.subagentControl = raw.subagentControl
+		}
+	}
+
+	if (raw.loadProjectInstructions !== undefined && raw.loadProjectInstructions !== null && raw.loadProjectInstructions !== '') {
+		if (raw.loadProjectInstructions === 'auto' || raw.loadProjectInstructions === true || raw.loadProjectInstructions === false) {
+			out.loadProjectInstructions = raw.loadProjectInstructions
+		} else {
+			issues.push({ message: `${at}的 loadProjectInstructions 必须是 "auto" / true / false 之一` })
+		}
+	}
+
+	if (raw.timeoutMs !== undefined && raw.timeoutMs !== null && raw.timeoutMs !== '') {
+		const num = Number(raw.timeoutMs)
+		if (!Number.isInteger(num) || num <= 0 || num > MAX_TIMEOUT_MS) {
+			issues.push({ message: `${at}的 timeoutMs 必须是 1～${MAX_TIMEOUT_MS} 之间的正整数毫秒` })
+		} else {
+			out.timeoutMs = num
+		}
+	}
+
 	if (raw.skills !== undefined && raw.skills !== null) {
 		if (!Array.isArray(raw.skills) || raw.skills.some((s) => typeof s !== 'string')) {
 			issues.push({ message: `${at}的 skills 必须是字符串数组` })
@@ -121,6 +386,14 @@ function assignOptionalMemberFields(raw, out, issues, at) {
 				}
 			}
 			if (normalized.length > 0) out.skills = normalized
+		}
+	}
+
+	if (raw.skillsMode !== undefined && raw.skillsMode !== null && raw.skillsMode !== '') {
+		if (typeof raw.skillsMode !== 'string' || !SKILLS_MODE_SET.has(raw.skillsMode)) {
+			issues.push({ message: `${at}的 skillsMode 必须是 ${SKILLS_MODES.join(' / ')} 之一` })
+		} else {
+			out.skillsMode = raw.skillsMode
 		}
 	}
 
@@ -303,10 +576,29 @@ export function validateTeam(raw, seen, options = {}) {
 			else sourcePresetId = m.sourcePresetId.trim()
 		}
 
+		let sourcePresetHash
+		if (m.sourcePresetHash !== undefined && m.sourcePresetHash !== null && m.sourcePresetHash !== '') {
+			if (typeof m.sourcePresetHash !== 'string' || !HASH_PATTERN.test(m.sourcePresetHash.trim())) {
+				issues.push({ message: `${at}的 sourcePresetHash 必须是 8～64 位十六进制哈希字符串` })
+			} else {
+				sourcePresetHash = m.sourcePresetHash.trim().toLowerCase()
+			}
+		}
+
+		let writeScopes
+		const rawWriteScopes = m.writeScopes !== undefined ? m.writeScopes : m.write_scopes
+		if (rawWriteScopes !== undefined && rawWriteScopes !== null) {
+			const wsChecked = validateWriteScopes(rawWriteScopes, `${at}的 writeScopes`)
+			if (!wsChecked.ok) issues.push({ message: wsChecked.message })
+			else if (wsChecked.value.length > 0) writeScopes = wsChecked.value
+		}
+
 		const cleanMember = { memberId, name: memberName, systemPrompt: typeof rawSystemPrompt === 'string' ? rawSystemPrompt.trim() : '', ...optional, enabled: memberEnabled, stage: mode === 'staged' ? stage : 1 }
 		if (rawAlias !== '') cleanMember.alias = rawAlias
 		if (rawRole !== '') cleanMember.roleInTeam = rawRole
 		if (sourcePresetId !== undefined) cleanMember.sourcePresetId = sourcePresetId
+		if (sourcePresetHash !== undefined) cleanMember.sourcePresetHash = sourcePresetHash
+		if (writeScopes !== undefined) cleanMember.writeScopes = writeScopes
 		if (m.degraded === true && !hasSystemPrompt) cleanMember.degraded = true
 		members.push(cleanMember)
 	}
@@ -342,11 +634,19 @@ export function migrateLegacyTeamMembers(team, presetMap = new Map()) {
 			if (preset.model !== undefined) next.model = preset.model
 			if (preset.reasoningEffort !== undefined) next.reasoningEffort = preset.reasoningEffort
 			if (Array.isArray(preset.skills)) next.skills = preset.skills.slice()
+			if (preset.skillsMode !== undefined) next.skillsMode = preset.skillsMode
 			if (Array.isArray(preset.mcp)) next.mcp = preset.mcp.slice()
+			if (preset.mcpMode !== undefined) next.mcpMode = preset.mcpMode
 			if (preset.runtimeContext !== undefined) next.runtimeContext = preset.runtimeContext
 			if (preset.personaMode !== undefined) next.personaMode = preset.personaMode
+			if (preset.compaction !== undefined) next.compaction = preset.compaction
+			if (preset.timeContext !== undefined) next.timeContext = preset.timeContext
+			if (preset.subagentControl !== undefined) next.subagentControl = preset.subagentControl
+			if (preset.loadProjectInstructions !== undefined) next.loadProjectInstructions = preset.loadProjectInstructions
+			if (preset.timeoutMs !== undefined) next.timeoutMs = preset.timeoutMs
 			next.enabled = preset.enabled !== false
 			if (Array.isArray(preset.extraPlugins)) next.extraPlugins = structuredClone(preset.extraPlugins)
+			next.sourcePresetHash = computePresetSourceHash(preset)
 		} else {
 			next.name = m.alias || presetId
 			next.systemPrompt = ''
@@ -373,6 +673,7 @@ export function diagnoseTeamHealth(team, allPresets = []) {
 	const invalidSet = new Set()
 	const disabledSet = new Set()
 	const stageSet = new Set()
+	const driftedMembers = []
 	const enriched = []
 
 	for (const m of team?.members || []) {
@@ -397,15 +698,33 @@ export function diagnoseTeamHealth(team, allPresets = []) {
 			disabledSet.add(m.memberId || m.name || m.alias || '(unknown)')
 		}
 		const preset = legacyRef ? presetMap.get(m.presetId) : null
+		const displayName = m.alias || m.name || m.sourcePresetId || m.presetId || m.memberId
+		let sourceDrifted = false
+		let sourceDriftFields = []
+		if (!legacyRef && m.sourcePresetId && m.sourcePresetHash) {
+			const src = presetMap.get(m.sourcePresetId)
+			if (src && computePresetSourceHash(src) !== String(m.sourcePresetHash).toLowerCase()) {
+				sourceDrifted = true
+				const diff = diffMemberWithSourcePreset(m, src)
+				sourceDriftFields = diff.length > 0 ? diff : ['config']
+				driftedMembers.push({
+					memberId: m.memberId,
+					displayName,
+					sourcePresetId: m.sourcePresetId,
+					fields: sourceDriftFields,
+				})
+			}
+		}
 		enriched.push({
 			...m,
 			stage,
 			state,
-			displayName: m.alias || m.name || m.sourcePresetId || m.presetId || m.memberId,
+			displayName,
 			presetName: m.name || preset?.name || null,
 			presetModel: m.model || preset?.model || null,
 			presetTools: Array.isArray(m.tools) ? m.tools : (Array.isArray(preset?.tools) ? preset.tools : []),
 			presetSkills: Array.isArray(m.skills) ? m.skills : (Array.isArray(preset?.skills) ? preset.skills : []),
+			...(sourceDrifted ? { sourceDrifted: true, sourceDriftFields } : {}),
 		})
 	}
 
@@ -419,6 +738,8 @@ export function diagnoseTeamHealth(team, allPresets = []) {
 		disabledMembers,
 		missingPresets: invalidMembers,
 		disabledPresets: disabledMembers,
+		sourceDriftedCount: driftedMembers.length,
+		driftedMembers,
 		memberCount: enriched.length,
 		stageCount: team?.mode === 'staged' ? stageSet.size : 1,
 		members: enriched,
@@ -467,9 +788,16 @@ export function buildInlineTeamPreset(teamId, member) {
 	if (member.model !== undefined) preset.model = member.model
 	if (member.reasoningEffort !== undefined) preset.reasoningEffort = member.reasoningEffort
 	if (member.skills !== undefined) preset.skills = member.skills
+	if (member.skillsMode !== undefined) preset.skillsMode = member.skillsMode
 	if (member.mcp !== undefined) preset.mcp = member.mcp
+	if (member.mcpMode !== undefined) preset.mcpMode = member.mcpMode
 	if (member.runtimeContext !== undefined) preset.runtimeContext = member.runtimeContext
 	if (member.personaMode !== undefined) preset.personaMode = member.personaMode
+	if (member.compaction !== undefined) preset.compaction = member.compaction
+	if (member.timeContext !== undefined) preset.timeContext = member.timeContext
+	if (member.subagentControl !== undefined) preset.subagentControl = member.subagentControl
+	if (member.loadProjectInstructions !== undefined) preset.loadProjectInstructions = member.loadProjectInstructions
+	if (member.timeoutMs !== undefined) preset.timeoutMs = member.timeoutMs
 	if (member.extraPlugins !== undefined) preset.extraPlugins = member.extraPlugins
 	return preset
 }
@@ -495,6 +823,13 @@ export function compileTeamDispatchPlan(team, allPresetsOrOptions, maybeOptions 
 	const goal = typeof options.goal === 'string' ? options.goal.trim() : ''
 	const vars = options.vars && typeof options.vars === 'object' ? options.vars : {}
 	const handoffSummary = typeof options.handoffSummary === 'string' ? options.handoffSummary.trim() : ''
+	const handoffFilesCheck = options.handoffFiles !== undefined && options.handoffFiles !== null
+		? validateHandoffFiles(options.handoffFiles)
+		: { ok: true, value: [] }
+	if (!handoffFilesCheck.ok) {
+		return { ok: false, code: 'invalid_handoff_files', message: handoffFilesCheck.message }
+	}
+	const handoffFiles = handoffFilesCheck.value
 	const memberTasks = options.memberTasks && typeof options.memberTasks === 'object' ? options.memberTasks : {}
 	const files = Array.isArray(options.files) ? options.files : undefined
 	const acceptanceCriteria = Array.isArray(options.acceptanceCriteria) ? options.acceptanceCriteria : undefined
@@ -591,11 +926,23 @@ export function compileTeamDispatchPlan(team, allPresetsOrOptions, maybeOptions 
 			rosterLines.push(`- 同队其他成员：${teammates.join('；')}`)
 		}
 		rosterLines.push('请严守自身分工边界，避免与队友重复劳动或越界覆盖他人负责的文件。')
+		rosterLines.push('最终结论直接作为本轮回复返回，勿重复用 send_message 唤醒 lead；若可见 team_task_* 工具可配合原生共享任务板认领任务。')
+		if (Array.isArray(m.writeScopes) && m.writeScopes.length > 0) {
+			rosterLines.push(`- 你的咨询性写范围声明（非文件锁，请尽量限于此范围）：${m.writeScopes.join(', ')}`)
+		}
 		if (renderedNotes) {
 			rosterLines.push(`- 团队协作说明：${renderedNotes}`)
 		}
 		if (handoffSummary) {
 			rosterLines.push('', '# 前序阶段交付摘要', handoffSummary)
+		}
+		if (handoffFiles.length > 0) {
+			rosterLines.push(
+				'',
+				'# 交接参考文件（handoff_files）',
+				'请直接读取以下文件获取上游产物与细节，勿依赖长文本传话：',
+				...handoffFiles.map((f) => `- ${f}`),
+			)
 		}
 
 		const customTask = typeof memberTasks[m.memberId] === 'string' && memberTasks[m.memberId].trim() !== ''
@@ -643,6 +990,8 @@ export function compileTeamDispatchPlan(team, allPresetsOrOptions, maybeOptions 
 	const activeWaveIndex = stageNumbers.indexOf(requestedStage)
 	const activeWave = waves[activeWaveIndex >= 0 ? activeWaveIndex : 0]
 	const nextStages = stageNumbers.slice((activeWaveIndex >= 0 ? activeWaveIndex : 0) + 1)
+	const writeConflicts = detectParallelWriteConflicts(preparedTeam, { stage: activeWave.stage })
+	const warnings = writeConflicts.map((c) => c.message)
 
 	return {
 		ok: true,
@@ -652,6 +1001,8 @@ export function compileTeamDispatchPlan(team, allPresetsOrOptions, maybeOptions 
 		nextStages,
 		waves,
 		targetDispatches: activeWave.dispatches,
+		...(handoffFiles.length > 0 ? { handoffFiles } : {}),
+		...(warnings.length > 0 ? { warnings } : {}),
 		...(disabled.length > 0 ? { skippedMembers: disabled } : {}),
 	}
 }

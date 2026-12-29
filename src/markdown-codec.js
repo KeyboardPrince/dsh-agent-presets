@@ -55,11 +55,32 @@ export function serializeMarkdownPreset(preset) {
 			lines.push(`  - ${formatScalar(m)}`)
 		}
 	}
+	if (typeof preset.mcpMode === 'string' && preset.mcpMode !== '') {
+		lines.push(`mcpMode: ${formatScalar(preset.mcpMode)}`)
+	}
+	if (typeof preset.compaction === 'string' && preset.compaction !== '') {
+		lines.push(`compaction: ${formatScalar(preset.compaction)}`)
+	}
+	if (typeof preset.timeContext === 'boolean') {
+		lines.push(`timeContext: ${preset.timeContext ? 'true' : 'false'}`)
+	}
+	if (typeof preset.subagentControl === 'boolean') {
+		lines.push(`subagentControl: ${preset.subagentControl ? 'true' : 'false'}`)
+	}
+	if (preset.loadProjectInstructions === true || preset.loadProjectInstructions === false || preset.loadProjectInstructions === 'auto') {
+		lines.push(`loadProjectInstructions: ${String(preset.loadProjectInstructions)}`)
+	}
+	if (Number.isInteger(preset.timeoutMs) && preset.timeoutMs > 0) {
+		lines.push(`timeoutMs: ${preset.timeoutMs}`)
+	}
 	if (Array.isArray(preset.skills) && preset.skills.length > 0) {
 		lines.push('skills:')
 		for (const s of preset.skills) {
 			lines.push(`  - ${formatScalar(s)}`)
 		}
+	}
+	if (typeof preset.skillsMode === 'string' && preset.skillsMode !== '') {
+		lines.push(`skillsMode: ${formatScalar(preset.skillsMode)}`)
 	}
 	if (Array.isArray(preset.extraPlugins) && preset.extraPlugins.length > 0) {
 		lines.push('extraPlugins:')
@@ -133,6 +154,9 @@ export function parseMarkdownPreset(rawText, fallbackId) {
 	const meta = parseSimpleYaml(frontmatterLines)
 
 	const preset = { ...meta }
+	if (typeof preset.timeoutMs === 'string' && /^\d+$/.test(preset.timeoutMs)) {
+		preset.timeoutMs = Number(preset.timeoutMs)
+	}
 	if ((preset.id === undefined || preset.id === '') && typeof fallbackId === 'string' && fallbackId !== '') {
 		preset.id = fallbackId
 	}

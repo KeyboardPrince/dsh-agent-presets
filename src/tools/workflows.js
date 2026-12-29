@@ -17,8 +17,11 @@ import { compileDispatchTask } from './dispatch.js'
  * @param presetsOrGetter - 预设清单或读取函数。
  * @param telemetry - 可选遥测记录器。
  */
-export function buildWorkflowTool(ctx, workflowStore, presetsOrGetter, telemetry) {
+export function buildWorkflowTool(ctx, workflowStore, presetsOrGetter, telemetry, extraOptions = {}) {
 	const readPresets = asPresetReader(presetsOrGetter)
+	const registrar = extraOptions?.registrar ?? undefined
+	const sessionBindings = extraOptions?.sessionBindings ?? null
+	const onChildLaunched = typeof extraOptions?.onChildLaunched === 'function' ? extraOptions.onChildLaunched : null
 	return {
 		name: 'preset_workflow',
 		description:
@@ -131,11 +134,14 @@ export function buildWorkflowTool(ctx, workflowStore, presetsOrGetter, telemetry
 							task_scope: item.task_scope,
 							task_label: item.task_label,
 							vars: args.vars,
-						})
+						}, { parentAgent: exec?.agent })
 						if (!compiled.ok) return { preset_id: item.preset_id, ok: false, message: compiled.message }
 						const result = await dispatchSingleActivation(ctx, telemetry, preset, compiled, {
 							exec,
 							taskPreview: item.task_scope,
+							registrar,
+							sessionBindings,
+							onChildLaunched,
 						})
 						return { preset_id: item.preset_id, ...result }
 					}))

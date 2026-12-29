@@ -11,10 +11,44 @@
  */
 
 import { extractTemplateVars } from './template.js'
+import { auditPresetSecurity } from './pack.js'
+import { detectParallelWriteConflicts, WRITE_OR_SHELL_TOOLS } from './teams.js'
 
 const EDIT_INTENT = /修改代码|修改文件|编辑代码|编辑文件|写入文件|写代码|实现功能|修复\s*bug|改代码|edit\s+files?|write\s+code|modify\s+files?|implement\s+the\s+changes?/i
 const SHELL_INTENT = /运行测试|跑单测|执行命令|跑测试|终端命令|命令行|npm\s+test|pytest|cargo\s+test|run\s+tests?|execute\s+commands?|shell\s+command/i
 const WEB_INTENT = /联网搜索|搜索资料|查网页|抓取网页|访问链接|竞品调研|最新文档|web\s+search|fetch\s+url|browse\s+online|search\s+the\s+web/i
+const ROUTING_BOUNDARY_CUE = /用于|适用|负责|专注|仅|只|不负责|禁止|边界|场景|排查|审查|实现|分析|调研|生成|编写|测试|整理|汇总|优化|重构|设计|when\b|for\b|focus|only\b|avoid|never\b|use\s+when|responsible|review|debug|implement|audit|write|search|plan|refactor|design|test|analyz/i
+const STOP_CONDITION_CUE = /停止|止损|阻塞|回报|上报|中止|暂停|失败后|重试上限|不要继续|停下来|人工介入|确认后再|向.{0,6}(?:确认|汇报|求助)|stop\b|abort\b|block(?:ed|er)?\b|escalat|report\s+back|ask\s+(?:the\s+)?user|retry\s+limit|give\s+up|halt\b|stop\s+and/i
+const SECURITY_INJECTION_CODES = new Set([
+	'prompt_injection_override',
+	'credential_exfil',
+	'remote_shell_pipe',
+	'encoded_shell_exec',
+	'reverse_shell',
+])
+
+function toNormalizedIdSet(raw) {
+	if (!raw) return null
+	const set = new Set()
+	const iter = raw instanceof Set ? raw : (Array.isArray(raw) ? raw : null)
+	if (!iter) return null
+	for (const item of iter) {
+		const id = typeof item === 'string' ? item.trim() : (typeof item?.id === 'string' ? item.id.trim() : '')
+		if (id) set.add(id)
+	}
+	return set
+}
+
+function extractMcpServerName(entry) {
+	const text = String(entry || '').trim()
+	if (!text || text === '*' || text === 'mcp__*' || text === 'mcp__*__*') return ''
+	if (text.startsWith('mcp__')) {
+		const parts = text.slice(5).split('__')
+		return parts[0] || ''
+	}
+	const slash = text.indexOf('/')
+	return slash >= 0 ? text.slice(0, slash).trim() : text
+}
 
 /** 估算文本 Token 数（中英文混合启发式：CJK ~1.5 字/token，ASCII ~4 字符/token；charCodeAt 零单字符分配）。 */
 export function estimateTokens(text) {
@@ -84,7 +118,7 @@ function jaccard(a, b) {
  * 对单个预设执行静态体检。
  *
  * @param preset - 待体检预设对象（允许编辑中的草稿）。
- * @param options - `{ allPresets?: Array<object>, platform?: string }`
+ * @param options - `{ allPresets?: Array<object>, platform?: string, availableSkillIds?: Array<string>|Set<string>, availableMcpServers?: Array<string|object>|Set<string> }`
  */
 export function lintPreset(preset, options = {}) {
 	const findings = []
@@ -188,6 +222,69 @@ export function lintPreset(preset, options = {}) {
 	if (has('write') || has('edit')) highRisk.push('文件写入')
 	if (mcp.length > 0) highRisk.push(`外部 MCP（${mcp.join(', ')}）`)
 
+	// 6. C3 扩展非阻塞规则
+	// 6a. mcp_unrestricted：未禁用且未设白名单时提醒最小权限
+	if (preset?.mcpMode !== 'none' && preset?.mcpMode !== 'allowlist' && mcp.length === 0) {
+		findings.push({
+			code: 'mcp_unrestricted',
+			severity: preset?.mcpMode === 'unrestricted' ? 'warn' : 'info',
+			message: '未限制外部 MCP 访问范围（mcpMode 非 none 且 mcp 为空）。建议按最小权限原则默认设为禁用全部（none）或仅白名单（allowlist）。',
+		})
+	}
+
+	// 6b. missing_skill_or_mcp_ref：仅在宿主提供可用清单时检测失效引用
+	const skillIds = Array.isArray(preset?.skills) ? preset.skills : []
+	const availSkillSet = toNormalizedIdSet(options.availableSkillIds)
+	const missingSkills = availSkillSet
+		? [...new Set(skillIds.filter((id) => typeof id === 'string' && id.trim() !== '' && !availSkillSet.has(id.trim())))]
+		: []
+	const availMcpSet = toNormalizedIdSet(options.availableMcpServers)
+	const missingMcp = availMcpSet
+		? [...new Set(mcp.map(extractMcpServerName).filter((srv) => srv && !availMcpSet.has(srv)))]
+		: []
+	if (missingSkills.length > 0 || missingMcp.length > 0) {
+		const parts = []
+		if (missingSkills.length > 0) parts.push(`技能：${missingSkills.join(', ')}`)
+		if (missingMcp.length > 0) parts.push(`MCP：${missingMcp.join(', ')}`)
+		findings.push({
+			code: 'missing_skill_or_mcp_ref',
+			severity: 'warn',
+			missingSkills,
+			missingMcp,
+			message: `引用了当前环境未发现的依赖（${parts.join('；')}），派发时可能失效或被忽略。`,
+		})
+	}
+
+	// 6c. routing_boundary_missing：用途说明过短或缺乏触发场景/职责边界线索
+	if (description.length < 12 || !ROUTING_BOUNDARY_CUE.test(description)) {
+		findings.push({
+			code: 'routing_boundary_missing',
+			severity: 'info',
+			message: '用途说明建议明确触发场景与职责边界（如「适用于……，专注……，不负责……」），提升主模型派发准确率。',
+		})
+	}
+
+	// 6d. no_stop_condition：含写/终端权限且提示词较长时缺少止损/阻塞停止指引
+	if (tools.some((t) => WRITE_OR_SHELL_TOOLS.has(t)) && prompt.length >= 200 && !STOP_CONDITION_CUE.test(prompt)) {
+		findings.push({
+			code: 'no_stop_condition',
+			severity: 'info',
+			message: '该预设包含写文件或终端权限且提示词较长，建议补充明确的止损/阻塞停止与回报条件（如重试上限、遇到阻塞即停并汇报）。',
+		})
+	}
+
+	// 6e. prompt_injection_pattern：复用增强版安全模式检测可疑注入或凭据外传
+	const secAudit = auditPresetSecurity(preset)
+	const injectionHits = secAudit.findings.filter((f) => SECURITY_INJECTION_CODES.has(f.code))
+	for (const hit of injectionHits) {
+		findings.push({
+			code: 'prompt_injection_pattern',
+			severity: 'warn',
+			detailCode: hit.code,
+			message: `安全提示：${hit.message}，请核查提示词来源与内容。`,
+		})
+	}
+
 	const variables = extractTemplateVars(prompt)
 
 	return {
@@ -197,5 +294,31 @@ export function lintPreset(preset, options = {}) {
 		catalogTokens,
 		highRisk,
 		variables,
+	}
+}
+
+/**
+ * 对预设团队执行静态体检（咨询性规则，非阻塞）。
+ *
+ * @param team - 团队对象（允许草稿）。
+ * @param options - 可选 `{ stage?: number }`。
+ */
+export function lintTeam(team, options = {}) {
+	const conflicts = detectParallelWriteConflicts(team, options)
+	const findings = conflicts.map((c) => ({
+		code: 'parallel_multi_write_team',
+		severity: 'warn',
+		stage: c.stage,
+		members: c.members,
+		reason: c.reason,
+		message: c.message,
+	}))
+	const warnings = findings.filter((f) => f.severity === 'warn')
+	return {
+		findings,
+		warnings,
+		infos: findings.filter((f) => f.severity === 'info'),
+		conflicts,
+		healthy: warnings.length === 0,
 	}
 }

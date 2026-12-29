@@ -68,6 +68,10 @@ export function parseSkillMarkdown(rawText, fallbackId = '') {
 	const hasCr = text.includes('\r')
 	let name = ''
 	let description = ''
+	let license = ''
+	let compatibility = ''
+	let allowedTools = []
+	let metadata = null
 	let body = text
 
 	const firstNl = text.indexOf('\n')
@@ -97,6 +101,44 @@ export function parseSkillMarkdown(rawText, fallbackId = '') {
 				if (colon <= 0) continue
 				const key = line.slice(0, colon).trim().toLowerCase()
 				const rawVal = line.slice(colon + 1).trim()
+				if (key === 'metadata' && rawVal === '') {
+					const metaObj = {}
+					for (let j = i + 1; j < lines.length; j++) {
+						const nextLine = lines[j]
+						if (nextLine.trim() === '' || nextLine.trim().startsWith('#')) {
+							i = j
+							continue
+						}
+						if (!/^\s+/.test(nextLine)) break
+						const sub = nextLine.trim()
+						const subColon = sub.indexOf(':')
+						if (subColon > 0) {
+							const mk = sub.slice(0, subColon).trim()
+							const mv = stripQuotes(sub.slice(subColon + 1).trim())
+							if (mk) metaObj[mk] = mv
+						}
+						i = j
+					}
+					if (Object.keys(metaObj).length > 0) metadata = metaObj
+					continue
+				}
+				if ((key === 'allowed-tools' || key === 'allowedtools') && rawVal === '') {
+					const listItems = []
+					for (let j = i + 1; j < lines.length; j++) {
+						const nextLine = lines[j]
+						if (nextLine.trim() === '' || nextLine.trim().startsWith('#')) {
+							i = j
+							continue
+						}
+						const itemMatch = nextLine.match(/^\s+-\s+(.*)$/)
+						if (!itemMatch) break
+						const itemVal = stripQuotes(itemMatch[1].trim())
+						if (itemVal) listItems.push(itemVal)
+						i = j
+					}
+					if (listItems.length > 0) allowedTools = listItems
+					continue
+				}
 				let val
 				if (rawVal === '>' || rawVal === '>-' || rawVal === '|' || rawVal === '|-') {
 					const blockLines = []
@@ -120,6 +162,11 @@ export function parseSkillMarkdown(rawText, fallbackId = '') {
 				}
 				if (key === 'name' && val) name = val
 				else if (key === 'description' && val) description = val
+				else if (key === 'license' && val) license = val
+				else if (key === 'compatibility' && val) compatibility = val
+				else if ((key === 'allowed-tools' || key === 'allowedtools') && val) {
+					allowedTools = parseAllowedToolsValue(val)
+				}
 			}
 			body = text.slice(closeEnd)
 		}
@@ -143,7 +190,37 @@ export function parseSkillMarkdown(rawText, fallbackId = '') {
 		}
 	}
 
-	return { name: name || fallbackId, description, body }
+	const result = { name: name || fallbackId, description, body }
+	if (license) result.license = license
+	if (compatibility) result.compatibility = compatibility
+	if (allowedTools.length > 0) result.allowedTools = allowedTools
+	if (metadata) result.metadata = metadata
+	return result
+}
+
+function parseAllowedToolsValue(raw) {
+	const text = String(raw || '').trim()
+	if (!text) return []
+	if (text.startsWith('[') && text.endsWith(']')) {
+		return text.slice(1, -1).split(',').map((s) => stripQuotes(s.trim())).filter(Boolean)
+	}
+	return text.split(/[\s,]+/).map((s) => stripQuotes(s.trim())).filter(Boolean)
+}
+
+/** 探测技能目录下的可选辅助子目录（scripts / references / assets）。 */
+export function probeSkillResources(dirPath) {
+	const hasSubdir = (sub) => {
+		try {
+			return statSync(join(dirPath, sub)).isDirectory()
+		} catch {
+			return false
+		}
+	}
+	return {
+		hasScripts: hasSubdir('scripts'),
+		hasReferences: hasSubdir('references'),
+		hasAssets: hasSubdir('assets'),
+	}
 }
 
 function stripQuotes(text) {
@@ -202,6 +279,10 @@ function readParsedSkillCached(filePath, id) {
 			name: parsed.name,
 			description: parsed.description,
 			body: parsed.body,
+			...(parsed.license ? { license: parsed.license } : {}),
+			...(parsed.compatibility ? { compatibility: parsed.compatibility } : {}),
+			...(parsed.allowedTools ? { allowedTools: parsed.allowedTools } : {}),
+			...(parsed.metadata ? { metadata: parsed.metadata } : {}),
 		}
 		if (skillFileCache.size >= SKILL_CACHE_MAX) {
 			const oldest = skillFileCache.keys().next().value
@@ -230,6 +311,11 @@ function readSkillById(skillsDir, id, scope) {
 		dirPath,
 		filePath,
 		body: parsed.body,
+		resources: probeSkillResources(dirPath),
+		...(parsed.license ? { license: parsed.license } : {}),
+		...(parsed.compatibility ? { compatibility: parsed.compatibility } : {}),
+		...(parsed.allowedTools ? { allowedTools: parsed.allowedTools } : {}),
+		...(parsed.metadata ? { metadata: parsed.metadata } : {}),
 	}
 }
 
@@ -260,6 +346,11 @@ function scanSingleSkillsDir(skillsDir, scope) {
 			dirPath,
 			filePath,
 			body: parsed.body,
+			resources: probeSkillResources(dirPath),
+			...(parsed.license ? { license: parsed.license } : {}),
+			...(parsed.compatibility ? { compatibility: parsed.compatibility } : {}),
+			...(parsed.allowedTools ? { allowedTools: parsed.allowedTools } : {}),
+			...(parsed.metadata ? { metadata: parsed.metadata } : {}),
 		})
 	}
 	return found
@@ -375,7 +466,7 @@ export function createSkillsIndex(skillDirs) {
 }
 
 /**
- * 将解析后的技能内容拼装为注入子智能体 `persona` 的提示词区块。
+ * 将解析后的技能内容拼装为注入子智能体 `persona` 的提示词区块（内联模式）。
  *
  * @param resolved - `resolveSkillsContent` 返回的 `resolved` 数组。
  */
@@ -394,6 +485,35 @@ export function formatSkillsPromptSection(resolved) {
 		if (skill.body) {
 			parts.push('', skill.body)
 		}
+	}
+	return parts.join('\n')
+}
+
+/**
+ * 将解析后的技能元数据拼装为渐进式按需加载目录（不内联正文，节省上下文 token）。
+ *
+ * @param resolved - `resolveSkillsContent` 返回的 `resolved` 数组。
+ */
+export function formatSkillsCatalogSection(resolved) {
+	if (!Array.isArray(resolved) || resolved.length === 0) return ''
+	const parts = [
+		'# 可用技能目录（渐进式按需加载）',
+		'以下为当前预设已授权的技能元数据。需要详细操作步骤时，请调用 `load_preset_skill({ skill_id })` 读取对应技能正文，不要猜测未加载的规范细节。',
+	]
+	for (const skill of resolved) {
+		const metaBits = []
+		if (skill.compatibility) metaBits.push(`兼容：${skill.compatibility}`)
+		const res = skill.resources
+		if (res && typeof res === 'object') {
+			const dirs = []
+			if (res.hasScripts) dirs.push('scripts')
+			if (res.hasReferences) dirs.push('references')
+			if (res.hasAssets) dirs.push('assets')
+			if (dirs.length > 0) metaBits.push(`资源目录：${dirs.join('/')}`)
+		}
+		const desc = skill.description ? `：${skill.description}` : ''
+		const suffix = metaBits.length > 0 ? `（${metaBits.join('；')}）` : ''
+		parts.push(`- \`${skill.id}\`｜${skill.name}${desc}${suffix}`)
 	}
 	return parts.join('\n')
 }

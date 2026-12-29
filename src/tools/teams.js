@@ -4,7 +4,7 @@
  * @module
  */
 
-import { compileTeamDispatchPlan, diagnoseTeamHealth, TEAM_MODES, validateTeam } from '../teams.js'
+import { compileTeamDispatchPlan, computePresetSourceHash, diagnoseTeamHealth, TEAM_MODES, validateHandoffFiles, validateTeam } from '../teams.js'
 import { dispatchSingleActivation } from '../utils.js'
 import { asPresetReader } from './presets.js'
 import { compileDispatchTask } from './dispatch.js'
@@ -16,9 +16,17 @@ const MEMBER_FIELD_ALIASES = {
 	reasoning_effort: 'reasoningEffort',
 	runtime_context: 'runtimeContext',
 	persona_mode: 'personaMode',
+	skills_mode: 'skillsMode',
+	mcp_mode: 'mcpMode',
+	time_context: 'timeContext',
+	subagent_control: 'subagentControl',
+	load_project_instructions: 'loadProjectInstructions',
+	timeout_ms: 'timeoutMs',
 	extra_plugins: 'extraPlugins',
 	role_in_team: 'roleInTeam',
+	write_scopes: 'writeScopes',
 	source_preset_id: 'sourcePresetId',
+	source_preset_hash: 'sourcePresetHash',
 }
 
 function snapshotPresetToMember(preset) {
@@ -30,11 +38,19 @@ function snapshotPresetToMember(preset) {
 	if (preset.model !== undefined) out.model = preset.model
 	if (preset.reasoningEffort !== undefined) out.reasoningEffort = preset.reasoningEffort
 	if (Array.isArray(preset.skills)) out.skills = preset.skills.slice()
+	if (preset.skillsMode !== undefined) out.skillsMode = preset.skillsMode
 	if (Array.isArray(preset.mcp)) out.mcp = preset.mcp.slice()
+	if (preset.mcpMode !== undefined) out.mcpMode = preset.mcpMode
 	if (preset.runtimeContext !== undefined) out.runtimeContext = preset.runtimeContext
 	if (preset.personaMode !== undefined) out.personaMode = preset.personaMode
+	if (preset.compaction !== undefined) out.compaction = preset.compaction
+	if (preset.timeContext !== undefined) out.timeContext = preset.timeContext
+	if (preset.subagentControl !== undefined) out.subagentControl = preset.subagentControl
+	if (preset.loadProjectInstructions !== undefined) out.loadProjectInstructions = preset.loadProjectInstructions
+	if (preset.timeoutMs !== undefined) out.timeoutMs = preset.timeoutMs
 	if (preset.enabled !== undefined) out.enabled = preset.enabled
 	if (Array.isArray(preset.extraPlugins)) out.extraPlugins = structuredClone(preset.extraPlugins)
+	out.sourcePresetHash = computePresetSourceHash(preset)
 	return out
 }
 
@@ -79,9 +95,11 @@ function normalizeTeamMemberInput(raw, presetById) {
  * 自动为每位成员注入队内角色与队友名单边界，复用原生 `subagents.startActivation`，
  * 直接融入 DSH 原生子智能体树与「智能体团队（Agent Teams）」。
  */
-export function buildDispatchTeamTool(ctx, teamsOrGetter, presetsOrGetter, telemetry, registrar) {
+export function buildDispatchTeamTool(ctx, teamsOrGetter, presetsOrGetter, telemetry, registrar, extraOptions = {}) {
 	const readTeams = asPresetReader(teamsOrGetter)
 	const readPresets = asPresetReader(presetsOrGetter)
+	const sessionBindings = extraOptions?.sessionBindings ?? null
+	const onChildLaunched = typeof extraOptions?.onChildLaunched === 'function' ? extraOptions.onChildLaunched : null
 	return {
 		name: 'dispatch_preset_team',
 		description:
@@ -104,6 +122,11 @@ export function buildDispatchTeamTool(ctx, teamsOrGetter, presetsOrGetter, telem
 			handoff_summary: {
 				type: 'string',
 				description: '上一阶段汇总结论或改动清单。',
+			},
+			handoff_files: {
+				type: 'array',
+				items: { type: 'string' },
+				description: '上游交接参考文件清单（引导成员直接读取文件，避免依赖长文本传话）。',
 			},
 			member_tasks: {
 				type: 'object',
@@ -135,11 +158,45 @@ export function buildDispatchTeamTool(ctx, teamsOrGetter, presetsOrGetter, telem
 			render: (_args, value) => [{ type: 'text', text: JSON.stringify(value) }],
 		},
 		isConcurrencySafe: () => true,
+		presentCall(args) {
+			if (!args || typeof args !== 'object') return undefined
+			const teamId = typeof args.team_id === 'string' ? args.team_id.trim() : ''
+			const tags = []
+			if (Number.isInteger(args.stage) && args.stage >= 1) tags.push(`阶段 ${args.stage}`)
+			if (args.dry_run === true) tags.push('预览')
+			const firstLine = typeof args.goal === 'string'
+				? args.goal.replace(/\r/g, '').split('\n').map((s) => s.trim()).find(Boolean) || ''
+				: ''
+			const snippet = firstLine.length > 52 ? `${firstLine.slice(0, 49)}...` : firstLine
+			const tagStr = tags.length > 0 ? `（${tags.join(' · ')}）` : ''
+			const title = teamId
+				? `派发团队 ${teamId}${tagStr}${snippet ? '：' + snippet : ''}`
+				: `派发团队${tagStr}${snippet ? '：' + snippet : ''}`
+			const rawInput = {}
+			if (teamId) rawInput.team_id = teamId
+			if (args.stage !== undefined) rawInput.stage = args.stage
+			if (args.dry_run === true) rawInput.dry_run = true
+			if (Array.isArray(args.handoff_files) && args.handoff_files.length > 0) rawInput.handoff_files = args.handoff_files
+			return {
+				card: 'generic',
+				kind: 'execute',
+				title,
+				...(Object.keys(rawInput).length > 0 ? { rawInput } : {}),
+			}
+		},
 		async execute(args, exec) {
 			const teamId = typeof args.team_id === 'string' ? args.team_id.trim() : ''
 			const goal = typeof args.goal === 'string' ? args.goal.trim() : ''
 			if (teamId === '') return { ok: false, code: 'invalid_team_id', message: 'team_id 不能为空。' }
 			if (goal === '') return { ok: false, code: 'invalid_goal', message: 'goal 不能只包含空白，请写清团队总目标。' }
+			let handoffFiles
+			if (args.handoff_files !== undefined) {
+				const checkedFiles = validateHandoffFiles(args.handoff_files)
+				if (!checkedFiles.ok) {
+					return { ok: false, code: 'invalid_handoff_files', message: checkedFiles.message }
+				}
+				handoffFiles = checkedFiles.value
+			}
 			const team = readTeams().find((t) => t.id === teamId)
 			if (!team) {
 				return { ok: false, code: 'team_not_found', message: `没有找到预设团队 ${JSON.stringify(teamId)}，可调用 manage_preset_teams(action="list") 查看全部团队。` }
@@ -148,31 +205,27 @@ export function buildDispatchTeamTool(ctx, teamsOrGetter, presetsOrGetter, telem
 				return { ok: false, code: 'team_disabled', message: `预设团队 ${JSON.stringify(teamId)} 已停用，请先启用后再派发。` }
 			}
 			const hasLegacyRef = (team.members || []).some((m) => typeof m.systemPrompt !== 'string' || m.systemPrompt.trim() === '')
+			const planOptions = {
+				goal,
+				stage: args.stage,
+				handoffSummary: args.handoff_summary,
+				...(handoffFiles ? { handoffFiles } : {}),
+				memberTasks: args.member_tasks,
+				files: args.files,
+				acceptanceCriteria: args.acceptance_criteria,
+				vars: args.vars,
+			}
 			const plan = hasLegacyRef
-				? compileTeamDispatchPlan(team, readPresets(), {
-					goal,
-					stage: args.stage,
-					handoffSummary: args.handoff_summary,
-					memberTasks: args.member_tasks,
-					files: args.files,
-					acceptanceCriteria: args.acceptance_criteria,
-					vars: args.vars,
-				})
-				: compileTeamDispatchPlan(team, {
-					goal,
-					stage: args.stage,
-					handoffSummary: args.handoff_summary,
-					memberTasks: args.member_tasks,
-					files: args.files,
-					acceptanceCriteria: args.acceptance_criteria,
-					vars: args.vars,
-				})
+				? compileTeamDispatchPlan(team, readPresets(), planOptions)
+				: compileTeamDispatchPlan(team, planOptions)
 			if (!plan.ok) return plan
 			if (args.dry_run === true) {
+				const warnings = Array.isArray(plan.warnings) ? plan.warnings : []
 				return {
 					...plan,
+					warnings,
 					dry_run: true,
-					message: `预览完成：团队「${team.name}」本波次将并行派发 ${plan.targetDispatches.length} 名成员（共 ${plan.totalWaves} 波）。`,
+					message: `预览完成：团队「${team.name}」本波次将并行派发 ${plan.targetDispatches.length} 名成员（共 ${plan.totalWaves} 波）${warnings.length > 0 ? `；检测到 ${warnings.length} 条并行写冲突告警` : ''}。`,
 				}
 			}
 
@@ -186,7 +239,7 @@ export function buildDispatchTeamTool(ctx, teamsOrGetter, presetsOrGetter, telem
 					files: item.files,
 					acceptance_criteria: item.acceptance_criteria,
 					vars: item.vars,
-				})
+				}, { parentAgent: exec?.agent })
 				if (!compiled.ok) {
 					return {
 						memberId: item.memberId,
@@ -200,6 +253,9 @@ export function buildDispatchTeamTool(ctx, teamsOrGetter, presetsOrGetter, telem
 					exec,
 					taskPreview: item.task_scope,
 					registrar,
+					sessionBindings,
+					onChildLaunched,
+					isTeamMember: true,
 				})
 				return {
 					memberId: item.memberId,
@@ -273,6 +329,8 @@ export function buildManageTeamsTool(teamsOrGetter, writeTeams, presetsOrGetter)
 						reasoning_effort: { type: 'string' },
 						reasoningEffort: { type: 'string' },
 						skills: { type: 'array', items: { type: 'string' } },
+						skills_mode: { type: 'string' },
+						skillsMode: { type: 'string' },
 						mcp: { type: 'array', items: { type: 'string' } },
 						runtime_context: { type: 'string' },
 						runtimeContext: { type: 'string' },
@@ -283,6 +341,10 @@ export function buildManageTeamsTool(teamsOrGetter, writeTeams, presetsOrGetter)
 						extraPlugins: { type: 'array', items: { type: 'object' } },
 						source_preset_id: { type: 'string' },
 						sourcePresetId: { type: 'string' },
+						source_preset_hash: { type: 'string' },
+						sourcePresetHash: { type: 'string' },
+						write_scopes: { type: 'array', items: { type: 'string' } },
+						writeScopes: { type: 'array', items: { type: 'string' } },
 						from_preset_id: { type: 'string' },
 						stage: { type: 'number' },
 						alias: { type: 'string' },

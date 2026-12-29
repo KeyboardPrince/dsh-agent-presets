@@ -36,14 +36,23 @@ export async function runPresetPlayground(ctx, req, allPresets = [], options = {
 			mcp: undefined,
 		}
 		: draft
+	const agents = typeof ctx?.agents?.list === 'function' ? ctx.agents.list() : []
+	const rootAgent = agents.find((a) => a && a.session?.header?.origin !== 'subagent')
 	const compiled = compileDispatchTask(effectiveDraft, {
 		task_scope: taskScope,
 		context: req.context,
 		vars: req.vars,
 		task_label: `${draft.name}（Playground 试跑）`,
-	})
+	}, { parentAgent: rootAgent })
 	if (!compiled.ok) throw new Error(compiled.message)
-	const plugins = buildPresetPlugins(effectiveDraft, { resolveSkills: options.resolveSkills })
+	const renderedDraft = typeof compiled.renderedSystemPrompt === 'string' && compiled.renderedSystemPrompt !== (effectiveDraft.systemPrompt ?? '')
+		? { ...effectiveDraft, systemPrompt: compiled.renderedSystemPrompt }
+		: effectiveDraft
+	const plugins = buildPresetPlugins(renderedDraft, {
+		resolveSkills: options.resolveSkills,
+		dsh04: options.dsh04 === true,
+		runtimeSettings: options.runtimeSettings,
+	})
 	const lint = lintPreset(draft, { allPresets })
 	const preview = {
 		label: compiled.label,
@@ -58,8 +67,6 @@ export async function runPresetPlayground(ctx, req, allPresets = [], options = {
 	if (req.live !== true) {
 		return { mode: 'preview', preview }
 	}
-	const agents = typeof ctx?.agents?.list === 'function' ? ctx.agents.list() : []
-	const rootAgent = agents.find((a) => a && a.session?.header?.origin !== 'subagent')
 	if (!rootAgent || typeof ctx?.subagents?.startActivation !== 'function' || typeof ctx?.agentPresets?.register !== 'function') {
 		return {
 			mode: 'preview',

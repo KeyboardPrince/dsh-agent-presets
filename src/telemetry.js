@@ -35,7 +35,7 @@ export function createTelemetry(options = {}) {
 	const asyncWrite = options.asyncWrite === true
 
 	let records = []
-	/** @type {Map<string, { dispatches: number, successCount: number, errorCount: number, totalDurationMs: number, lastUsedMs: number, lastUsedAt: string | null, recentRuns: Array<object> }>} */
+	/** @type {Map<string, { dispatches: number, successCount: number, errorCount: number, totalDurationMs: number, lastUsedMs: number, lastUsedAt: string | null, recentRuns: Array<object>, settled: number, completed: number, stopReasons: Record<string, number>, effortDowngraded: number, totalRunDurationMs: number, reworkTurns: number }>} */
 	let buckets = new Map()
 	/** @type {Map<string, { dispatches: number, successCount: number, errorCount: number, totalDurationMs: number, lastUsedMs: number, lastUsedAt: string | null }>} */
 	let teamBuckets = new Map()
@@ -46,8 +46,8 @@ export function createTelemetry(options = {}) {
 	let writeChain = Promise.resolve()
 	let writeGeneration = 0
 
-	function addToBucket(item) {
-		let bucket = buckets.get(item.presetId)
+	function getOrCreateBucket(presetId) {
+		let bucket = buckets.get(presetId)
 		if (!bucket) {
 			bucket = {
 				dispatches: 0,
@@ -57,12 +57,24 @@ export function createTelemetry(options = {}) {
 				lastUsedMs: 0,
 				lastUsedAt: null,
 				recentRuns: [],
+				settled: 0,
+				completed: 0,
+				stopReasons: {},
+				effortDowngraded: 0,
+				totalRunDurationMs: 0,
+				reworkTurns: 0,
 			}
-			buckets.set(item.presetId, bucket)
+			buckets.set(presetId, bucket)
 		}
+		return bucket
+	}
+
+	function addToBucket(item) {
+		const bucket = getOrCreateBucket(item.presetId)
 		bucket.dispatches += 1
 		if (item.status === 'failed') bucket.errorCount += 1
 		else bucket.successCount += 1
+		if (item.effortDowngraded === true) bucket.effortDowngraded += 1
 		bucket.totalDurationMs += item.durationMs || 0
 		if (item.ts >= bucket.lastUsedMs) {
 			bucket.lastUsedMs = item.ts
@@ -78,6 +90,25 @@ export function createTelemetry(options = {}) {
 			runs[3] = runs[4]
 			runs[4] = item
 		}
+	}
+
+	function addSettlementToBucket(item) {
+		const bucket = getOrCreateBucket(item.presetId)
+		bucket.settled += 1
+		const reason = typeof item.stopReason === 'string' && item.stopReason ? item.stopReason : 'error'
+		if (reason === 'completed') bucket.completed += 1
+		bucket.stopReasons[reason] = (bucket.stopReasons[reason] || 0) + 1
+		if (item.effortDowngraded === true) bucket.effortDowngraded += 1
+		bucket.totalRunDurationMs += item.runDurationMs || 0
+		if (item.ts >= bucket.lastUsedMs) {
+			bucket.lastUsedMs = item.ts
+			bucket.lastUsedAt = null
+		}
+	}
+
+	function addReworkToBucket(item) {
+		const bucket = getOrCreateBucket(item.presetId)
+		bucket.reworkTurns += 1
 	}
 
 	function addToTeamBucket(item) {
@@ -100,8 +131,11 @@ export function createTelemetry(options = {}) {
 		buckets = new Map()
 		teamBuckets = new Map()
 		for (let i = 0; i < records.length; i++) {
-			if (records[i].kind === 'team') addToTeamBucket(records[i])
-			else addToBucket(records[i])
+			const r = records[i]
+			if (r.kind === 'team') addToTeamBucket(r)
+			else if (r.kind === 'settlement') addSettlementToBucket(r)
+			else if (r.kind === 'rework') addReworkToBucket(r)
+			else addToBucket(r)
 		}
 	}
 
@@ -186,6 +220,20 @@ export function createTelemetry(options = {}) {
 		} catch { /* ignore telemetry disk errors */ }
 	}
 
+	function persistLine(entry) {
+		if (!filePath) return
+		const line = JSON.stringify(entry) + '\n'
+		if (asyncWrite) {
+			pendingLines.push(line)
+			scheduleAsyncFlush()
+		} else {
+			try {
+				ensureDirOnceSync()
+				appendFileSync(filePath, line, 'utf8')
+			} catch { /* ignore */ }
+		}
+	}
+
 	/** 记录一条派发事件（静默容错，绝不影响主派发流程）。 */
 	function record(event) {
 		if (!event || typeof event.presetId !== 'string' || event.presetId === '') return
@@ -198,6 +246,7 @@ export function createTelemetry(options = {}) {
 			...(typeof event.model === 'string' && event.model ? { model: event.model } : {}),
 			...(typeof event.errorCode === 'string' && event.errorCode ? { errorCode: event.errorCode } : {}),
 			...(typeof event.taskPreview === 'string' && event.taskPreview ? { taskPreview: event.taskPreview.slice(0, 140) } : {}),
+			...(event.effortDowngraded === true ? { effortDowngraded: true } : {}),
 		}
 		records.push(entry)
 		version++
@@ -209,18 +258,56 @@ export function createTelemetry(options = {}) {
 			return
 		}
 		addToBucket(entry)
-		if (filePath) {
-			const line = JSON.stringify(entry) + '\n'
-			if (asyncWrite) {
-				pendingLines.push(line)
-				scheduleAsyncFlush()
-			} else {
-				try {
-					ensureDirOnceSync()
-					appendFileSync(filePath, line, 'utf8')
-				} catch { /* ignore */ }
-			}
+		persistLine(entry)
+	}
+
+	/** 记录一次子智能体真实终态结算（B5：`activation.result` resolve/reject 后写入）。 */
+	function recordSettlement(event) {
+		if (!event || typeof event.presetId !== 'string' || event.presetId === '') return
+		const stopReason = typeof event.stopReason === 'string' && event.stopReason.trim() !== ''
+			? event.stopReason.trim().slice(0, 40)
+			: 'error'
+		const entry = {
+			kind: 'settlement',
+			ts: isValidTs(event.ts) ? event.ts : now(),
+			presetId: event.presetId,
+			stopReason,
+			runDurationMs: Number.isFinite(event.runDurationMs) ? Math.max(0, Math.round(event.runDurationMs)) : 0,
+			...(typeof event.childSessionId === 'string' && event.childSessionId ? { childSessionId: event.childSessionId.slice(0, 120) } : {}),
+			...(event.effortDowngraded === true ? { effortDowngraded: true } : {}),
+			...(event.timedOut === true ? { timedOut: true } : {}),
 		}
+		records.push(entry)
+		version++
+		if (records.length >= Math.ceil(maxRecords * 1.2)) {
+			records = records.slice(-maxRecords)
+			rebuildBuckets()
+			compactOnDisk()
+			return
+		}
+		addSettlementToBucket(entry)
+		persistLine(entry)
+	}
+
+	/** 记录一次返工轮次（B5：已结束过的子会话再次触发 `subagent/end`）。 */
+	function recordRework(event) {
+		if (!event || typeof event.presetId !== 'string' || event.presetId === '') return
+		const entry = {
+			kind: 'rework',
+			ts: isValidTs(event.ts) ? event.ts : now(),
+			presetId: event.presetId,
+			...(typeof event.childSessionId === 'string' && event.childSessionId ? { childSessionId: event.childSessionId.slice(0, 120) } : {}),
+		}
+		records.push(entry)
+		version++
+		if (records.length >= Math.ceil(maxRecords * 1.2)) {
+			records = records.slice(-maxRecords)
+			rebuildBuckets()
+			compactOnDisk()
+			return
+		}
+		addReworkToBucket(entry)
+		persistLine(entry)
 	}
 
 	/** 记录一条团队派发事件（与预设记录共用 _telemetry.jsonl）。 */
@@ -280,12 +367,22 @@ export function createTelemetry(options = {}) {
 				b.lastUsedAt = new Date(b.lastUsedMs).toISOString()
 			}
 			const dispatches = b.dispatches
+			const launchSuccessRate = dispatches > 0 ? Math.round((b.successCount / dispatches) * 100) : null
+			const completionRate = b.settled > 0 ? Math.round((b.completed / b.settled) * 100) : null
 			return {
 				dispatches,
 				successCount: b.successCount,
 				errorCount: b.errorCount,
-				successRate: dispatches > 0 ? Math.round((b.successCount / dispatches) * 100) : null,
+				successRate: launchSuccessRate,
+				launchSuccessRate,
+				completionRate,
+				completed: b.completed,
+				settled: b.settled,
+				stopReasons: { ...b.stopReasons },
+				effortDowngraded: b.effortDowngraded,
 				avgDurationMs: dispatches > 0 ? Math.round(b.totalDurationMs / dispatches) : 0,
+				avgRunDurationMs: b.settled > 0 ? Math.round(b.totalRunDurationMs / b.settled) : 0,
+				reworkTurns: b.reworkTurns,
 				lastUsedAt: b.lastUsedAt,
 				stale: dispatches > 0 && (currentMs - b.lastUsedMs) > STALE_DAYS_MS,
 				recentRuns: b.recentRuns.slice().reverse(),
@@ -301,7 +398,15 @@ export function createTelemetry(options = {}) {
 					successCount: 0,
 					errorCount: 0,
 					successRate: null,
+					launchSuccessRate: null,
+					completionRate: null,
+					completed: 0,
+					settled: 0,
+					stopReasons: {},
+					effortDowngraded: 0,
 					avgDurationMs: 0,
+					avgRunDurationMs: 0,
+					reworkTurns: 0,
 					lastUsedAt: null,
 					stale: false,
 					recentRuns: [],
@@ -325,6 +430,8 @@ export function createTelemetry(options = {}) {
 
 	return {
 		record,
+		recordSettlement,
+		recordRework,
 		getStatsMap,
 		getDispatchCount: (presetId) => buckets.get(presetId)?.dispatches ?? 0,
 		getVersion: () => version,
@@ -332,7 +439,7 @@ export function createTelemetry(options = {}) {
 		getTeamSummary,
 		flushSync,
 		getRecentRuns: (presetId, limit = 10) =>
-			records.filter((r) => r.presetId === presetId).slice(-limit).reverse(),
+			records.filter((r) => !r.kind && r.presetId === presetId).slice(-limit).reverse(),
 		clear,
 		count: () => records.length,
 	}

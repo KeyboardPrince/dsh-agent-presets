@@ -33,6 +33,47 @@ const RUNTIME_CONTEXT_SET = new Set(RUNTIME_CONTEXT_MODES)
 export const PERSONA_MODES = ['complete', 'append']
 const PERSONA_MODE_SET = new Set(PERSONA_MODES)
 
+/** 允许的预设级自动压缩覆盖：省略跟随全局，auto 开启，off 关闭整组。 */
+export const COMPACTION_MODES = ['auto', 'off']
+const COMPACTION_MODE_SET = new Set(COMPACTION_MODES)
+
+/** 允许的项目指令（AGENTS.md / CLAUDE.md）加载模式。 */
+export const LOAD_INSTRUCTION_MODES = ['auto', true, false]
+
+/** 允许的 Skills 注入模式：inline（默认内联全文）或 progressive（仅注入元数据目录并挂载 load_preset_skill）。 */
+export const SKILLS_MODES = ['inline', 'progressive']
+const SKILLS_MODE_SET = new Set(SKILLS_MODES)
+
+/** 允许的 MCP 权限模式：unrestricted 不限制（老配置兼容默认），none 全部禁用，allowlist 仅白名单。 */
+export const MCP_MODES = ['unrestricted', 'none', 'allowlist']
+const MCP_MODE_SET = new Set(MCP_MODES)
+
+/** 自动压缩触发比例合法区间（M8：0.50～0.90，步进 0.05，默认 0.90）。 */
+export const MIN_COMPACTION_THRESHOLD_RATIO = 0.5
+export const MAX_COMPACTION_THRESHOLD_RATIO = 0.9
+export const DEFAULT_COMPACTION_THRESHOLD_RATIO = 0.9
+export const COMPACTION_THRESHOLD_STEP = 0.05
+
+/** 运行中超时上限（毫秒，1 小时）。 */
+export const MAX_TIMEOUT_MS = 3_600_000
+
+/**
+ * 校验全局自动压缩触发比例（M8：有限数值且严格在 [0.50, 0.90] 内）。
+ *
+ * @param raw - 输入值。
+ * @returns `{ ok: true, value: number }` 或 `{ ok: false, message: string }`。
+ */
+export function validateCompactionThresholdRatio(raw) {
+	if (typeof raw !== 'number' || !Number.isFinite(raw)) {
+		return { ok: false, message: 'compactionThresholdRatio 必须是有限数字' }
+	}
+	if (raw < MIN_COMPACTION_THRESHOLD_RATIO || raw > MAX_COMPACTION_THRESHOLD_RATIO) {
+		return { ok: false, message: `compactionThresholdRatio 必须在 ${MIN_COMPACTION_THRESHOLD_RATIO.toFixed(2)}～${MAX_COMPACTION_THRESHOLD_RATIO.toFixed(2)} 之间` }
+	}
+	const rounded = Math.round(raw * 100) / 100
+	return { ok: true, value: rounded }
+}
+
 /** 单个标签合法长度上限。 */
 const MAX_TAG_LENGTH = 32
 
@@ -46,7 +87,9 @@ const ALLOWED_PRESET_KEYS_LIST = [
 	'id', 'name', 'description', 'systemPrompt',
 	'model', 'reasoningEffort', 'tools', 'enabled',
 	'runtimeContext', 'personaMode', 'tags',
-	'mcp', 'skills', 'extraPlugins', 'pinned',
+	'mcp', 'mcpMode', 'skills', 'skillsMode', 'extraPlugins', 'pinned',
+	'compaction', 'timeContext', 'subagentControl',
+	'loadProjectInstructions', 'timeoutMs',
 ]
 const ALLOWED_PRESET_KEYS = new Set(ALLOWED_PRESET_KEYS_LIST)
 const LEGACY_PRESET_KEYS = new Set(['outputContract'])
@@ -235,6 +278,16 @@ export function validatePreset(raw, seen) {
 		}
 	}
 
+	// skillsMode：可选，'inline' | 'progressive'（省略维持 'inline' 默认内联行为）。
+	let skillsMode
+	if (raw.skillsMode !== undefined && raw.skillsMode !== null && raw.skillsMode !== '') {
+		if (typeof raw.skillsMode !== 'string' || !SKILLS_MODE_SET.has(raw.skillsMode)) {
+			issues.push({ message: `预设 skillsMode 必须是 ${SKILLS_MODES.join(' / ')} 之一` })
+		} else {
+			skillsMode = raw.skillsMode
+		}
+	}
+
 	// extraPlugins：可选，高级透传的额外 DSH 插件行数组。
 	let extraPlugins
 	if (raw.extraPlugins !== undefined && raw.extraPlugins !== null) {
@@ -270,6 +323,67 @@ export function validatePreset(raw, seen) {
 				cleaned.push(cleanRow)
 			}
 			if (cleaned.length > 0) extraPlugins = cleaned
+		}
+	}
+
+	// mcpMode：可选，'unrestricted' | 'none' | 'allowlist'（省略保持老配置兼容语义）。
+	let mcpMode
+	if (raw.mcpMode !== undefined && raw.mcpMode !== null && raw.mcpMode !== '') {
+		if (typeof raw.mcpMode !== 'string' || !MCP_MODE_SET.has(raw.mcpMode)) {
+			issues.push({ message: `预设 mcpMode 必须是 ${MCP_MODES.join(' / ')} 之一` })
+		} else {
+			mcpMode = raw.mcpMode
+		}
+	}
+
+	// compaction：可选，'auto' | 'off'（省略跟随全局 compactionEnabled）。
+	let compaction
+	if (raw.compaction !== undefined && raw.compaction !== null && raw.compaction !== '') {
+		if (typeof raw.compaction !== 'string' || !COMPACTION_MODE_SET.has(raw.compaction)) {
+			issues.push({ message: `预设 compaction 必须是 ${COMPACTION_MODES.join(' / ')} 之一` })
+		} else {
+			compaction = raw.compaction
+		}
+	}
+
+	// timeContext：可选布尔（省略跟随全局 timeContextEnabled）。
+	let timeContext
+	if (raw.timeContext !== undefined && raw.timeContext !== null) {
+		if (typeof raw.timeContext !== 'boolean') {
+			issues.push({ message: '预设 timeContext 必须是布尔值' })
+		} else {
+			timeContext = raw.timeContext
+		}
+	}
+
+	// subagentControl：可选布尔（省略时 solo 关、团队派发开）。
+	let subagentControl
+	if (raw.subagentControl !== undefined && raw.subagentControl !== null) {
+		if (typeof raw.subagentControl !== 'boolean') {
+			issues.push({ message: '预设 subagentControl 必须是布尔值' })
+		} else {
+			subagentControl = raw.subagentControl
+		}
+	}
+
+	// loadProjectInstructions：可选，'auto' | true | false（省略按 'auto'）。
+	let loadProjectInstructions
+	if (raw.loadProjectInstructions !== undefined && raw.loadProjectInstructions !== null && raw.loadProjectInstructions !== '') {
+		if (raw.loadProjectInstructions === 'auto' || raw.loadProjectInstructions === true || raw.loadProjectInstructions === false) {
+			loadProjectInstructions = raw.loadProjectInstructions
+		} else {
+			issues.push({ message: '预设 loadProjectInstructions 必须是 "auto" / true / false 之一' })
+		}
+	}
+
+	// timeoutMs：可选正整数毫秒，上限 MAX_TIMEOUT_MS（3600000）。
+	let timeoutMs
+	if (raw.timeoutMs !== undefined && raw.timeoutMs !== null && raw.timeoutMs !== '') {
+		const num = Number(raw.timeoutMs)
+		if (!Number.isInteger(num) || num <= 0 || num > MAX_TIMEOUT_MS) {
+			issues.push({ message: `预设 timeoutMs 必须是 1～${MAX_TIMEOUT_MS} 之间的正整数毫秒` })
+		} else {
+			timeoutMs = num
 		}
 	}
 
@@ -313,8 +427,15 @@ export function validatePreset(raw, seen) {
 	if (personaMode !== undefined) value.personaMode = personaMode
 	if (tags !== undefined) value.tags = tags
 	if (mcp !== undefined) value.mcp = mcp
+	if (mcpMode !== undefined) value.mcpMode = mcpMode
 	if (skills !== undefined) value.skills = skills
+	if (skillsMode !== undefined) value.skillsMode = skillsMode
 	if (extraPlugins !== undefined) value.extraPlugins = extraPlugins
+	if (compaction !== undefined) value.compaction = compaction
+	if (timeContext !== undefined) value.timeContext = timeContext
+	if (subagentControl !== undefined) value.subagentControl = subagentControl
+	if (loadProjectInstructions !== undefined) value.loadProjectInstructions = loadProjectInstructions
+	if (timeoutMs !== undefined) value.timeoutMs = timeoutMs
 	if (pinned === true) value.pinned = true
 	return { value }
 }

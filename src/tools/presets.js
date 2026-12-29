@@ -4,7 +4,7 @@
  * @module
  */
 
-import { KNOWN_TOOLS, PERSONA_MODES, RUNTIME_CONTEXT_MODES, validateConfig } from '../config.js'
+import { KNOWN_TOOLS, PERSONA_MODES, RUNTIME_CONTEXT_MODES, SKILLS_MODES, validateConfig } from '../config.js'
 import { lintPreset } from '../linter.js'
 import { extractTemplateVars } from '../template.js'
 import { classifyToolCapabilities } from '../tools-map.js'
@@ -34,6 +34,7 @@ export function summarizePreset(preset, meta, stats) {
 	if (Array.isArray(preset.tags) && preset.tags.length > 0) summary.tags = preset.tags
 	if (Array.isArray(preset.mcp) && preset.mcp.length > 0) summary.mcp = preset.mcp
 	if (Array.isArray(preset.skills) && preset.skills.length > 0) summary.skills = preset.skills
+	if (preset.skillsMode) summary.skills_mode = preset.skillsMode
 	if (Array.isArray(preset.extraPlugins) && preset.extraPlugins.length > 0) summary.extra_plugins = preset.extraPlugins
 	const vars = extractTemplateVars(preset.systemPrompt || '')
 	if (vars.length > 0) summary.variables = vars
@@ -229,6 +230,11 @@ export function buildSavePresetTool(writePresets) {
 				items: { type: 'string' },
 				description: '本地技能 ID 数组（.dsh/skills/<id>/SKILL.md）；[] 清空。',
 			},
+			skills_mode: {
+				type: 'string',
+				enum: SKILLS_MODES,
+				description: '技能加载模式：inline（默认内联全文）或 progressive（渐进式按需调 load_preset_skill）。',
+			},
 			extra_plugins: {
 				type: 'array',
 				items: {
@@ -320,6 +326,10 @@ export function buildSavePresetTool(writePresets) {
 					const nextSkills = args.skills !== undefined ? args.skills : base.skills
 					if (Array.isArray(nextSkills) && nextSkills.length > 0) {
 						candidate.skills = nextSkills
+					}
+					const nextSkillsMode = args.skills_mode !== undefined ? args.skills_mode : base.skillsMode
+					if (typeof nextSkillsMode === 'string' && nextSkillsMode !== '') {
+						candidate.skillsMode = nextSkillsMode
 					}
 					const nextExtra = args.extra_plugins !== undefined ? args.extra_plugins : base.extraPlugins
 					if (Array.isArray(nextExtra) && nextExtra.length > 0) {
@@ -450,6 +460,8 @@ export function buildSavePresetsTool(writePresets) {
 						tags: { type: 'array', items: { type: 'string' }, description: '分类标签。' },
 						mcp: { type: 'array', items: { type: 'string' }, description: 'MCP 白名单；留空不限。' },
 						skills: { type: 'array', items: { type: 'string' }, description: '本地技能 ID（.dsh/skills/<id>/SKILL.md）。' },
+						skills_mode: { type: 'string', enum: SKILLS_MODES, description: '技能加载模式。' },
+						skillsMode: { type: 'string', enum: SKILLS_MODES, description: '同 skills_mode。' },
 						extra_plugins: {
 							type: 'array',
 							items: {
@@ -549,6 +561,8 @@ export function buildSavePresetsTool(writePresets) {
 						if (Array.isArray(nextMcp) && nextMcp.length > 0) candidate.mcp = nextMcp
 						const nextSkills = pick(raw.skills, base.skills)
 						if (Array.isArray(nextSkills) && nextSkills.length > 0) candidate.skills = nextSkills
+						const nextSkillsMode = pick(raw.skills_mode !== undefined ? raw.skills_mode : raw.skillsMode, base.skillsMode)
+						if (typeof nextSkillsMode === 'string' && nextSkillsMode !== '') candidate.skillsMode = nextSkillsMode
 						const nextExtra = pick(raw.extra_plugins, base.extraPlugins)
 						if (Array.isArray(nextExtra) && nextExtra.length > 0) candidate.extraPlugins = nextExtra
 						if (pick(raw.pinned, base.pinned) === true) candidate.pinned = true

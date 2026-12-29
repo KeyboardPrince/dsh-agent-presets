@@ -15,7 +15,8 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, unlinkSync, watch as fsWatch, writeFileSync } from 'node:fs'
 import { mkdir, readdir, readFile, rename, rm, stat, unlink, writeFile } from 'node:fs/promises'
 import { basename, dirname, join, resolve } from 'node:path'
-import { validatePreset } from './config.js'
+import { validateTemplateSourceUrl } from './cloud-starters.js'
+import { DEFAULT_COMPACTION_THRESHOLD_RATIO, validateCompactionThresholdRatio, validatePreset } from './config.js'
 import { parseMarkdownPreset, parseMarkdownTeam, serializeMarkdownPreset, serializeMarkdownTeam } from './markdown-codec.js'
 import { createSkillsIndex, resolveSkillDirs } from './skills.js'
 import { buildPresetTeamRefsMap, convertWorkflowToTeam, findTeamsReferencingPreset, migrateLegacyTeamMembers, validateTeam } from './teams.js'
@@ -171,6 +172,7 @@ function cloneTeamShallow(t) {
 			...(Array.isArray(m.tools) ? { tools: m.tools.slice() } : {}),
 			...(Array.isArray(m.skills) ? { skills: m.skills.slice() } : {}),
 			...(Array.isArray(m.mcp) ? { mcp: m.mcp.slice() } : {}),
+			...(Array.isArray(m.writeScopes) ? { writeScopes: m.writeScopes.slice() } : {}),
 			...(Array.isArray(m.extraPlugins) ? { extraPlugins: m.extraPlugins.map((r) => (r && typeof r === 'object' ? { ...r, ...(r.config ? { config: structuredClone(r.config) } : {}) } : r)) } : {}),
 		})) : [],
 	}
@@ -215,8 +217,9 @@ function valueDeepEqual(a, b) {
 
 const TEAM_MEMBER_COMPARE_KEYS = [
 	'memberId', 'name', 'description', 'systemPrompt', 'tools', 'model', 'reasoningEffort',
-	'skills', 'mcp', 'runtimeContext', 'personaMode', 'enabled', 'extraPlugins',
-	'stage', 'alias', 'roleInTeam', 'sourcePresetId', 'degraded',
+	'skills', 'skillsMode', 'mcp', 'mcpMode', 'runtimeContext', 'personaMode', 'compaction', 'timeContext',
+	'subagentControl', 'loadProjectInstructions', 'timeoutMs', 'enabled', 'extraPlugins',
+	'stage', 'alias', 'roleInTeam', 'writeScopes', 'sourcePresetId', 'sourcePresetHash', 'degraded',
 ]
 
 function teamsEqual(a, b) {
@@ -346,8 +349,14 @@ export function createPresetStore(options) {
 		showUsageStats: true,
 		projectScopedRecent: true,
 		templateSourceUrl: '',
+		compactionEnabled: true,
+		compactionThresholdRatio: DEFAULT_COMPACTION_THRESHOLD_RATIO,
+		timeContextEnabled: false,
+		keepPresetsRegisteredOnStartup: false,
 	}
 	let prefs = { ...DEFAULT_PREFS }
+	let workspaceConflicts = []
+	let workspaceTeamConflicts = []
 	let version = 0
 	let writeChain = Promise.resolve()
 
@@ -492,7 +501,7 @@ export function createPresetStore(options) {
 	}
 
 	/** 增量扫描单个预设目录：按 (mtimeNs, size) 命中内存/冷启缓存，未变文件零读盘解析。 */
-	function scanPresetDir(dirPath) {
+	function scanPresetDir(dirPath, { isWorkspace = false } = {}) {
 		const map = new Map()
 		if (!dirPath || !existsSync(dirPath)) return map
 		let entries
@@ -501,6 +510,13 @@ export function createPresetStore(options) {
 		} catch (error) {
 			logger?.warn?.(`agent-presets: 读取目录 ${dirPath} 失败：${String(error?.message ?? error)}`)
 			return map
+		}
+		const sanitizeWorkspacePreset = (preset, fullPath) => {
+			if (!isWorkspace || !Array.isArray(preset?.extraPlugins) || preset.extraPlugins.length === 0) return preset
+			logger?.warn?.(`agent-presets: 工作区预设 ${preset.id}（${fullPath}）含 extraPlugins，已出于安全边界默认剥离。`)
+			const copy = { ...preset }
+			delete copy.extraPlugins
+			return copy
 		}
 		for (let i = 0; i < entries.length; i++) {
 			const entry = entries[i]
@@ -518,8 +534,9 @@ export function createPresetStore(options) {
 			const sm = statMeta(st)
 			const memHit = fileCache.get(fullPath)
 			if (memHit && memHit.kind === 'preset' && memHit.mtimeNs === sm.mtimeNs && memHit.size === sm.size) {
-				map.set(memHit.value.id, {
-					preset: memHit.value,
+				const safeVal = sanitizeWorkspacePreset(memHit.value, fullPath)
+				map.set(safeVal.id, {
+					preset: safeVal,
 					serialized: memHit.serialized,
 					filePath: fullPath,
 					updatedAt: memHit.updatedAt,
@@ -530,9 +547,10 @@ export function createPresetStore(options) {
 			}
 			const diskHit = diskIndexFiles[fullPath]
 			if (diskHit && diskHit.kind === 'preset' && diskHit.mtimeNs === sm.mtimeNs && diskHit.size === sm.size && diskHit.value?.id) {
+				const safeVal = sanitizeWorkspacePreset(diskHit.value, fullPath)
 				const cachedEntry = {
 					kind: 'preset',
-					value: diskHit.value,
+					value: safeVal,
 					serialized: null,
 					filePath: fullPath,
 					updatedAt: diskHit.updatedAt || sm.updatedAt,
@@ -540,8 +558,8 @@ export function createPresetStore(options) {
 					size: sm.size,
 				}
 				fileCache.set(fullPath, cachedEntry)
-				map.set(diskHit.value.id, {
-					preset: diskHit.value,
+				map.set(safeVal.id, {
+					preset: safeVal,
 					serialized: null,
 					filePath: fullPath,
 					updatedAt: cachedEntry.updatedAt,
@@ -558,9 +576,10 @@ export function createPresetStore(options) {
 					logger?.warn?.(`agent-presets: 跳过非法预设文件 ${fullPath}：${validated.issues.map((item) => item.message).join('；')}`)
 					continue
 				}
+				const safeVal = sanitizeWorkspacePreset(validated.value, fullPath)
 				const cachedEntry = {
 					kind: 'preset',
-					value: validated.value,
+					value: safeVal,
 					serialized: rawText,
 					filePath: fullPath,
 					updatedAt: sm.updatedAt,
@@ -569,8 +588,8 @@ export function createPresetStore(options) {
 				}
 				fileCache.set(fullPath, cachedEntry)
 				indexCacheDirty = true
-				map.set(validated.value.id, {
-					preset: validated.value,
+				map.set(safeVal.id, {
+					preset: safeVal,
 					serialized: rawText,
 					filePath: fullPath,
 					updatedAt: sm.updatedAt,
@@ -592,7 +611,7 @@ export function createPresetStore(options) {
 	}
 
 	/** 增量扫描单个团队目录：按 (mtimeNs, size) 命中内存/冷启缓存，未变文件零读盘解析。 */
-	function scanTeamDir(dirPath) {
+	function scanTeamDir(dirPath, { isWorkspace = false } = {}) {
 		const map = new Map()
 		if (!dirPath || !existsSync(dirPath)) return map
 		let entries
@@ -601,6 +620,20 @@ export function createPresetStore(options) {
 		} catch (error) {
 			logger?.warn?.(`agent-presets: 读取团队目录 ${dirPath} 失败：${String(error?.message ?? error)}`)
 			return map
+		}
+		const sanitizeWorkspaceTeam = (team, fullPath) => {
+			if (!isWorkspace || !Array.isArray(team?.members)) return team
+			let stripped = false
+			const members = team.members.map((m) => {
+				if (!Array.isArray(m?.extraPlugins) || m.extraPlugins.length === 0) return m
+				stripped = true
+				const copy = { ...m }
+				delete copy.extraPlugins
+				return copy
+			})
+			if (!stripped) return team
+			logger?.warn?.(`agent-presets: 工作区团队 ${team.id}（${fullPath}）成员含 extraPlugins，已出于安全边界默认剥离。`)
+			return { ...team, members }
 		}
 		for (let i = 0; i < entries.length; i++) {
 			const entry = entries[i]
@@ -618,8 +651,9 @@ export function createPresetStore(options) {
 			const sm = statMeta(st)
 			const memHit = fileCache.get(fullPath)
 			if (memHit && memHit.kind === 'team' && memHit.mtimeNs === sm.mtimeNs && memHit.size === sm.size) {
-				map.set(memHit.value.id, {
-					team: memHit.value,
+				const safeVal = sanitizeWorkspaceTeam(memHit.value, fullPath)
+				map.set(safeVal.id, {
+					team: safeVal,
 					serialized: memHit.serialized,
 					filePath: fullPath,
 					updatedAt: memHit.updatedAt,
@@ -630,9 +664,10 @@ export function createPresetStore(options) {
 			}
 			const diskHit = diskIndexFiles[fullPath]
 			if (diskHit && diskHit.kind === 'team' && diskHit.mtimeNs === sm.mtimeNs && diskHit.size === sm.size && diskHit.value?.id) {
+				const safeVal = sanitizeWorkspaceTeam(diskHit.value, fullPath)
 				const cachedEntry = {
 					kind: 'team',
-					value: diskHit.value,
+					value: safeVal,
 					serialized: null,
 					filePath: fullPath,
 					updatedAt: diskHit.updatedAt || sm.updatedAt,
@@ -640,8 +675,8 @@ export function createPresetStore(options) {
 					size: sm.size,
 				}
 				fileCache.set(fullPath, cachedEntry)
-				map.set(diskHit.value.id, {
-					team: diskHit.value,
+				map.set(safeVal.id, {
+					team: safeVal,
 					serialized: null,
 					filePath: fullPath,
 					updatedAt: cachedEntry.updatedAt,
@@ -670,9 +705,10 @@ export function createPresetStore(options) {
 						logger?.warn?.(`agent-presets: 迁移旧版团队成员写盘失败（已按迁移结果加载） ${fullPath}：${String(error?.message ?? error)}`)
 					}
 				}
+				const safeVal = sanitizeWorkspaceTeam(validated.value, fullPath)
 				const cachedEntry = {
 					kind: 'team',
-					value: validated.value,
+					value: safeVal,
 					serialized,
 					filePath: fullPath,
 					updatedAt: finalSm.updatedAt,
@@ -681,8 +717,8 @@ export function createPresetStore(options) {
 				}
 				fileCache.set(fullPath, cachedEntry)
 				indexCacheDirty = true
-				map.set(validated.value.id, {
-					team: validated.value,
+				map.set(safeVal.id, {
+					team: safeVal,
 					serialized,
 					filePath: fullPath,
 					updatedAt: finalSm.updatedAt,
@@ -699,6 +735,7 @@ export function createPresetStore(options) {
 	function rebuildPresetsState(savedOrder) {
 		const merged = new Map()
 		const nextMeta = new Map()
+		const nextConflicts = []
 		for (const [id, entry] of userEntries.entries()) {
 			merged.set(id, entry.preset)
 			nextMeta.set(id, {
@@ -710,17 +747,24 @@ export function createPresetStore(options) {
 				id,
 			})
 		}
+		// 安全边界（N8）：工作区 .dsh/presets 不得静默覆盖用户全局已存在的同名预设。
 		for (const [id, entry] of workspaceEntries.entries()) {
+			if (userEntries.has(id)) {
+				nextConflicts.push({ id, workspaceFile: entry.filePath, reason: 'user_takes_precedence' })
+				logger?.warn?.(`agent-presets: 检测到工作区同名预设 ${id}（${entry.filePath}），已保留用户全局预设并忽略工作区覆盖。`)
+				continue
+			}
 			merged.set(id, entry.preset)
 			nextMeta.set(id, {
 				scope: 'workspace',
-				overridesUser: userEntries.has(id),
+				overridesUser: false,
 				filePath: entry.filePath,
 				updatedAt: entry.updatedAt,
 				historyDir: workspaceDir,
 				id,
 			})
 		}
+		workspaceConflicts = nextConflicts
 
 		const orderIndex = new Map()
 		if (Array.isArray(savedOrder)) {
@@ -750,6 +794,7 @@ export function createPresetStore(options) {
 	function rebuildTeamsState(savedTeamOrder) {
 		const mergedTeams = new Map()
 		const nextTeamMeta = new Map()
+		const nextTeamConflicts = []
 		for (const [id, entry] of userTeamEntries.entries()) {
 			mergedTeams.set(id, entry.team)
 			nextTeamMeta.set(id, {
@@ -760,14 +805,20 @@ export function createPresetStore(options) {
 			})
 		}
 		for (const [id, entry] of workspaceTeamEntries.entries()) {
+			if (userTeamEntries.has(id)) {
+				nextTeamConflicts.push({ id, workspaceFile: entry.filePath, reason: 'user_takes_precedence' })
+				logger?.warn?.(`agent-presets: 检测到工作区同名团队 ${id}（${entry.filePath}），已保留用户全局团队并忽略工作区覆盖。`)
+				continue
+			}
 			mergedTeams.set(id, entry.team)
 			nextTeamMeta.set(id, {
 				scope: 'workspace',
-				overridesUser: userTeamEntries.has(id),
+				overridesUser: false,
 				filePath: entry.filePath,
 				updatedAt: entry.updatedAt,
 			})
 		}
+		workspaceTeamConflicts = nextTeamConflicts
 		const teamOrderIndex = new Map()
 		if (Array.isArray(savedTeamOrder)) {
 			for (let i = 0; i < savedTeamOrder.length; i++) {
@@ -859,13 +910,13 @@ export function createPresetStore(options) {
 	}
 
 	function loadFromDisk() {
-		userEntries = scanPresetDir(userDir)
-		workspaceEntries = workspaceDir ? scanPresetDir(workspaceDir) : new Map()
+		userEntries = scanPresetDir(userDir, { isWorkspace: false })
+		workspaceEntries = workspaceDir ? scanPresetDir(workspaceDir, { isWorkspace: true }) : new Map()
 		const savedOrder = readJsonSafe(join(userDir, ORDER_FILE), [])
 		const presetsChanged = rebuildPresetsState(savedOrder)
 
-		userTeamEntries = scanTeamDir(userTeamsDir)
-		workspaceTeamEntries = workspaceTeamsDir ? scanTeamDir(workspaceTeamsDir) : new Map()
+		userTeamEntries = scanTeamDir(userTeamsDir, { isWorkspace: false })
+		workspaceTeamEntries = workspaceTeamsDir ? scanTeamDir(workspaceTeamsDir, { isWorkspace: true }) : new Map()
 		const savedTeamOrder = readJsonSafe(join(userDir, TEAMS_ORDER_FILE), [])
 		const teamsChanged = rebuildTeamsState(savedTeamOrder)
 
@@ -890,13 +941,36 @@ export function createPresetStore(options) {
 		} else {
 			orchestration = options.legacyOrchestration === true
 		}
+		const rawTemplateUrl = typeof settings?.templateSourceUrl === 'string' ? settings.templateSourceUrl.trim() : ''
+		let safeTemplateUrl = ''
+		if (rawTemplateUrl !== '') {
+			const checkedUrl = validateTemplateSourceUrl(rawTemplateUrl)
+			if (checkedUrl.ok) {
+				safeTemplateUrl = checkedUrl.value
+			} else {
+				logger?.warn?.(`agent-presets: 已忽略不安全的 templateSourceUrl（${rawTemplateUrl}）：${checkedUrl.message}`)
+			}
+		}
+		let safeCompactionThresholdRatio = DEFAULT_COMPACTION_THRESHOLD_RATIO
+		if (settings?.compactionThresholdRatio !== undefined) {
+			const checkedRatio = validateCompactionThresholdRatio(settings.compactionThresholdRatio)
+			if (checkedRatio.ok) {
+				safeCompactionThresholdRatio = checkedRatio.value
+			} else {
+				logger?.warn?.(`agent-presets: 已忽略非法的 compactionThresholdRatio（${settings.compactionThresholdRatio}）：${checkedRatio.message}`)
+			}
+		}
 		prefs = {
 			defaultScope: settings?.defaultScope === 'workspace' ? 'workspace' : 'user',
 			defaultModel: typeof settings?.defaultModel === 'string' ? settings.defaultModel.trim() : '',
 			defaultReasoningEffort: typeof settings?.defaultReasoningEffort === 'string' ? settings.defaultReasoningEffort.trim() : '',
 			showUsageStats: settings?.showUsageStats !== false,
 			projectScopedRecent: settings?.projectScopedRecent !== false,
-			templateSourceUrl: typeof settings?.templateSourceUrl === 'string' ? settings.templateSourceUrl.trim() : '',
+			templateSourceUrl: safeTemplateUrl,
+			compactionEnabled: settings?.compactionEnabled !== false,
+			compactionThresholdRatio: safeCompactionThresholdRatio,
+			timeContextEnabled: settings?.timeContextEnabled === true,
+			keepPresetsRegisteredOnStartup: settings?.keepPresetsRegisteredOnStartup === true,
 		}
 		const settingsChanged = orchestration !== prevOrch || JSON.stringify(prefs) !== prevPrefsJson
 
@@ -1372,6 +1446,18 @@ export function createPresetStore(options) {
 			delete base.orchestrationPolicy
 			delete base.customOrchestrationPrompt
 			const nextOrch = typeof patch.orchestration === 'boolean' ? patch.orchestration : orchestration
+			let nextTemplateSourceUrl = prefs.templateSourceUrl
+			if (patch.templateSourceUrl !== undefined) {
+				const checkedUrl = validateTemplateSourceUrl(patch.templateSourceUrl)
+				if (!checkedUrl.ok) throw new Error(checkedUrl.message)
+				nextTemplateSourceUrl = checkedUrl.value
+			}
+			let nextCompactionThresholdRatio = prefs.compactionThresholdRatio
+			if (patch.compactionThresholdRatio !== undefined) {
+				const checkedRatio = validateCompactionThresholdRatio(patch.compactionThresholdRatio)
+				if (!checkedRatio.ok) throw new Error(checkedRatio.message)
+				nextCompactionThresholdRatio = checkedRatio.value
+			}
 			const nextPrefs = {
 				defaultScope: patch.defaultScope !== undefined
 					? (patch.defaultScope === 'workspace' ? 'workspace' : 'user')
@@ -1388,9 +1474,17 @@ export function createPresetStore(options) {
 				projectScopedRecent: typeof patch.projectScopedRecent === 'boolean'
 					? patch.projectScopedRecent
 					: prefs.projectScopedRecent,
-				templateSourceUrl: patch.templateSourceUrl !== undefined
-					? (typeof patch.templateSourceUrl === 'string' ? patch.templateSourceUrl.trim() : '')
-					: prefs.templateSourceUrl,
+				templateSourceUrl: nextTemplateSourceUrl,
+				compactionEnabled: typeof patch.compactionEnabled === 'boolean'
+					? patch.compactionEnabled
+					: prefs.compactionEnabled,
+				compactionThresholdRatio: nextCompactionThresholdRatio,
+				timeContextEnabled: typeof patch.timeContextEnabled === 'boolean'
+					? patch.timeContextEnabled
+					: prefs.timeContextEnabled,
+				keepPresetsRegisteredOnStartup: typeof patch.keepPresetsRegisteredOnStartup === 'boolean'
+					? patch.keepPresetsRegisteredOnStartup
+					: prefs.keepPresetsRegisteredOnStartup,
 			}
 			const next = { ...base, orchestration: nextOrch, ...nextPrefs }
 			await atomicWrite(settingsPath, JSON.stringify(next, null, 2) + '\n')
@@ -1879,6 +1973,10 @@ export function createPresetStore(options) {
 		resolveSkills: (ids) => skillsIndex.resolve(ids),
 		getOrchestration: () => orchestration,
 		getSettings,
+		getWorkspaceConflicts: () => ({
+			presets: workspaceConflicts.slice(),
+			teams: workspaceTeamConflicts.slice(),
+		}),
 		setOnChange: (fn) => { onChangeHook = fn },
 		reload: () => {
 			historyCountCache.clear()

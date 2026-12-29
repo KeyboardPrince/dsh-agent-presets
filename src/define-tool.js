@@ -13,7 +13,7 @@ const PARAMETER_TYPES = new Set(['string', 'number', 'integer', 'boolean', 'arra
 /**
  * 把 spec 形式的参数表转成 registry 消费的 JSON-Schema。
  *
- * @param options - `{ name, description, parameters, output, execute }`。
+ * @param options - `{ name, description, parameters, output, execute, presentCall? }`。
  */
 export function defineTool(options) {
 	if (!options || typeof options.name !== 'string' || options.name === '') {
@@ -35,7 +35,8 @@ export function defineTool(options) {
 	}
 	const parameters = { type: 'object', properties, additionalProperties: false }
 	if (required.length > 0) parameters.required = required
-	return {
+	const userPresentCall = typeof options.presentCall === 'function' ? options.presentCall : null
+	const tool = {
 		...options,
 		parameters,
 		async execute(args, exec) {
@@ -43,6 +44,16 @@ export function defineTool(options) {
 			return options.execute(args, exec)
 		},
 	}
+	if (userPresentCall) {
+		tool.presentCall = (args) => {
+			try {
+				return userPresentCall(args)
+			} catch {
+				return undefined
+			}
+		}
+	}
+	return tool
 }
 
 /** 递归构建 JSON Schema 节点（支持 array.items、minItems、嵌套 object.properties）。 */
