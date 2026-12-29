@@ -6,6 +6,7 @@ function TeamRow(props) {
 	const health = props.health || { healthy: true, missingPresets: [], disabledPresets: [], memberCount: (team.members || []).length }
 	const issueCount = (health.missingPresets ? health.missingPresets.length : 0) + (health.disabledPresets ? health.disabledPresets.length : 0)
 	const degraded = health.healthy === false && issueCount > 0
+	const driftedCount = typeof health.sourceDriftedCount === 'number' ? health.sourceDriftedCount : 0
 	const flowLine = formatTeamFlowLine(team, props.presets, health, props.meta)
 
 	return h('div', {
@@ -30,6 +31,7 @@ function TeamRow(props) {
 				}, team.name),
 				h('span', { className: 'af-row-slug' }, team.id),
 				degraded ? h('span', { className: 'af-status-warn' }, t('teamDegradedBadge', { n: issueCount })) : null,
+				!degraded && driftedCount > 0 ? h('span', { className: 'af-status-muted' }, t('teamDriftedBadge', { n: driftedCount })) : null,
 				team.enabled === false ? h('span', { className: 'af-status-muted' }, t('disabledTag')) : null,
 			),
 			h('p', { className: 'af-row-desc' }, team.description),
@@ -83,6 +85,21 @@ function MemberEditorModal(props) {
 	const [reasoningEffort, setReasoningEffort] = useState(member.reasoningEffort || '')
 	const [tools, setTools] = useState(Array.isArray(member.tools) ? member.tools.slice() : [])
 	const [systemPrompt, setSystemPrompt] = useState(member.systemPrompt || '')
+	const [mcpMode, setMcpMode] = useState(member.mcpMode || '')
+	const [skillsMode, setSkillsMode] = useState(member.skillsMode === 'progressive' ? 'progressive' : 'inline')
+	const [compaction, setCompaction] = useState(member.compaction || '')
+	const [timeContext, setTimeContext] = useState(
+		member.timeContext === 'true' || member.timeContext === 'false' ? member.timeContext : triBoolToDraft(member.timeContext),
+	)
+	const [subagentControl, setSubagentControl] = useState(
+		member.subagentControl === 'true' || member.subagentControl === 'false' ? member.subagentControl : triBoolToDraft(member.subagentControl),
+	)
+	const [loadProjectInstructions, setLoadProjectInstructions] = useState(
+		member.loadProjectInstructions === 'true' || member.loadProjectInstructions === 'false' || member.loadProjectInstructions === 'auto'
+			? member.loadProjectInstructions
+			: (member.loadProjectInstructions === true ? 'true' : (member.loadProjectInstructions === false ? 'false' : '')),
+	)
+	const [timeoutMs, setTimeoutMs] = useState(member.timeoutMs ? String(member.timeoutMs) : '')
 
 	const lang = getLang()
 	const modelOptions = useMemo(() => {
@@ -108,6 +125,13 @@ function MemberEditorModal(props) {
 		reasoningEffort: reasoningEffort.trim(),
 		tools,
 		systemPrompt,
+		mcpMode,
+		skillsMode,
+		compaction,
+		timeContext,
+		subagentControl,
+		loadProjectInstructions,
+		timeoutMs: String(timeoutMs || '').trim(),
 	})
 
 	return h(ModalDialog, {
@@ -144,11 +168,107 @@ function MemberEditorModal(props) {
 					key: tool, type: 'button', className: 'af-chip-toggle',
 					'aria-pressed': tools.includes(tool),
 					onClick: () => toggleTool(tool),
-				}, tools.includes(tool) ? h(Icon, { name: 'check', size: 12 }) : null, tool)),
+				}, tools.includes(tool) ? h(Icon, { name: 'check', size: 12 }) : null, formatToolChipLabel(tool))),
 			),
 		),
 		h(Field, { label: t('fieldPrompt') },
 			h('textarea', { className: 'af-textarea', value: systemPrompt, placeholder: t('fieldPromptPh'), onChange: (e) => setSystemPrompt(e.target.value) }),
+		),
+		h('details', { className: 'af-advanced-details' },
+			h('summary', { className: 'af-advanced-summary' }, t('advancedRuntimeTitle')),
+			h('div', { className: 'af-advanced-body' },
+				h(Field, { label: t('skillsModeLabel') },
+					h(OptionSelect, {
+						value: skillsMode,
+						searchable: false,
+						ariaLabel: t('skillsModeLabel'),
+						options: [
+							{ value: 'inline', label: t('skillsModeInline'), sub: '' },
+							{ value: 'progressive', label: t('skillsModeProgressive'), sub: '' },
+						],
+						onChange: setSkillsMode,
+					}),
+				),
+				h('div', { className: 'af-grid-2' },
+					h(Field, { label: t('mcpModeLabel') },
+						h(OptionSelect, {
+							value: mcpMode,
+							searchable: false,
+							ariaLabel: t('mcpModeLabel'),
+							options: [
+								{ value: '', label: t('optFollowDefault'), sub: '' },
+								{ value: 'none', label: t('mcpModeNone'), sub: '' },
+								{ value: 'allowlist', label: t('mcpModeAllowlist'), sub: '' },
+								{ value: 'unrestricted', label: t('mcpModeUnrestricted'), sub: '' },
+							],
+							onChange: setMcpMode,
+						}),
+					),
+					h(Field, { label: t('fieldCompaction') },
+						h(OptionSelect, {
+							value: compaction,
+							searchable: false,
+							ariaLabel: t('fieldCompaction'),
+							options: [
+								{ value: '', label: t('optFollowGlobal'), sub: '' },
+								{ value: 'auto', label: t('optEnable'), sub: '' },
+								{ value: 'off', label: t('optDisable'), sub: '' },
+							],
+							onChange: setCompaction,
+						}),
+					),
+				),
+				h('div', { className: 'af-grid-2' },
+					h(Field, { label: t('fieldTimeContext') },
+						h(OptionSelect, {
+							value: timeContext,
+							searchable: false,
+							ariaLabel: t('fieldTimeContext'),
+							options: [
+								{ value: '', label: t('optFollowGlobal'), sub: '' },
+								{ value: 'true', label: t('optEnable'), sub: '' },
+								{ value: 'false', label: t('optDisable'), sub: '' },
+							],
+							onChange: setTimeContext,
+						}),
+					),
+					h(Field, { label: t('fieldSubagentControl') },
+						h(OptionSelect, {
+							value: subagentControl,
+							searchable: false,
+							ariaLabel: t('fieldSubagentControl'),
+							options: [
+								{ value: '', label: t('optFollowDefault'), sub: '' },
+								{ value: 'true', label: t('optEnable'), sub: '' },
+								{ value: 'false', label: t('optDisable'), sub: '' },
+							],
+							onChange: setSubagentControl,
+						}),
+					),
+				),
+				h('div', { className: 'af-grid-2' },
+					h(Field, { label: t('fieldLoadProjectInstructions') },
+						h(OptionSelect, {
+							value: loadProjectInstructions,
+							searchable: false,
+							ariaLabel: t('fieldLoadProjectInstructions'),
+							options: [
+								{ value: '', label: t('optAuto'), sub: '' },
+								{ value: 'true', label: t('optEnable'), sub: '' },
+								{ value: 'false', label: t('optDisable'), sub: '' },
+							],
+							onChange: setLoadProjectInstructions,
+						}),
+					),
+					h(Field, { label: t('fieldTimeoutMs') },
+						h('input', {
+							type: 'number', min: 1, max: 3600000, step: 1000,
+							className: 'af-input', value: timeoutMs, placeholder: t('fieldTimeoutMsPh'),
+							onChange: (e) => setTimeoutMs(e.target.value),
+						}),
+					),
+				),
+			),
 		),
 	))
 }
@@ -167,6 +287,8 @@ function TeamEditor(props) {
 	const [idTouched, setIdTouched] = useState(!props.initial.isNew)
 	const [activeStage, setActiveStage] = useState(1)
 	const [editingMemberIndex, setEditingMemberIndex] = useState(-1)
+	const [syncingMemberId, setSyncingMemberId] = useState('')
+	const [syncedMemberIds, setSyncedMemberIds] = useState(() => new Set())
 	const saveRef = useRef(null)
 	const cancelRef = useRef(null)
 
@@ -242,6 +364,7 @@ function TeamEditor(props) {
 	const addMemberFromPreset = async (preset, targetStage) => {
 		if (busy) return
 		const full = typeof props.onLoadFullPreset === 'function' ? await props.onLoadFullPreset(preset) : preset
+		const sourceHash = typeof props.getSourceHash === 'function' ? (props.getSourceHash(preset.id) || '') : ''
 		setDraft((old) => {
 			const used = new Set((old.members || []).map((m) => m.memberId).filter(Boolean))
 			let seq = (old.members || []).length + 1
@@ -255,13 +378,52 @@ function TeamEditor(props) {
 				memberId,
 				alias: '',
 				roleInTeam: '',
+				writeScopesText: '',
 				stage: old.mode === 'staged' ? (targetStage || 1) : 1,
 				sourcePresetId: preset.id,
+				sourcePresetHash: sourceHash,
 				degraded: false,
 			}
 			return { ...old, members: [...(old.members || []), nextMember] }
 		})
 		setFieldErrors((old) => (old.members ? { ...old, members: '' } : old))
+	}
+
+	const syncMemberFromSource = async (m, idx) => {
+		if (busy || syncingMemberId || draft.isNew || !m.sourcePresetId) return
+		setSyncingMemberId(m.memberId)
+		setError('')
+		try {
+			const res = await api({
+				action: 'syncTeamMemberFromSource',
+				teamId: draft.id,
+				memberId: m.memberId,
+				returnState: true,
+			})
+			if (res && res.member) {
+				const nextDraftMember = {
+					...teamMemberToDraft(res.member),
+					alias: m.alias || '',
+					roleInTeam: m.roleInTeam || '',
+					stage: m.stage || res.member.stage || 1,
+					writeScopesText: m.writeScopesText || '',
+				}
+				updateMember(idx, nextDraftMember)
+				setSyncedMemberIds((old) => {
+					const next = new Set(old)
+					next.add(m.memberId)
+					return next
+				})
+			}
+			if (res && res.state && typeof props.onStatePatch === 'function') {
+				await props.onStatePatch(res.state)
+			}
+			props.onToast?.(t('teamMemberSyncedToast', { name: m.name || m.alias || m.memberId }))
+		} catch (err) {
+			setError(String(err.message || err))
+		} finally {
+			setSyncingMemberId('')
+		}
 	}
 
 	const addBlankMember = () => {
@@ -366,12 +528,27 @@ function TeamEditor(props) {
 					if (m.model && m.model.trim()) item.model = m.model.trim()
 					if (m.reasoningEffort && m.reasoningEffort.trim()) item.reasoningEffort = m.reasoningEffort.trim()
 					if (Array.isArray(m.skills) && m.skills.length > 0) item.skills = m.skills.slice()
+					if (m.skillsMode === 'progressive') item.skillsMode = 'progressive'
 					if (Array.isArray(m.mcp) && m.mcp.length > 0) item.mcp = m.mcp.slice()
+					if (m.mcpMode === 'none' || m.mcpMode === 'allowlist' || m.mcpMode === 'unrestricted') item.mcpMode = m.mcpMode
 					if (m.runtimeContext && m.runtimeContext.trim()) item.runtimeContext = m.runtimeContext.trim()
 					if (m.personaMode && m.personaMode.trim()) item.personaMode = m.personaMode.trim()
+					if (m.compaction === 'auto' || m.compaction === 'off') item.compaction = m.compaction
+					const mTc = m.timeContext === true || m.timeContext === false ? m.timeContext : draftToTriBool(m.timeContext)
+					if (mTc !== undefined) item.timeContext = mTc
+					const mSc = m.subagentControl === true || m.subagentControl === false ? m.subagentControl : draftToTriBool(m.subagentControl)
+					if (mSc !== undefined) item.subagentControl = mSc
+					if (m.loadProjectInstructions === 'auto') item.loadProjectInstructions = 'auto'
+					else if (m.loadProjectInstructions === true || m.loadProjectInstructions === 'true') item.loadProjectInstructions = true
+					else if (m.loadProjectInstructions === false || m.loadProjectInstructions === 'false') item.loadProjectInstructions = false
+					const mTimeout = Number(String(m.timeoutMs || '').trim())
+					if (Number.isInteger(mTimeout) && mTimeout > 0 && mTimeout <= 3600000) item.timeoutMs = mTimeout
 					if (m.enabled === false) item.enabled = false
 					if (Array.isArray(m.extraPlugins) && m.extraPlugins.length > 0) item.extraPlugins = m.extraPlugins
 					if (m.sourcePresetId && m.sourcePresetId.trim()) item.sourcePresetId = m.sourcePresetId.trim()
+					if (m.sourcePresetHash && m.sourcePresetHash.trim()) item.sourcePresetHash = m.sourcePresetHash.trim()
+					const parsedWriteScopes = parseWriteScopesText(m.writeScopesText || '')
+					if (parsedWriteScopes.length > 0) item.writeScopes = parsedWriteScopes
 					if (m.degraded === true) item.degraded = true
 					if (m.alias && m.alias.trim()) item.alias = m.alias.trim()
 					if (m.roleInTeam && m.roleInTeam.trim()) item.roleInTeam = m.roleInTeam.trim()
@@ -391,10 +568,24 @@ function TeamEditor(props) {
 	saveRef.current = save
 	cancelRef.current = requestCancel
 
+	const healthMembersMap = useMemo(() => {
+		const map = new Map()
+		const list = props.health && Array.isArray(props.health.members) ? props.health.members : []
+		for (const hm of list) {
+			if (hm && hm.memberId) map.set(hm.memberId, hm)
+		}
+		return map
+	}, [props.health])
+
 	const renderMemberCard = (m, idx) => {
 		const isDegraded = m.degraded === true || typeof m.systemPrompt !== 'string' || m.systemPrompt.trim() === ''
 		const isDisabled = m.enabled === false
 		const samePresetCount = memberCountByPreset[m.sourcePresetId || m.name || ''] || 1
+		const hm = healthMembersMap.get(m.memberId)
+		const isDrifted = Boolean(!draft.isNew && hm && hm.sourceDrifted === true && !syncedMemberIds.has(m.memberId))
+		const driftFieldsText = hm && Array.isArray(hm.sourceDriftFields) && hm.sourceDriftFields.length > 0
+			? hm.sourceDriftFields.join(', ')
+			: ''
 		return h('div', {
 			key: m.memberId || ('idx-' + idx),
 			className: 'af-roster-item',
@@ -427,6 +618,16 @@ function TeamEditor(props) {
 				),
 			),
 			h('div', { className: 'af-roster-member-meta' }, formatPresetMetaLine(m, modelMap, null)),
+			isDrifted ? h('div', { className: 'af-roster-drift', role: 'status' },
+				h('span', null, driftFieldsText ? t('teamMemberSourceDrifted', { fields: driftFieldsText }) : t('teamMemberSourceDriftedSimple')),
+				h(Button, {
+					small: true,
+					outline: true,
+					disabled: busy || Boolean(syncingMemberId),
+					ariaBusy: syncingMemberId === m.memberId,
+					onClick: () => syncMemberFromSource(m, idx),
+				}, t('teamMemberSyncBtn')),
+			) : null,
 			h('div', { className: samePresetCount > 1 ? 'af-roster-inputs' : undefined },
 				samePresetCount > 1 ? h('input', {
 					className: 'af-input af-input-sm',
@@ -443,6 +644,14 @@ function TeamEditor(props) {
 					onChange: (e) => updateMember(idx, { roleInTeam: e.target.value }),
 				}),
 			),
+			h('input', {
+				className: 'af-input af-input-sm',
+				value: m.writeScopesText || '',
+				disabled: busy,
+				placeholder: t('teamWriteScopesPh'),
+				title: t('teamWriteScopesHint'),
+				onChange: (e) => updateMember(idx, { writeScopesText: e.target.value }),
+			}),
 			h('div', { className: 'af-roster-item-actions' },
 				h(Button, { small: true, outline: true, disabled: busy, onClick: () => setEditingMemberIndex(idx) }, t('teamMemberEditBtn')),
 				h(Button, { small: true, outline: true, disabled: busy, onClick: () => saveMemberAsPreset(m) }, t('teamMemberSaveAsPreset')),

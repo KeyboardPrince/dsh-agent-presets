@@ -148,8 +148,20 @@ window.__ModuleLoader__.load({
 				fieldMcpPh: '例如：github, context7',
 				fieldMcpEmpty: '未检测到已启用的 MCP Server，仍可手动输入名称或前缀。',
 				fieldSkills: '使用 Skill（.dsh/skills/*/SKILL.md）',
-				fieldSkillsHint: '仅扫描当前项目与全局 .dsh/skills 下的技能，勾选后启动子智能体时自动注入技能正文。',
+				fieldSkillsHint: '仅扫描当前项目与全局 .dsh/skills 下的技能，勾选后启动子智能体时自动按所选方式加载。',
 				fieldSkillsEmpty: '未在 .dsh/skills/*/SKILL.md 中发现本地技能。',
+				skillsModeLabel: '技能加载方式',
+				skillsModeInline: '内联注入（默认，最稳）',
+				skillsModeProgressive: '渐进式按需加载（省 token）',
+				skillsModeHintInline: '启动时直接将已选 SKILL.md 正文拼入系统提示词，遵从率最稳。',
+				skillsModeHintProgressive: '仅注入精选元数据目录，子智能体按需调用 load_preset_skill 读取正文（严格白名单只读，上限 64KB）。',
+				teamWriteScopesPh: '咨询性写范围（非文件锁，逗号分隔，如 src/auth, test/auth）',
+				teamWriteScopesHint: '咨询性写范围声明，非文件锁；仅用于并行写冲突告警。',
+				teamMemberSourceDrifted: '源预设已更新（{fields}）',
+				teamMemberSourceDriftedSimple: '源预设已更新',
+				teamMemberSyncBtn: '同步源预设',
+				teamMemberSyncedToast: '已同步成员「{name}」',
+				teamDriftedBadge: '源有更新（{n}）',
 				fieldScope: '存储位置',
 				fieldScopeHint: '项目级保存在当前仓库 .dsh/ 目录，可提交 Git 共享。',
 				scopeUser: '全局（当前 Profile）',
@@ -298,7 +310,7 @@ window.__ModuleLoader__.load({
 				starterDilutionHint: '启用中的预设将达 {total} 个（建议不超过 12 个）。预设越多，主会话越难判断该派给谁，建议只导入眼下需要的。',
 				starterImportedToast: '模板导入完成：成功 {p} 个，跳过 {s} 个',
 				starterTabLabel: '模板库类型',
-				starterTabPresets: '子智能体（{n}）',
+				starterTabPresets: '精选预设（{n}）',
 				starterTabTeams: '预设团队（{n}）',
 				starterTeamModeLabel: '协作模式',
 				starterTeamModeParallel: '并行',
@@ -366,6 +378,52 @@ window.__ModuleLoader__.load({
 				fieldEffortSupported: '该模型支持档位：{list}',
 				fieldEffortSupportedDef: '该模型支持档位：{list}（默认 {def}）',
 				fieldEffortInheritHint: '按主会话模型自动适配（本机可见档位：{list}；不兼容时自动降级）',
+				toolEditLabel: '编辑文件（edit / apply_patch）',
+				mcpModeLabel: 'MCP 权限模式',
+				mcpModeHint: '推荐新建预设默认禁用全部 MCP，按需切换到白名单授权。',
+				mcpModeNone: '禁用全部',
+				mcpModeAllowlist: '仅白名单',
+				mcpModeUnrestricted: '不限制',
+				mcpModeNoneHint: '运行期锁死全部外部 MCP 工具及 MCP 资源工具。',
+				mcpModeUnrestrictedHint: '不限制宿主已连接的全局 MCP 工具（兼容老预设行为）。',
+				advancedRuntimeTitle: '高级 / 运行策略',
+				advancedRuntimeHint: '缺省跟随全局设置；仅在 DSH 0.4.0+ 宿主按分层策略生效。',
+				optFollowGlobal: '跟随全局',
+				optFollowDefault: '跟随默认',
+				optEnable: '开启',
+				optDisable: '关闭',
+				optAuto: '自动',
+				fieldCompaction: '自动压缩',
+				fieldCompactionHint: '关闭时将整组不挂载压缩与裁剪插件（同时关闭溢出自动恢复）。',
+				fieldTimeContext: '时间感知',
+				fieldTimeContextHint: '在每步注入当前时间上下文（独立于运行时环境信息）。',
+				fieldSubagentControl: '子智能体控制工具',
+				fieldSubagentControlHint: '单人默认关、团队派发默认开；开启后可调用 send_message / list_agents / wait_agent。',
+				fieldLoadProjectInstructions: '项目指令文件（AGENTS.md）',
+				fieldLoadProjectInstructionsHint: '自动模式在包含文件、搜索或终端工具时加载工作区指令文件。',
+				fieldTimeoutMs: '运行超时（毫秒）',
+				fieldTimeoutMsHint: '可选正整数（上限 3600000）；到期尝试中断运行中子智能体。',
+				fieldTimeoutMsPh: '留空不限时，例如 300000',
+				settingsSectionRuntime: '子智能体运行默认值',
+				settingsSectionAdvanced: '高级',
+				settingsCompactionEnabled: '默认启用自动压缩',
+				settingsCompactionEnabledHint: '为 DSH 0.4.0+ 子智能体挂载压缩隔离组；关闭自动压缩将同时关闭溢出自动恢复。',
+				settingsCompactionThreshold: '自动压缩触发比例（{p}%）',
+				settingsCompactionThresholdHint: '范围 50%～90%（步进 5%）。实际触发点为 min(窗口×比例, 窗口−32K)，关闭自动压缩将同时关闭溢出自动恢复。',
+				settingsTimeContextEnabled: '默认启用时间感知',
+				settingsTimeContextEnabledHint: '默认关闭。开启后子智能体会收到当前时间上下文，可在单个预设里单独覆盖。',
+				settingsKeepRegistered: '启动时常驻注册已用预设与绑定快照',
+				settingsKeepRegisteredHint: '默认关闭（保持宿主模式列表清爽）。开启后启动时同步复苏启用预设、历史变体与团队快照，便于跨重启直开冷子会话。',
+				starterSourceBundled: '内置快照',
+				starterSourceCloudCache: '本地缓存',
+				starterSourceCloud: '云端最新',
+				starterRevBadge: 'r{rev}',
+				starterCheckUpdate: '检查更新',
+				starterFallbackBanner: '未能拉取云端更新，已回退本地可用模板库：{reason}',
+				starterIgnoredMcpWarning: '以下模板声明的 MCP 授权未自动导入（请按需在编辑器配置）：{items}',
+				usageCompletionRate: '完成率 {r}%',
+				usageLaunchRate: '启动率 {r}%',
+				usageTruncated: '截断 {n}',
 			},
 			en: {
 				sidebarLabel: 'Agent Presets',
@@ -473,8 +531,20 @@ window.__ModuleLoader__.load({
 				fieldMcpPh: 'e.g. github, context7',
 				fieldMcpEmpty: 'No enabled MCP servers detected; you can still enter names manually.',
 				fieldSkills: 'Skills (.dsh/skills/*/SKILL.md)',
-				fieldSkillsHint: 'Scans project and global .dsh/skills only; selected SKILL.md files are injected automatically.',
+				fieldSkillsHint: 'Scans project and global .dsh/skills only; selected SKILL.md files load according to the selected mode.',
 				fieldSkillsEmpty: 'No local skills found in .dsh/skills/*/SKILL.md.',
+				skillsModeLabel: 'Skill loading mode',
+				skillsModeInline: 'Inline (default, safest)',
+				skillsModeProgressive: 'Progressive (saves tokens)',
+				skillsModeHintInline: 'Injects full SKILL.md bodies into the prompt at startup for highest reliability.',
+				skillsModeHintProgressive: 'Injects only metadata; subagents call load_preset_skill on demand (strict allowlist, read-only, 64KB cap).',
+				teamWriteScopesPh: 'Advisory writeScopes (not a lock, e.g. src/auth, test/auth)',
+				teamWriteScopesHint: 'Advisory write scope declaration (not a file lock), used for parallel write conflict warnings.',
+				teamMemberSourceDrifted: 'Source preset updated ({fields})',
+				teamMemberSourceDriftedSimple: 'Source preset updated',
+				teamMemberSyncBtn: 'Sync from source',
+				teamMemberSyncedToast: 'Synced member "{name}"',
+				teamDriftedBadge: 'Source updates ({n})',
 				fieldScope: 'Storage Scope',
 				fieldScopeHint: 'Workspace items live in .dsh/ for Git sharing.',
 				scopeUser: 'Global (Profile)',
@@ -623,7 +693,7 @@ window.__ModuleLoader__.load({
 				starterDilutionHint: 'This brings enabled presets to {total} (12 or fewer recommended). Too many presets dilute routing accuracy, so import only what you need now.',
 				starterImportedToast: 'Templates imported: {p} added, {s} skipped',
 				starterTabLabel: 'Template type',
-				starterTabPresets: 'Subagents ({n})',
+				starterTabPresets: 'Curated ({n})',
 				starterTabTeams: 'Preset teams ({n})',
 				starterTeamModeLabel: 'Mode',
 				starterTeamModeParallel: 'Parallel',
@@ -691,6 +761,52 @@ window.__ModuleLoader__.load({
 				fieldEffortSupported: 'Supported tiers: {list}',
 				fieldEffortSupportedDef: 'Supported tiers: {list} (default {def})',
 				fieldEffortInheritHint: 'Follows main model (available tiers: {list}; auto-downgrades if unsupported)',
+				toolEditLabel: 'Edit files (edit / apply_patch)',
+				mcpModeLabel: 'MCP access mode',
+				mcpModeHint: 'Recommended: disable all MCP by default for new presets and allowlist only what is needed.',
+				mcpModeNone: 'Disable all',
+				mcpModeAllowlist: 'Allowlist only',
+				mcpModeUnrestricted: 'Unrestricted',
+				mcpModeNoneHint: 'Blocks all external MCP tools and MCP resource tools at runtime.',
+				mcpModeUnrestrictedHint: 'Allows all host-connected MCP tools (legacy compatibility behavior).',
+				advancedRuntimeTitle: 'Advanced / Runtime Policy',
+				advancedRuntimeHint: 'Defaults follow global settings; layered mounts apply on DSH 0.4.0+ hosts.',
+				optFollowGlobal: 'Follow global',
+				optFollowDefault: 'Follow default',
+				optEnable: 'On',
+				optDisable: 'Off',
+				optAuto: 'Auto',
+				fieldCompaction: 'Auto compaction',
+				fieldCompactionHint: 'Turning this off omits the entire compaction group (also disables overflow auto-recovery).',
+				fieldTimeContext: 'Time context',
+				fieldTimeContextHint: 'Injects current time context per step (independent of runtime environment context).',
+				fieldSubagentControl: 'Subagent control tools',
+				fieldSubagentControlHint: 'Off by default for solo presets and on for team members (send_message / list_agents / wait_agent).',
+				fieldLoadProjectInstructions: 'Project instructions (AGENTS.md)',
+				fieldLoadProjectInstructionsHint: 'Auto mode loads workspace instructions when file, search, or shell tools are enabled.',
+				fieldTimeoutMs: 'Run timeout (ms)',
+				fieldTimeoutMsHint: 'Optional positive integer up to 3600000 ms; interrupts the child agent when expired.',
+				fieldTimeoutMsPh: 'Leave empty for no limit, e.g. 300000',
+				settingsSectionRuntime: 'Subagent Runtime Defaults',
+				settingsSectionAdvanced: 'Advanced',
+				settingsCompactionEnabled: 'Enable auto compaction by default',
+				settingsCompactionEnabledHint: 'Mounts the compaction isolate group on DSH 0.4.0+ subagents; disabling auto compaction also disables overflow auto-recovery.',
+				settingsCompactionThreshold: 'Compaction threshold ratio ({p}%)',
+				settingsCompactionThresholdHint: 'Range 50% to 90% (step 5%). Actual trigger is min(window * ratio, window - 32K). Disabling auto compaction also disables overflow auto-recovery.',
+				settingsTimeContextEnabled: 'Enable time context by default',
+				settingsTimeContextEnabledHint: 'Off by default. Provides current time context to subagents; can be overridden per preset.',
+				settingsKeepRegistered: 'Keep presets & session bindings registered on startup',
+				settingsKeepRegisteredHint: 'Off by default to keep host mode list clean. When enabled, restores enabled presets, variants, and team snapshots on startup for cold child resume.',
+				starterSourceBundled: 'Bundled snapshot',
+				starterSourceCloudCache: 'Local cache',
+				starterSourceCloud: 'Cloud latest',
+				starterRevBadge: 'r{rev}',
+				starterCheckUpdate: 'Check updates',
+				starterFallbackBanner: 'Could not reach cloud updates; fell back to local catalog: {reason}',
+				starterIgnoredMcpWarning: 'Template MCP permissions were not auto-imported (configure manually if needed): {items}',
+				usageCompletionRate: '{r}% done',
+				usageLaunchRate: '{r}% launch',
+				usageTruncated: '{n} truncated',
 			},
 		}
 
@@ -1990,6 +2106,20 @@ window.__ModuleLoader__.load({
 		  line-height: 18px;
 		  color: var(--dsw-alias-label-tertiary);
 		}
+		.af-roster-drift {
+		  display: flex;
+		  align-items: center;
+		  justify-content: space-between;
+		  gap: 8px;
+		  flex-wrap: wrap;
+		  padding: 6px 10px;
+		  border-radius: var(--dsw-radius-sm, 8px);
+		  border: .5px solid var(--dsh-plugin-warn);
+		  background: var(--dsw-alias-state-warn-tertiary);
+		  color: var(--dsw-alias-state-warn-label, var(--dsw-alias-label-primary));
+		  font-size: 12px;
+		  line-height: 18px;
+		}
 		.af-team-col-actions {
 		  display: flex;
 		  align-items: center;
@@ -2795,6 +2925,316 @@ window.__ModuleLoader__.load({
 		  line-height: 18px;
 		  color: var(--dsw-alias-label-tertiary);
 		}
+
+		/* 高级运行策略折叠区与阈值滑块（遵守 dsh-plugin-ui-spec.md） */
+		.af-advanced-details {
+		  border: .5px solid var(--dsw-alias-border-l3);
+		  border-radius: var(--dsw-radius-md, 12px);
+		  background: var(--dsw-alias-bg-layer-2);
+		  padding: 0 14px;
+		}
+		.af-advanced-summary {
+		  padding: 12px 0;
+		  font-size: 13px;
+		  line-height: 20px;
+		  font-weight: 500;
+		  color: var(--dsw-alias-label-secondary);
+		  cursor: pointer;
+		  user-select: none;
+		  outline-offset: 2px;
+		}
+		.af-advanced-body {
+		  display: flex;
+		  flex-direction: column;
+		  gap: 12px;
+		  padding: 4px 0 14px;
+		  border-top: .5px solid var(--dsw-alias-border-l2);
+		}
+		.af-range-row {
+		  display: flex;
+		  align-items: center;
+		  gap: 12px;
+		}
+		.af-range-input {
+		  flex: 1;
+		  min-width: 0;
+		  accent-color: var(--dsh-plugin-accent);
+		  cursor: pointer;
+		}
+		.af-range-input:disabled {
+		  opacity: .4;
+		  cursor: not-allowed;
+		}
+		.af-range-value {
+		  flex-shrink: 0;
+		  min-width: 40px;
+		  text-align: right;
+		  font-size: 13px;
+		  line-height: 20px;
+		  font-weight: 500;
+		  color: var(--dsw-alias-label-primary);
+		}
+
+		/* 对话内原生 action-cards 交互面板（严格遵守 dsh-plugin-ui-spec.md） */
+		.af-card {
+		  --dsh-plugin-accent: var(--dsw-alias-state-business-primary, #4176e6);
+		  --dsh-plugin-danger: var(--dsw-alias-state-error-primary, #ec1313);
+		  --dsh-plugin-warn: var(--dsw-alias-state-warn-primary, #d97706);
+		  --dsh-plugin-success: var(--dsw-alias-state-success-primary, #16a34a);
+		  --dsh-plugin-on-accent: var(--dsw-alias-label-primary-foreground, #ffffff);
+		  --dsh-plugin-motion: var(--ds-transition-duration-fast, .1s);
+		  --dsh-plugin-ease: var(--ds-ease-in-out, cubic-bezier(.4, 0, .2, 1));
+
+		  display: flex;
+		  flex-direction: column;
+		  gap: 12px;
+		  padding: 14px;
+		  border-radius: var(--dsw-radius-lg, 16px);
+		  border: .5px solid var(--dsw-alias-border-l3);
+		  background: var(--dsw-alias-bg-layer-1);
+		  color: var(--dsw-alias-label-primary);
+		  font-family: inherit;
+		  font-size: 13px;
+		  line-height: 20px;
+		}
+		.af-card-summary {
+		  display: flex;
+		  flex-direction: column;
+		  gap: 4px;
+		}
+		.af-card-candidates {
+		  display: flex;
+		  align-items: center;
+		  flex-wrap: wrap;
+		  gap: 8px;
+		}
+		.af-card-form {
+		  display: flex;
+		  flex-direction: column;
+		  gap: 10px;
+		}
+		.af-card-row-head {
+		  display: flex;
+		  align-items: center;
+		  gap: 8px;
+		  flex-wrap: wrap;
+		}
+		.af-card-badge {
+		  display: inline-flex;
+		  align-items: center;
+		  height: 20px;
+		  padding: 0 8px;
+		  border-radius: 999px;
+		  corner-shape: round;
+		  border: .5px solid var(--dsw-alias-border-l3);
+		  background: var(--dsw-alias-bg-layer-2);
+		  color: var(--dsw-alias-label-secondary);
+		  font-size: 11px;
+		  line-height: 16px;
+		  font-weight: 500;
+		  white-space: nowrap;
+		}
+		.af-card-source-badge {
+		  color: var(--dsw-alias-state-business-primary);
+		  border-color: var(--dsw-alias-border-l2);
+		}
+		.af-card-id-row {
+		  display: flex;
+		  align-items: center;
+		  gap: 6px;
+		}
+		.af-card-id-row .af-input {
+		  flex: 1;
+		  min-width: 0;
+		}
+		.af-card-model-box {
+		  display: flex;
+		  flex-direction: column;
+		  gap: 6px;
+		}
+		.af-card-tools {
+		  display: flex;
+		  flex-wrap: wrap;
+		  gap: 6px;
+		}
+		.af-card-tool-chip {
+		  display: inline-flex;
+		  align-items: center;
+		  gap: 6px;
+		  min-height: 28px;
+		  padding: 2px 8px;
+		  border-radius: var(--dsw-radius-sm, 8px);
+		  border: .5px solid var(--dsw-alias-border-l3);
+		  background: var(--dsw-alias-bg-layer-2);
+		  cursor: pointer;
+		}
+		.af-card-tool-chip-on {
+		  border-color: var(--dsw-alias-border-l4);
+		  background: var(--dsw-alias-interactive-bg-hover);
+		}
+		.af-card-tool-name {
+		  font-family: var(--ds-font-family-code, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace);
+		  font-size: 12px;
+		  line-height: 18px;
+		  color: var(--dsw-alias-label-primary);
+		}
+		.af-card-risk {
+		  display: inline-flex;
+		  align-items: center;
+		  padding: 0 6px;
+		  height: 16px;
+		  border-radius: 999px;
+		  corner-shape: round;
+		  font-size: 10px;
+		  line-height: 16px;
+		  font-weight: 500;
+		}
+		.af-card-risk-high {
+		  color: var(--dsh-plugin-danger);
+		  background: var(--dsw-alias-state-error-tertiary);
+		}
+		.af-card-risk-write {
+		  color: var(--dsh-plugin-warn);
+		  background: var(--dsw-alias-state-warn-tertiary);
+		}
+		.af-card-toggles {
+		  display: flex;
+		  flex-wrap: wrap;
+		  gap: 10px;
+		}
+		.af-card-details {
+		  border: .5px solid var(--dsw-alias-border-l3);
+		  border-radius: var(--dsw-radius-sm, 8px);
+		  background: var(--dsw-alias-bg-layer-2);
+		  padding: 0 10px;
+		}
+		.af-card-details-summary {
+		  padding: 8px 0;
+		  font-size: 12px;
+		  line-height: 18px;
+		  font-weight: 500;
+		  color: var(--dsw-alias-label-secondary);
+		  cursor: pointer;
+		  user-select: none;
+		  outline-offset: 2px;
+		}
+		.af-card-details .af-textarea {
+		  margin-bottom: 10px;
+		}
+		.af-card-raw-wrap {
+		  display: flex;
+		  flex-direction: column;
+		  align-items: flex-start;
+		  gap: 8px;
+		  padding-bottom: 10px;
+		}
+		.af-card-raw-pre {
+		  width: 100%;
+		  box-sizing: border-box;
+		  margin: 0;
+		  padding: 8px 10px;
+		  max-height: 220px;
+		  overflow: auto;
+		  border-radius: var(--dsw-radius-sm, 8px);
+		  border: .5px solid var(--dsw-alias-border-l2);
+		  background: var(--dsw-alias-bg-layer-3);
+		  color: var(--dsw-alias-label-secondary);
+		  font-family: var(--ds-font-family-code, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace);
+		  font-size: 12px;
+		  line-height: 18px;
+		  white-space: pre-wrap;
+		  word-break: break-word;
+		}
+		.af-card-members {
+		  display: flex;
+		  flex-direction: column;
+		  gap: 8px;
+		}
+		.af-card-member {
+		  display: flex;
+		  flex-direction: column;
+		  gap: 8px;
+		  padding: 10px;
+		  border-radius: var(--dsw-radius-md, 12px);
+		  border: .5px solid var(--dsw-alias-border-l3);
+		  background: var(--dsw-alias-bg-layer-2);
+		}
+		.af-card-member-head {
+		  display: flex;
+		  align-items: center;
+		  gap: 6px;
+		}
+		.af-card-status {
+		  display: flex;
+		  align-items: center;
+		  justify-content: space-between;
+		  gap: 10px;
+		  flex-wrap: wrap;
+		  padding: 10px 12px;
+		  border-radius: var(--dsw-radius-md, 12px);
+		  border: .5px solid var(--dsw-alias-border-l3);
+		}
+		.af-card-status-created {
+		  border-color: var(--dsh-plugin-success);
+		  background: var(--dsw-alias-state-success-tertiary, var(--dsw-alias-bg-layer-2));
+		  color: var(--dsw-alias-label-primary);
+		}
+		.af-card-status-muted {
+		  background: var(--dsw-alias-bg-layer-2);
+		  color: var(--dsw-alias-label-tertiary);
+		}
+		.af-card-status-main {
+		  display: inline-flex;
+		  align-items: center;
+		  flex-wrap: wrap;
+		  gap: 8px;
+		  color: var(--dsh-plugin-success);
+		}
+		.af-card-status-title {
+		  font-weight: 500;
+		}
+		.af-card-status-name {
+		  color: var(--dsw-alias-label-primary);
+		  font-weight: 500;
+		}
+		.af-card-error-box {
+		  display: flex;
+		  flex-direction: column;
+		  gap: 6px;
+		  padding: 10px 12px;
+		  border-radius: var(--dsw-radius-md, 12px);
+		  border: .5px solid var(--dsh-plugin-danger);
+		  background: var(--dsw-alias-state-error-tertiary);
+		}
+		.af-card-error-title {
+		  font-size: 13px;
+		  line-height: 20px;
+		  font-weight: 500;
+		  color: var(--dsh-plugin-danger);
+		}
+		.af-card-error-desc {
+		  margin: 0;
+		  font-size: 12px;
+		  line-height: 18px;
+		  color: var(--dsw-alias-label-secondary);
+		}
+		.af-card-check-row {
+		  display: inline-flex;
+		  align-items: center;
+		  gap: 8px;
+		  margin-top: 6px;
+		  font-size: 12px;
+		  line-height: 18px;
+		  cursor: pointer;
+		}
+		.af-card-footer {
+		  display: flex;
+		  align-items: center;
+		  justify-content: flex-end;
+		  gap: 8px;
+		  padding-top: 4px;
+		  border-top: .5px solid var(--dsw-alias-border-l2);
+		}
 		`
 
 		function useStyle() {
@@ -2868,7 +3308,26 @@ window.__ModuleLoader__.load({
 			]
 		}
 
-		/** 空白子智能体草稿（新建用）。 */
+		function formatToolChipLabel(tool) {
+			return tool === 'edit' ? t('toolEditLabel') : tool
+		}
+
+		function triBoolToDraft(val) {
+			return val === true ? 'true' : (val === false ? 'false' : '')
+		}
+
+		function draftToTriBool(val) {
+			return val === 'true' ? true : (val === 'false' ? false : undefined)
+		}
+
+		function inferPresetMcpMode(preset) {
+			if (preset && (preset.mcpMode === 'none' || preset.mcpMode === 'allowlist' || preset.mcpMode === 'unrestricted')) {
+				return preset.mcpMode
+			}
+			return Array.isArray(preset && preset.mcp) && preset.mcp.length > 0 ? 'allowlist' : 'unrestricted'
+		}
+
+		/** 空白子智能体草稿（新建默认 mcpMode='none' 引导最小权限）。 */
 		function blankDraft(existingIds) {
 			const taken = new Set(existingIds || [])
 			let id
@@ -2878,8 +3337,10 @@ window.__ModuleLoader__.load({
 			return {
 				id, name: '', description: '', systemPrompt: '',
 				model: '', reasoningEffort: '',
-				mcpText: '', skills: [],
+				mcpMode: 'none', mcpText: '', skills: [], skillsMode: 'inline',
 				tools: ['read', 'glob', 'grep'], enabled: true, isNew: true,
+				compaction: '', timeContext: '', subagentControl: '',
+				loadProjectInstructions: '', timeoutMs: '',
 				_legacy: {},
 			}
 		}
@@ -2899,10 +3360,21 @@ window.__ModuleLoader__.load({
 				systemPrompt: preset.systemPrompt || '',
 				model: preset.model || '',
 				reasoningEffort: preset.reasoningEffort || '',
+				mcpMode: inferPresetMcpMode(preset),
 				mcpText: Array.isArray(preset.mcp) ? preset.mcp.join(', ') : '',
 				skills: Array.isArray(preset.skills) ? preset.skills.slice() : [],
+				skillsMode: preset.skillsMode === 'progressive' ? 'progressive' : 'inline',
 				tools: Array.isArray(preset.tools) ? preset.tools.slice() : [],
 				enabled: preset.enabled !== false,
+				compaction: preset.compaction === 'auto' || preset.compaction === 'off' ? preset.compaction : '',
+				timeContext: triBoolToDraft(preset.timeContext),
+				subagentControl: triBoolToDraft(preset.subagentControl),
+				loadProjectInstructions: preset.loadProjectInstructions === true
+					? 'true'
+					: (preset.loadProjectInstructions === false
+						? 'false'
+						: (preset.loadProjectInstructions === 'auto' ? 'auto' : '')),
+				timeoutMs: Number.isInteger(preset.timeoutMs) && preset.timeoutMs > 0 ? String(preset.timeoutMs) : '',
 				isNew: false,
 				_legacy: legacy,
 			}
@@ -2952,12 +3424,25 @@ window.__ModuleLoader__.load({
 				model: m.model || '',
 				reasoningEffort: m.reasoningEffort || '',
 				skills: Array.isArray(m.skills) ? m.skills.slice() : [],
+				skillsMode: m.skillsMode === 'progressive' ? 'progressive' : 'inline',
 				mcp: Array.isArray(m.mcp) ? m.mcp.slice() : [],
+				mcpMode: m.mcpMode === 'none' || m.mcpMode === 'allowlist' || m.mcpMode === 'unrestricted' ? m.mcpMode : '',
 				runtimeContext: m.runtimeContext || '',
 				personaMode: m.personaMode || '',
+				compaction: m.compaction === 'auto' || m.compaction === 'off' ? m.compaction : '',
+				timeContext: triBoolToDraft(m.timeContext),
+				subagentControl: triBoolToDraft(m.subagentControl),
+				loadProjectInstructions: m.loadProjectInstructions === true
+					? 'true'
+					: (m.loadProjectInstructions === false
+						? 'false'
+						: (m.loadProjectInstructions === 'auto' ? 'auto' : '')),
+				timeoutMs: Number.isInteger(m.timeoutMs) && m.timeoutMs > 0 ? String(m.timeoutMs) : '',
 				enabled: m.enabled !== false,
 				extraPlugins: Array.isArray(m.extraPlugins) ? m.extraPlugins : [],
 				sourcePresetId: m.sourcePresetId || m.presetId || '',
+				sourcePresetHash: m.sourcePresetHash || '',
+				writeScopesText: Array.isArray(m.writeScopes) ? m.writeScopes.join(', ') : '',
 				degraded: m.degraded === true,
 				alias: m.alias || '',
 				roleInTeam: m.roleInTeam || '',
@@ -3050,6 +3535,19 @@ window.__ModuleLoader__.load({
 			return candidate
 		}
 
+		function parseWriteScopesText(text) {
+			if (typeof text !== 'string') return []
+			const seen = new Set()
+			const result = []
+			for (const part of text.split(/[,，、\r\n]+/)) {
+				const item = part.trim()
+				if (!item || seen.has(item)) continue
+				seen.add(item)
+				result.push(item)
+			}
+			return result
+		}
+
 		function parseMcpText(text) {
 			if (typeof text !== 'string') return []
 			const seen = new Set()
@@ -3102,10 +3600,17 @@ window.__ModuleLoader__.load({
 			if (draft.systemPrompt !== initial.systemPrompt) return true
 			if ((draft.model || '') !== (initial.model || '')) return true
 			if ((draft.reasoningEffort || '') !== (initial.reasoningEffort || '')) return true
+			if ((draft.mcpMode || '') !== (initial.mcpMode || '')) return true
+			if ((draft.compaction || '') !== (initial.compaction || '')) return true
+			if ((draft.timeContext || '') !== (initial.timeContext || '')) return true
+			if ((draft.subagentControl || '') !== (initial.subagentControl || '')) return true
+			if ((draft.loadProjectInstructions || '') !== (initial.loadProjectInstructions || '')) return true
+			if (String(draft.timeoutMs || '') !== String(initial.timeoutMs || '')) return true
 			if (Boolean(draft.enabled) !== Boolean(initial.enabled)) return true
 			if ((draft.mcpText || '') !== (initial.mcpText || '')
 				&& !sameOrderedStrings(parseMcpText(draft.mcpText || ''), parseMcpText(initial.mcpText || ''))) return true
 			if (!sameUnorderedStrings(draft.skills, initial.skills)) return true
+			if ((draft.skillsMode || 'inline') !== (initial.skillsMode || 'inline')) return true
 			return !sameUnorderedStrings(draft.tools, initial.tools)
 		}
 
@@ -4136,9 +4641,29 @@ window.__ModuleLoader__.load({
 					if (draft.model && draft.model.trim()) preset.model = draft.model.trim()
 					if (draft.reasoningEffort && draft.reasoningEffort.trim()) preset.reasoningEffort = draft.reasoningEffort.trim()
 					if (draft.tools.length > 0) preset.tools = draft.tools
+					const mcpMode = draft.mcpMode === 'none' || draft.mcpMode === 'allowlist' || draft.mcpMode === 'unrestricted'
+						? draft.mcpMode
+						: 'unrestricted'
+					preset.mcpMode = mcpMode
 					const parsedMcp = parseMcpText(draft.mcpText || '')
-					if (parsedMcp.length > 0) preset.mcp = parsedMcp
+					if (mcpMode === 'allowlist' && parsedMcp.length > 0) preset.mcp = parsedMcp
+					if (draft.compaction === 'auto' || draft.compaction === 'off') preset.compaction = draft.compaction
+					const tc = draftToTriBool(draft.timeContext)
+					if (tc !== undefined) preset.timeContext = tc
+					const sc = draftToTriBool(draft.subagentControl)
+					if (sc !== undefined) preset.subagentControl = sc
+					if (draft.loadProjectInstructions === 'auto') preset.loadProjectInstructions = 'auto'
+					else if (draft.loadProjectInstructions === 'true') preset.loadProjectInstructions = true
+					else if (draft.loadProjectInstructions === 'false') preset.loadProjectInstructions = false
+					const rawTimeout = String(draft.timeoutMs || '').trim()
+					if (rawTimeout !== '') {
+						const parsedTimeout = Number(rawTimeout)
+						if (Number.isInteger(parsedTimeout) && parsedTimeout > 0 && parsedTimeout <= 3600000) {
+							preset.timeoutMs = parsedTimeout
+						}
+					}
 					if (Array.isArray(draft.skills) && draft.skills.length > 0) preset.skills = draft.skills
+					if (draft.skillsMode === 'progressive') preset.skillsMode = 'progressive'
 					if (legacy.runtimeContext) preset.runtimeContext = legacy.runtimeContext
 					if (legacy.personaMode) preset.personaMode = legacy.personaMode
 					if (Array.isArray(legacy.tags) && legacy.tags.length > 0) preset.tags = legacy.tags
@@ -4305,14 +4830,32 @@ window.__ModuleLoader__.load({
 												disabled: busy,
 												'aria-pressed': pressed,
 												onClick: () => toggleTool(tool),
-											}, pressed ? h(Icon, { name: 'check', size: 12 }) : null, tool)
+											}, pressed ? h(Icon, { name: 'check', size: 12 }) : null, formatToolChipLabel(tool))
 										}),
 									),
 								)),
 							),
 							h('div', { className: 'af-field-hint' }, t('globGrepHint')),
 						),
-						h(Field, { label: t('fieldMcp'), hint: t('fieldMcpHint') },
+						h(Field, {
+							label: t('mcpModeLabel'),
+							hint: draft.mcpMode === 'none'
+								? t('mcpModeNoneHint')
+								: (draft.mcpMode === 'unrestricted' ? t('mcpModeUnrestrictedHint') : t('mcpModeHint')),
+						},
+							h(SegmentedControl, {
+								value: draft.mcpMode || 'unrestricted',
+								ariaLabel: t('mcpModeLabel'),
+								disabled: busy,
+								options: [
+									{ value: 'none', label: t('mcpModeNone') },
+									{ value: 'allowlist', label: t('mcpModeAllowlist') },
+									{ value: 'unrestricted', label: t('mcpModeUnrestricted') },
+								],
+								onChange: (val) => set('mcpMode', val),
+							}),
+						),
+						draft.mcpMode === 'allowlist' ? h(Field, { label: t('fieldMcp'), hint: t('fieldMcpHint') },
 							h('input', {
 								className: 'af-input',
 								value: draft.mcpText || '',
@@ -4343,14 +4886,113 @@ window.__ModuleLoader__.load({
 									)
 								}),
 							) : h('div', { className: 'af-field-hint', style: { marginTop: 6 } }, t('fieldMcpEmpty')),
+						) : null,
+						h('details', { className: 'af-advanced-details' },
+							h('summary', { className: 'af-advanced-summary' }, t('advancedRuntimeTitle')),
+							h('div', { className: 'af-advanced-body' },
+								h('div', { className: 'af-field-hint', style: { marginTop: 0 } }, t('advancedRuntimeHint')),
+								h('div', { className: 'af-grid-2' },
+									h(Field, { label: t('fieldCompaction'), hint: t('fieldCompactionHint') },
+										h(OptionSelect, {
+											value: draft.compaction || '',
+											searchable: false,
+											disabled: busy,
+											ariaLabel: t('fieldCompaction'),
+											options: [
+												{ value: '', label: t('optFollowGlobal'), sub: '' },
+												{ value: 'auto', label: t('optEnable'), sub: '' },
+												{ value: 'off', label: t('optDisable'), sub: '' },
+											],
+											onChange: (val) => set('compaction', val),
+										}),
+									),
+									h(Field, { label: t('fieldTimeContext'), hint: t('fieldTimeContextHint') },
+										h(OptionSelect, {
+											value: draft.timeContext || '',
+											searchable: false,
+											disabled: busy,
+											ariaLabel: t('fieldTimeContext'),
+											options: [
+												{ value: '', label: t('optFollowGlobal'), sub: '' },
+												{ value: 'true', label: t('optEnable'), sub: '' },
+												{ value: 'false', label: t('optDisable'), sub: '' },
+											],
+											onChange: (val) => set('timeContext', val),
+										}),
+									),
+								),
+								h('div', { className: 'af-grid-2' },
+									h(Field, { label: t('fieldSubagentControl'), hint: t('fieldSubagentControlHint') },
+										h(OptionSelect, {
+											value: draft.subagentControl || '',
+											searchable: false,
+											disabled: busy,
+											ariaLabel: t('fieldSubagentControl'),
+											options: [
+												{ value: '', label: t('optFollowDefault'), sub: '' },
+												{ value: 'true', label: t('optEnable'), sub: '' },
+												{ value: 'false', label: t('optDisable'), sub: '' },
+											],
+											onChange: (val) => set('subagentControl', val),
+										}),
+									),
+									h(Field, { label: t('fieldLoadProjectInstructions'), hint: t('fieldLoadProjectInstructionsHint') },
+										h(OptionSelect, {
+											value: draft.loadProjectInstructions || '',
+											searchable: false,
+											disabled: busy,
+											ariaLabel: t('fieldLoadProjectInstructions'),
+											options: [
+												{ value: '', label: t('optAuto'), sub: '' },
+												{ value: 'true', label: t('optEnable'), sub: '' },
+												{ value: 'false', label: t('optDisable'), sub: '' },
+											],
+											onChange: (val) => set('loadProjectInstructions', val),
+										}),
+									),
+								),
+								h(Field, { label: t('fieldTimeoutMs'), hint: t('fieldTimeoutMsHint') },
+									h('input', {
+										type: 'number',
+										min: 1,
+										max: 3600000,
+										step: 1000,
+										className: 'af-input',
+										value: draft.timeoutMs || '',
+										placeholder: t('fieldTimeoutMsPh'),
+										disabled: busy,
+										onChange: (e) => set('timeoutMs', e.target.value),
+									}),
+								),
+							),
 						),
 						h(Field, { label: t('fieldSkills'), hint: t('fieldSkillsHint') },
+							(availableSkills.length > 0 || missingSkills.length > 0 || draft.skillsMode === 'progressive')
+								? h('div', { style: { marginBottom: 8 } },
+									h(SegmentedControl, {
+										value: draft.skillsMode === 'progressive' ? 'progressive' : 'inline',
+										ariaLabel: t('skillsModeLabel'),
+										disabled: busy,
+										options: [
+											{ value: 'inline', label: t('skillsModeInline') },
+											{ value: 'progressive', label: t('skillsModeProgressive') },
+										],
+										onChange: (val) => set('skillsMode', val),
+									}),
+									h('div', { className: 'af-field-hint', style: { marginTop: 4 } },
+										draft.skillsMode === 'progressive' ? t('skillsModeHintProgressive') : t('skillsModeHintInline')),
+								)
+								: null,
 							availableSkills.length === 0 && missingSkills.length === 0
 								? h('div', { className: 'af-field-hint', style: { marginTop: 0 } }, t('fieldSkillsEmpty'))
 								: h('div', { className: 'af-skill-list' },
 									availableSkills.map((sk) => {
 										const checked = selectedSkillSet.has(sk.id)
 										const showSlug = Boolean(sk.name && sk.name !== sk.id)
+										const resDirs = []
+										if (sk.resources && sk.resources.hasScripts) resDirs.push('scripts')
+										if (sk.resources && sk.resources.hasReferences) resDirs.push('references')
+										if (sk.resources && sk.resources.hasAssets) resDirs.push('assets')
 										return h('div', {
 											key: sk.id,
 											className: 'af-skill-item' + (checked ? ' af-skill-item-checked' : ''),
@@ -4371,6 +5013,9 @@ window.__ModuleLoader__.load({
 													showSlug ? h('span', { className: 'af-row-slug' }, sk.id) : null,
 													sk.scope === 'workspace'
 														? h('span', { className: 'af-status-muted' }, sk.overridesUser ? t('workspaceOverrideMeta') : t('workspaceMeta'))
+														: null,
+													resDirs.length > 0
+														? h('span', { className: 'af-status-muted' }, resDirs.join(' · '))
 														: null,
 												),
 												sk.description ? h('span', { className: 'af-skill-desc', title: sk.description }, sk.description) : null,
@@ -4426,6 +5071,7 @@ window.__ModuleLoader__.load({
 			const health = props.health || { healthy: true, missingPresets: [], disabledPresets: [], memberCount: (team.members || []).length }
 			const issueCount = (health.missingPresets ? health.missingPresets.length : 0) + (health.disabledPresets ? health.disabledPresets.length : 0)
 			const degraded = health.healthy === false && issueCount > 0
+			const driftedCount = typeof health.sourceDriftedCount === 'number' ? health.sourceDriftedCount : 0
 			const flowLine = formatTeamFlowLine(team, props.presets, health, props.meta)
 
 			return h('div', {
@@ -4450,6 +5096,7 @@ window.__ModuleLoader__.load({
 						}, team.name),
 						h('span', { className: 'af-row-slug' }, team.id),
 						degraded ? h('span', { className: 'af-status-warn' }, t('teamDegradedBadge', { n: issueCount })) : null,
+						!degraded && driftedCount > 0 ? h('span', { className: 'af-status-muted' }, t('teamDriftedBadge', { n: driftedCount })) : null,
 						team.enabled === false ? h('span', { className: 'af-status-muted' }, t('disabledTag')) : null,
 					),
 					h('p', { className: 'af-row-desc' }, team.description),
@@ -4503,6 +5150,21 @@ window.__ModuleLoader__.load({
 			const [reasoningEffort, setReasoningEffort] = useState(member.reasoningEffort || '')
 			const [tools, setTools] = useState(Array.isArray(member.tools) ? member.tools.slice() : [])
 			const [systemPrompt, setSystemPrompt] = useState(member.systemPrompt || '')
+			const [mcpMode, setMcpMode] = useState(member.mcpMode || '')
+			const [skillsMode, setSkillsMode] = useState(member.skillsMode === 'progressive' ? 'progressive' : 'inline')
+			const [compaction, setCompaction] = useState(member.compaction || '')
+			const [timeContext, setTimeContext] = useState(
+				member.timeContext === 'true' || member.timeContext === 'false' ? member.timeContext : triBoolToDraft(member.timeContext),
+			)
+			const [subagentControl, setSubagentControl] = useState(
+				member.subagentControl === 'true' || member.subagentControl === 'false' ? member.subagentControl : triBoolToDraft(member.subagentControl),
+			)
+			const [loadProjectInstructions, setLoadProjectInstructions] = useState(
+				member.loadProjectInstructions === 'true' || member.loadProjectInstructions === 'false' || member.loadProjectInstructions === 'auto'
+					? member.loadProjectInstructions
+					: (member.loadProjectInstructions === true ? 'true' : (member.loadProjectInstructions === false ? 'false' : '')),
+			)
+			const [timeoutMs, setTimeoutMs] = useState(member.timeoutMs ? String(member.timeoutMs) : '')
 
 			const lang = getLang()
 			const modelOptions = useMemo(() => {
@@ -4528,6 +5190,13 @@ window.__ModuleLoader__.load({
 				reasoningEffort: reasoningEffort.trim(),
 				tools,
 				systemPrompt,
+				mcpMode,
+				skillsMode,
+				compaction,
+				timeContext,
+				subagentControl,
+				loadProjectInstructions,
+				timeoutMs: String(timeoutMs || '').trim(),
 			})
 
 			return h(ModalDialog, {
@@ -4564,11 +5233,107 @@ window.__ModuleLoader__.load({
 							key: tool, type: 'button', className: 'af-chip-toggle',
 							'aria-pressed': tools.includes(tool),
 							onClick: () => toggleTool(tool),
-						}, tools.includes(tool) ? h(Icon, { name: 'check', size: 12 }) : null, tool)),
+						}, tools.includes(tool) ? h(Icon, { name: 'check', size: 12 }) : null, formatToolChipLabel(tool))),
 					),
 				),
 				h(Field, { label: t('fieldPrompt') },
 					h('textarea', { className: 'af-textarea', value: systemPrompt, placeholder: t('fieldPromptPh'), onChange: (e) => setSystemPrompt(e.target.value) }),
+				),
+				h('details', { className: 'af-advanced-details' },
+					h('summary', { className: 'af-advanced-summary' }, t('advancedRuntimeTitle')),
+					h('div', { className: 'af-advanced-body' },
+						h(Field, { label: t('skillsModeLabel') },
+							h(OptionSelect, {
+								value: skillsMode,
+								searchable: false,
+								ariaLabel: t('skillsModeLabel'),
+								options: [
+									{ value: 'inline', label: t('skillsModeInline'), sub: '' },
+									{ value: 'progressive', label: t('skillsModeProgressive'), sub: '' },
+								],
+								onChange: setSkillsMode,
+							}),
+						),
+						h('div', { className: 'af-grid-2' },
+							h(Field, { label: t('mcpModeLabel') },
+								h(OptionSelect, {
+									value: mcpMode,
+									searchable: false,
+									ariaLabel: t('mcpModeLabel'),
+									options: [
+										{ value: '', label: t('optFollowDefault'), sub: '' },
+										{ value: 'none', label: t('mcpModeNone'), sub: '' },
+										{ value: 'allowlist', label: t('mcpModeAllowlist'), sub: '' },
+										{ value: 'unrestricted', label: t('mcpModeUnrestricted'), sub: '' },
+									],
+									onChange: setMcpMode,
+								}),
+							),
+							h(Field, { label: t('fieldCompaction') },
+								h(OptionSelect, {
+									value: compaction,
+									searchable: false,
+									ariaLabel: t('fieldCompaction'),
+									options: [
+										{ value: '', label: t('optFollowGlobal'), sub: '' },
+										{ value: 'auto', label: t('optEnable'), sub: '' },
+										{ value: 'off', label: t('optDisable'), sub: '' },
+									],
+									onChange: setCompaction,
+								}),
+							),
+						),
+						h('div', { className: 'af-grid-2' },
+							h(Field, { label: t('fieldTimeContext') },
+								h(OptionSelect, {
+									value: timeContext,
+									searchable: false,
+									ariaLabel: t('fieldTimeContext'),
+									options: [
+										{ value: '', label: t('optFollowGlobal'), sub: '' },
+										{ value: 'true', label: t('optEnable'), sub: '' },
+										{ value: 'false', label: t('optDisable'), sub: '' },
+									],
+									onChange: setTimeContext,
+								}),
+							),
+							h(Field, { label: t('fieldSubagentControl') },
+								h(OptionSelect, {
+									value: subagentControl,
+									searchable: false,
+									ariaLabel: t('fieldSubagentControl'),
+									options: [
+										{ value: '', label: t('optFollowDefault'), sub: '' },
+										{ value: 'true', label: t('optEnable'), sub: '' },
+										{ value: 'false', label: t('optDisable'), sub: '' },
+									],
+									onChange: setSubagentControl,
+								}),
+							),
+						),
+						h('div', { className: 'af-grid-2' },
+							h(Field, { label: t('fieldLoadProjectInstructions') },
+								h(OptionSelect, {
+									value: loadProjectInstructions,
+									searchable: false,
+									ariaLabel: t('fieldLoadProjectInstructions'),
+									options: [
+										{ value: '', label: t('optAuto'), sub: '' },
+										{ value: 'true', label: t('optEnable'), sub: '' },
+										{ value: 'false', label: t('optDisable'), sub: '' },
+									],
+									onChange: setLoadProjectInstructions,
+								}),
+							),
+							h(Field, { label: t('fieldTimeoutMs') },
+								h('input', {
+									type: 'number', min: 1, max: 3600000, step: 1000,
+									className: 'af-input', value: timeoutMs, placeholder: t('fieldTimeoutMsPh'),
+									onChange: (e) => setTimeoutMs(e.target.value),
+								}),
+							),
+						),
+					),
 				),
 			))
 		}
@@ -4587,6 +5352,8 @@ window.__ModuleLoader__.load({
 			const [idTouched, setIdTouched] = useState(!props.initial.isNew)
 			const [activeStage, setActiveStage] = useState(1)
 			const [editingMemberIndex, setEditingMemberIndex] = useState(-1)
+			const [syncingMemberId, setSyncingMemberId] = useState('')
+			const [syncedMemberIds, setSyncedMemberIds] = useState(() => new Set())
 			const saveRef = useRef(null)
 			const cancelRef = useRef(null)
 
@@ -4662,6 +5429,7 @@ window.__ModuleLoader__.load({
 			const addMemberFromPreset = async (preset, targetStage) => {
 				if (busy) return
 				const full = typeof props.onLoadFullPreset === 'function' ? await props.onLoadFullPreset(preset) : preset
+				const sourceHash = typeof props.getSourceHash === 'function' ? (props.getSourceHash(preset.id) || '') : ''
 				setDraft((old) => {
 					const used = new Set((old.members || []).map((m) => m.memberId).filter(Boolean))
 					let seq = (old.members || []).length + 1
@@ -4675,13 +5443,52 @@ window.__ModuleLoader__.load({
 						memberId,
 						alias: '',
 						roleInTeam: '',
+						writeScopesText: '',
 						stage: old.mode === 'staged' ? (targetStage || 1) : 1,
 						sourcePresetId: preset.id,
+						sourcePresetHash: sourceHash,
 						degraded: false,
 					}
 					return { ...old, members: [...(old.members || []), nextMember] }
 				})
 				setFieldErrors((old) => (old.members ? { ...old, members: '' } : old))
+			}
+
+			const syncMemberFromSource = async (m, idx) => {
+				if (busy || syncingMemberId || draft.isNew || !m.sourcePresetId) return
+				setSyncingMemberId(m.memberId)
+				setError('')
+				try {
+					const res = await api({
+						action: 'syncTeamMemberFromSource',
+						teamId: draft.id,
+						memberId: m.memberId,
+						returnState: true,
+					})
+					if (res && res.member) {
+						const nextDraftMember = {
+							...teamMemberToDraft(res.member),
+							alias: m.alias || '',
+							roleInTeam: m.roleInTeam || '',
+							stage: m.stage || res.member.stage || 1,
+							writeScopesText: m.writeScopesText || '',
+						}
+						updateMember(idx, nextDraftMember)
+						setSyncedMemberIds((old) => {
+							const next = new Set(old)
+							next.add(m.memberId)
+							return next
+						})
+					}
+					if (res && res.state && typeof props.onStatePatch === 'function') {
+						await props.onStatePatch(res.state)
+					}
+					props.onToast?.(t('teamMemberSyncedToast', { name: m.name || m.alias || m.memberId }))
+				} catch (err) {
+					setError(String(err.message || err))
+				} finally {
+					setSyncingMemberId('')
+				}
 			}
 
 			const addBlankMember = () => {
@@ -4786,12 +5593,27 @@ window.__ModuleLoader__.load({
 							if (m.model && m.model.trim()) item.model = m.model.trim()
 							if (m.reasoningEffort && m.reasoningEffort.trim()) item.reasoningEffort = m.reasoningEffort.trim()
 							if (Array.isArray(m.skills) && m.skills.length > 0) item.skills = m.skills.slice()
+							if (m.skillsMode === 'progressive') item.skillsMode = 'progressive'
 							if (Array.isArray(m.mcp) && m.mcp.length > 0) item.mcp = m.mcp.slice()
+							if (m.mcpMode === 'none' || m.mcpMode === 'allowlist' || m.mcpMode === 'unrestricted') item.mcpMode = m.mcpMode
 							if (m.runtimeContext && m.runtimeContext.trim()) item.runtimeContext = m.runtimeContext.trim()
 							if (m.personaMode && m.personaMode.trim()) item.personaMode = m.personaMode.trim()
+							if (m.compaction === 'auto' || m.compaction === 'off') item.compaction = m.compaction
+							const mTc = m.timeContext === true || m.timeContext === false ? m.timeContext : draftToTriBool(m.timeContext)
+							if (mTc !== undefined) item.timeContext = mTc
+							const mSc = m.subagentControl === true || m.subagentControl === false ? m.subagentControl : draftToTriBool(m.subagentControl)
+							if (mSc !== undefined) item.subagentControl = mSc
+							if (m.loadProjectInstructions === 'auto') item.loadProjectInstructions = 'auto'
+							else if (m.loadProjectInstructions === true || m.loadProjectInstructions === 'true') item.loadProjectInstructions = true
+							else if (m.loadProjectInstructions === false || m.loadProjectInstructions === 'false') item.loadProjectInstructions = false
+							const mTimeout = Number(String(m.timeoutMs || '').trim())
+							if (Number.isInteger(mTimeout) && mTimeout > 0 && mTimeout <= 3600000) item.timeoutMs = mTimeout
 							if (m.enabled === false) item.enabled = false
 							if (Array.isArray(m.extraPlugins) && m.extraPlugins.length > 0) item.extraPlugins = m.extraPlugins
 							if (m.sourcePresetId && m.sourcePresetId.trim()) item.sourcePresetId = m.sourcePresetId.trim()
+							if (m.sourcePresetHash && m.sourcePresetHash.trim()) item.sourcePresetHash = m.sourcePresetHash.trim()
+							const parsedWriteScopes = parseWriteScopesText(m.writeScopesText || '')
+							if (parsedWriteScopes.length > 0) item.writeScopes = parsedWriteScopes
 							if (m.degraded === true) item.degraded = true
 							if (m.alias && m.alias.trim()) item.alias = m.alias.trim()
 							if (m.roleInTeam && m.roleInTeam.trim()) item.roleInTeam = m.roleInTeam.trim()
@@ -4811,10 +5633,24 @@ window.__ModuleLoader__.load({
 			saveRef.current = save
 			cancelRef.current = requestCancel
 
+			const healthMembersMap = useMemo(() => {
+				const map = new Map()
+				const list = props.health && Array.isArray(props.health.members) ? props.health.members : []
+				for (const hm of list) {
+					if (hm && hm.memberId) map.set(hm.memberId, hm)
+				}
+				return map
+			}, [props.health])
+
 			const renderMemberCard = (m, idx) => {
 				const isDegraded = m.degraded === true || typeof m.systemPrompt !== 'string' || m.systemPrompt.trim() === ''
 				const isDisabled = m.enabled === false
 				const samePresetCount = memberCountByPreset[m.sourcePresetId || m.name || ''] || 1
+				const hm = healthMembersMap.get(m.memberId)
+				const isDrifted = Boolean(!draft.isNew && hm && hm.sourceDrifted === true && !syncedMemberIds.has(m.memberId))
+				const driftFieldsText = hm && Array.isArray(hm.sourceDriftFields) && hm.sourceDriftFields.length > 0
+					? hm.sourceDriftFields.join(', ')
+					: ''
 				return h('div', {
 					key: m.memberId || ('idx-' + idx),
 					className: 'af-roster-item',
@@ -4847,6 +5683,16 @@ window.__ModuleLoader__.load({
 						),
 					),
 					h('div', { className: 'af-roster-member-meta' }, formatPresetMetaLine(m, modelMap, null)),
+					isDrifted ? h('div', { className: 'af-roster-drift', role: 'status' },
+						h('span', null, driftFieldsText ? t('teamMemberSourceDrifted', { fields: driftFieldsText }) : t('teamMemberSourceDriftedSimple')),
+						h(Button, {
+							small: true,
+							outline: true,
+							disabled: busy || Boolean(syncingMemberId),
+							ariaBusy: syncingMemberId === m.memberId,
+							onClick: () => syncMemberFromSource(m, idx),
+						}, t('teamMemberSyncBtn')),
+					) : null,
 					h('div', { className: samePresetCount > 1 ? 'af-roster-inputs' : undefined },
 						samePresetCount > 1 ? h('input', {
 							className: 'af-input af-input-sm',
@@ -4863,6 +5709,14 @@ window.__ModuleLoader__.load({
 							onChange: (e) => updateMember(idx, { roleInTeam: e.target.value }),
 						}),
 					),
+					h('input', {
+						className: 'af-input af-input-sm',
+						value: m.writeScopesText || '',
+						disabled: busy,
+						placeholder: t('teamWriteScopesPh'),
+						title: t('teamWriteScopesHint'),
+						onChange: (e) => updateMember(idx, { writeScopesText: e.target.value }),
+					}),
 					h('div', { className: 'af-roster-item-actions' },
 						h(Button, { small: true, outline: true, disabled: busy, onClick: () => setEditingMemberIndex(idx) }, t('teamMemberEditBtn')),
 						h(Button, { small: true, outline: true, disabled: busy, onClick: () => saveMemberAsPreset(m) }, t('teamMemberSaveAsPreset')),
@@ -5560,6 +6414,1218 @@ window.__ModuleLoader__.load({
 			)
 		}
 
+		// ── action-card.js ─────────────────────────────────────────────
+		/**
+		 * DSH 0.4.0+ 对话内原生 `action-cards` 交互面板（Client 端）。
+		 *
+		 * 严格遵循零打包 / 零 JSX / 零外部依赖约束：
+		 * - 纯 `React.createElement`（外层提供 `h` 与 React hooks）；
+		 * - 独立提供同构纯 JS `normalizeCardDraftForClient` 与 `stripUndefinedForJson`；
+		 * - 样式依赖 `useStyle()` 注入，保证未打开管理面板时主对话内卡片也完整styled。
+		 */
+
+		const PRESET_ACTION_CARD_ACTION = 'dsh_agent_presets_create'
+		const ACTION_CARD_LOCALE_NS = 'agentPresetsCard'
+		const ACTION_CARD_MAX_CANDIDATES = 3
+		const ACTION_CARD_KNOWN_TOOLS = [
+			'read', 'read_image', 'write', 'edit',
+			'glob', 'grep',
+			'web_search', 'web_fetch',
+			'pwsh', 'bash',
+			'todo_write',
+		]
+		const ACTION_CARD_TOOL_SET = new Set(ACTION_CARD_KNOWN_TOOLS)
+		const ACTION_CARD_HIGH_TOOLS = new Set(['pwsh', 'bash'])
+		const ACTION_CARD_WRITE_TOOLS = new Set(['write', 'edit'])
+		const ACTION_CARD_WILDCARD_MCP = new Set(['*', 'mcp__*', 'mcp__*__*'])
+		const ACTION_CARD_ID_RE = /^[a-z][a-z0-9-]*$/
+		const ACTION_CARD_MEMBER_ID_RE = /^[A-Za-z0-9._-]+$/
+		const ACTION_CARD_MAX_TIMEOUT_MS = 3600000
+		const ACTION_CARD_PRESET_KEYS = [
+			'id', 'name', 'description', 'systemPrompt', 'system_prompt',
+			'tools', 'model', 'reasoningEffort', 'reasoning_effort',
+			'mcp', 'mcpMode', 'mcp_mode', 'skills', 'skillsMode', 'skills_mode', 'tags',
+			'runtimeContext', 'runtime_context', 'personaMode', 'persona_mode',
+			'compaction', 'timeContext', 'time_context',
+			'subagentControl', 'subagent_control',
+			'loadProjectInstructions', 'load_project_instructions',
+			'timeoutMs', 'timeout_ms', 'enabled', 'extraPlugins', 'extra_plugins',
+		]
+
+		const ACTION_CARD_LOCALE_DICTS = {
+			zh: {
+				candidateLabel: '候选方案',
+				candidateN: '方案 {n}',
+				truncatedWarn: '提案包含超过 {max} 个候选方案，当前仅展示前 {max} 个。',
+				strippedExtraPluginsWarn: '出于安全考虑，已忽略提案中的 extraPlugins 字段。',
+				droppedToolsWarn: '已过滤当前不支持的工具：{tools}',
+				badDataTitle: '无法解析提案内容',
+				badDataDesc: '模型输出的卡片数据缺少可识别的预设或团队结构，请查看原始 JSON 或先忽略后重试。',
+				rawJsonSummary: '查看原始 details JSON',
+				copyJson: '复制 JSON',
+				copiedJson: '已复制',
+				dismiss: '暂不需要',
+				confirm: '确认创建',
+				confirmImport: '确认导入并保存',
+				confirming: '创建中…',
+				sourceBundled: '内置精选',
+				sourceCustom: '按需新建',
+				undo: '撤销创建',
+				undoing: '撤销中…',
+				typePreset: '子智能体预设',
+				typeTeam: '预设团队',
+				createdTitle: '已创建并热生效',
+				dismissedStatus: '已忽略此提案。',
+				undoneStatus: '已撤销创建（已移入回收站）。',
+				undoneExternalStatus: '对应预设或团队已在面板中被删除，卡片已同步为已撤销。',
+				fieldName: '名称',
+				fieldId: 'ID',
+				fieldDesc: '一句话用途',
+				fieldModel: '模型（留空继承主模型）',
+				fieldModelPh: '例如 provider/model，留空继承',
+				fieldModelPick: '选择已发现模型',
+				fieldEffort: '思考强度',
+				fieldEffortDefault: '跟随默认',
+				fieldTools: '工具权限',
+				toolEditLabel: 'edit / apply_patch',
+				riskHigh: '高危',
+				riskWrite: '写入',
+				fieldMcpMode: 'MCP 权限',
+				mcpNone: '禁用全部',
+				mcpAllowlist: '仅白名单',
+				mcpUnrestricted: '不限制',
+				fieldMcpList: 'MCP 白名单（逗号分隔）',
+				fieldCompaction: '自动压缩',
+				fieldTimeContext: '时间感知',
+				optGlobal: '跟随全局',
+				optOn: '开启',
+				optOff: '关闭',
+				promptSummary: '查看 / 编辑系统提示词（{n} 字）',
+				teamModeLabel: '协作模式',
+				teamParallel: '同时并行',
+				teamStaged: '分阶段',
+				teamNotesLabel: '协作说明（可选）',
+				teamMembersTitle: '内嵌成员（{n} 名）',
+				memberNameLabel: '成员名称',
+				memberRoleLabel: '队内分工',
+				memberStageLabel: '阶段',
+				memberPromptSummary: '查看 / 编辑成员提示词（{n} 字）',
+				slugify: '生成 ID',
+				idConflictMsg: '目标 ID 已存在。请直接修改上方 ID 后重试，或勾选下方选项覆盖已有同名项。',
+				overwriteLabel: '覆盖已有同名项',
+				highRiskWarn: '该草案包含终端执行或全通配 MCP 等高危权限，请确认风险后再创建。',
+				highRiskServerMsg: '安全审计检测到高危风险（可能涉及终端命令、通配 MCP、凭据外传或提示注入特征）。确认无误后请勾选下方复选框重试。',
+				confirmHighRiskLabel: '我已核查内容与权限，确认仍要创建',
+				errValidation: '字段校验未通过，请检查名称、合法 ID（小写字母开头）、用途与提示词是否完整。',
+				errPayloadTooLarge: '提交内容超过 128KB 上限，请精简提示词后再试。',
+				errAccessDenied: '当前连接没有全局修改权限，无法创建或撤销预设。',
+				errReadOnly: '当前会话为只读模式，无法写入预设。',
+				errModifiedAfterCreate: '该预设或团队在创建后已被手动修改，为防误删已拒绝自动撤销。请前往管理面板处理。',
+				errNotCreated: '当前卡片尚未创建成功，无法执行撤销。',
+				errUnavailable: '该操作当前不可用，请检查插件状态或刷新后重试。',
+				errTransport: '暂时无法确认操作结果，请检查网络或刷新后查看卡片状态再重试。',
+				errUnknown: '操作未完成（{reason}）。',
+				saveCopyFail: '复制失败',
+			},
+			en: {
+				candidateLabel: 'Candidates',
+				candidateN: 'Option {n}',
+				truncatedWarn: 'More than {max} candidates were proposed; showing only the first {max}.',
+				strippedExtraPluginsWarn: 'For safety, extraPlugins entries were ignored.',
+				droppedToolsWarn: 'Filtered unsupported tools: {tools}',
+				badDataTitle: 'Unable to parse proposal',
+				badDataDesc: 'The card payload does not contain a recognizable preset or team structure. Inspect the raw JSON or dismiss it.',
+				rawJsonSummary: 'Show raw details JSON',
+				copyJson: 'Copy JSON',
+				copiedJson: 'Copied',
+				dismiss: 'Not now',
+				confirm: 'Create',
+				confirmImport: 'Create & Import',
+				confirming: 'Creating…',
+				sourceBundled: 'Bundled',
+				sourceCustom: 'Custom',
+				undo: 'Undo',
+				undoing: 'Undoing…',
+				typePreset: 'Subagent Preset',
+				typeTeam: 'Preset Team',
+				createdTitle: 'Created and active',
+				dismissedStatus: 'This proposal was dismissed.',
+				undoneStatus: 'Creation undone (moved to Trash).',
+				undoneExternalStatus: 'The item was already removed externally; card synced to undone.',
+				fieldName: 'Name',
+				fieldId: 'ID',
+				fieldDesc: 'Purpose',
+				fieldModel: 'Model (empty inherits main)',
+				fieldModelPh: 'e.g. provider/model',
+				fieldModelPick: 'Pick a discovered model',
+				fieldEffort: 'Reasoning effort',
+				fieldEffortDefault: 'Default',
+				fieldTools: 'Tool permissions',
+				toolEditLabel: 'edit / apply_patch',
+				riskHigh: 'High risk',
+				riskWrite: 'Write',
+				fieldMcpMode: 'MCP access',
+				mcpNone: 'None',
+				mcpAllowlist: 'Allowlist',
+				mcpUnrestricted: 'Unrestricted',
+				fieldMcpList: 'MCP allowlist (comma-separated)',
+				fieldCompaction: 'Auto compaction',
+				fieldTimeContext: 'Time context',
+				optGlobal: 'Global default',
+				optOn: 'On',
+				optOff: 'Off',
+				promptSummary: 'View / edit system prompt ({n} chars)',
+				teamModeLabel: 'Mode',
+				teamParallel: 'Parallel',
+				teamStaged: 'Staged',
+				teamNotesLabel: 'Team notes (optional)',
+				teamMembersTitle: 'Embedded members ({n})',
+				memberNameLabel: 'Member name',
+				memberRoleLabel: 'Role in team',
+				memberStageLabel: 'Stage',
+				memberPromptSummary: 'View / edit member prompt ({n} chars)',
+				slugify: 'Slugify',
+				idConflictMsg: 'This ID already exists. Change the ID above or tick overwrite below and try again.',
+				overwriteLabel: 'Overwrite existing item with the same ID',
+				highRiskWarn: 'This draft includes shell execution or wildcard MCP access. Review carefully before creating.',
+				highRiskServerMsg: 'Security audit flagged high-risk permissions or patterns (shell, wildcard MCP, credential exfil, or prompt injection). Tick the box below to confirm if trusted.',
+				confirmHighRiskLabel: 'I reviewed the prompt and permissions and confirm creation',
+				errValidation: 'Validation failed. Check name, valid ID (lowercase letter start), purpose, and prompt.',
+				errPayloadTooLarge: 'Payload exceeds the 128KB limit. Shorten the prompt and retry.',
+				errAccessDenied: 'This connection lacks global access to create or undo presets.',
+				errReadOnly: 'This session is read-only and cannot write presets.',
+				errModifiedAfterCreate: 'This item was modified externally after creation. Undo refused to protect your edits.',
+				errNotCreated: 'Nothing was created by this card yet.',
+				errUnavailable: 'This action is currently unavailable.',
+				errTransport: 'Could not confirm the result. Check the card state before retrying.',
+				errUnknown: 'Action did not complete ({reason}).',
+				saveCopyFail: 'Copy failed',
+			},
+		}
+
+		let cachedCardModelsPromise = null
+		let cachedCardModels = null
+
+		function loadCardModelsOnce() {
+			if (Array.isArray(cachedCardModels)) return Promise.resolve(cachedCardModels)
+			if (cachedCardModelsPromise) return cachedCardModelsPromise
+			cachedCardModelsPromise = api(undefined, { query: 'view=panel' })
+				.then((res) => {
+					const list = Array.isArray(res && res.availableModels) ? res.availableModels : []
+					cachedCardModels = list
+					return list
+				})
+				.catch(() => {
+					cachedCardModelsPromise = null
+					return []
+				})
+			return cachedCardModelsPromise
+		}
+
+		function cardIsPlainObject(value) {
+			return Boolean(value) && typeof value === 'object' && !Array.isArray(value)
+		}
+
+		/** 递归清洗对象中的 `undefined` 属性，满足 Typert `z.json()` 契约（M18）。 */
+		function stripUndefinedForJson(value) {
+			if (value === null || typeof value === 'string' || typeof value === 'boolean') return value
+			if (typeof value === 'number') return Number.isFinite(value) ? value : null
+			if (Array.isArray(value)) {
+				const out = []
+				for (let i = 0; i < value.length; i++) {
+					if (value[i] === undefined) continue
+					out.push(stripUndefinedForJson(value[i]))
+				}
+				return out
+			}
+			if (typeof value === 'object') {
+				const out = {}
+				const keys = Object.keys(value)
+				for (let i = 0; i < keys.length; i++) {
+					const k = keys[i]
+					if (value[k] === undefined) continue
+					out[k] = stripUndefinedForJson(value[k])
+				}
+				return out
+			}
+			return undefined
+		}
+
+		function cardFnv1a(str) {
+			let hash = 2166136261
+			for (let i = 0; i < str.length; i++) {
+				hash ^= str.charCodeAt(i)
+				hash = Math.imul(hash, 16777619)
+			}
+			return (hash >>> 0).toString(36)
+		}
+
+		function cardSlugify(rawId, rawName, fallbackTitle, prefix) {
+			const direct = typeof rawId === 'string' ? rawId.trim().toLowerCase() : ''
+			if (ACTION_CARD_ID_RE.test(direct)) return direct
+			const seed = direct || String(rawName || fallbackTitle || '').trim()
+			if (!seed) return prefix + '-draft'
+			let ascii = seed.normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '')
+			if (!ascii || !/[a-z]/.test(ascii)) return (prefix + '-' + cardFnv1a(seed)).slice(0, 32)
+			if (!/^[a-z]/.test(ascii)) ascii = prefix + '-' + ascii
+			return ascii.slice(0, 32).replace(/-+$/, '') || (prefix + '-' + cardFnv1a(seed))
+		}
+
+		function cardStringList(raw) {
+			const out = []
+			const seen = new Set()
+			const items = Array.isArray(raw) ? raw : (typeof raw === 'string' ? raw.split(/[,，、\s]+/) : [])
+			for (let i = 0; i < items.length; i++) {
+				if (typeof items[i] !== 'string') continue
+				const v = items[i].trim()
+				if (!v || seen.has(v)) continue
+				seen.add(v)
+				out.push(v)
+			}
+			return out
+		}
+
+		function cardFilterTools(raw) {
+			const tools = []
+			const droppedTools = []
+			const seen = new Set()
+			const droppedSeen = new Set()
+			const items = cardStringList(raw)
+			for (let i = 0; i < items.length; i++) {
+				const name = items[i]
+				if (ACTION_CARD_TOOL_SET.has(name)) {
+					if (!seen.has(name)) { seen.add(name); tools.push(name) }
+				} else if (!droppedSeen.has(name)) {
+					droppedSeen.add(name)
+					droppedTools.push(name)
+				}
+			}
+			return { tools, droppedTools }
+		}
+
+		function cardHasExtraPlugins(obj) {
+			return (Array.isArray(obj.extraPlugins) && obj.extraPlugins.length > 0)
+				|| (Array.isArray(obj.extra_plugins) && obj.extra_plugins.length > 0)
+				|| (Boolean(obj.extraPlugins) && !Array.isArray(obj.extraPlugins))
+				|| (Boolean(obj.extra_plugins) && !Array.isArray(obj.extra_plugins))
+		}
+
+		function cardHasAnyPresetKey(obj) {
+			return ACTION_CARD_PRESET_KEYS.some((k) => Object.prototype.hasOwnProperty.call(obj, k) && obj[k] !== undefined)
+		}
+
+		function cardNormalizeMcp(raw) {
+			const mcp = cardStringList(raw.mcp)
+			const modeRaw = raw.mcpMode !== undefined ? raw.mcpMode : raw.mcp_mode
+			const mcpMode = modeRaw === 'none' || modeRaw === 'allowlist' || modeRaw === 'unrestricted'
+				? modeRaw
+				: (mcp.length > 0 ? 'allowlist' : 'none')
+			return { mcp, mcpMode }
+		}
+
+		function cardNormalizePreset(raw, title, idx) {
+			const strippedExtraPlugins = cardHasExtraPlugins(raw)
+			const name = typeof raw.name === 'string' && raw.name.trim() !== ''
+				? raw.name.trim()
+				: (title || ('Preset ' + (idx + 1)))
+			const description = typeof raw.description === 'string' && raw.description.trim() !== ''
+				? raw.description.trim()
+				: (title || name)
+			const systemPrompt = typeof raw.systemPrompt === 'string'
+				? raw.systemPrompt
+				: (typeof raw.system_prompt === 'string' ? raw.system_prompt : '')
+			const id = cardSlugify(raw.id, name, title, 'preset')
+			const tf = cardFilterTools(raw.tools)
+			const mc = cardNormalizeMcp(raw)
+			const eff = raw.reasoningEffort !== undefined ? raw.reasoningEffort : raw.reasoning_effort
+			const tcRaw = raw.timeContext !== undefined ? raw.timeContext : raw.time_context
+			const timeContext = tcRaw === true || tcRaw === 'true' ? 'true' : (tcRaw === false || tcRaw === 'false' ? 'false' : '')
+			const compaction = raw.compaction === 'auto' || raw.compaction === 'off' ? raw.compaction : ''
+			const scRaw = raw.subagentControl !== undefined ? raw.subagentControl : raw.subagent_control
+			const subagentControl = scRaw === true || scRaw === 'true' ? true : (scRaw === false || scRaw === 'false' ? false : undefined)
+			const lpiRaw = raw.loadProjectInstructions !== undefined ? raw.loadProjectInstructions : raw.load_project_instructions
+			const loadProjectInstructions = lpiRaw === 'auto' || lpiRaw === true || lpiRaw === false ? lpiRaw : undefined
+			const tmsRaw = raw.timeoutMs !== undefined ? raw.timeoutMs : raw.timeout_ms
+			const timeoutNum = Number(tmsRaw)
+			const timeoutMs = Number.isInteger(timeoutNum) && timeoutNum > 0 && timeoutNum <= ACTION_CARD_MAX_TIMEOUT_MS ? timeoutNum : undefined
+			const skills = cardStringList(raw.skills)
+			const smRaw = raw.skillsMode !== undefined ? raw.skillsMode : raw.skills_mode
+			const skillsMode = smRaw === 'progressive' || smRaw === 'inline' ? smRaw : undefined
+			const tags = cardStringList(raw.tags).map((x) => x.toLowerCase())
+			return {
+				kind: 'preset',
+				droppedTools: tf.droppedTools,
+				strippedExtraPlugins,
+				preset: {
+					id,
+					name,
+					description,
+					systemPrompt,
+					model: typeof raw.model === 'string' ? raw.model.trim() : '',
+					reasoningEffort: typeof eff === 'string' ? eff.trim() : '',
+					tools: tf.tools,
+					mcpMode: mc.mcpMode,
+					mcpText: mc.mcp.join(', '),
+					compaction,
+					timeContext,
+					skills,
+					skillsMode,
+					tags,
+					runtimeContext: typeof raw.runtimeContext === 'string' ? raw.runtimeContext : (typeof raw.runtime_context === 'string' ? raw.runtime_context : undefined),
+					personaMode: typeof raw.personaMode === 'string' ? raw.personaMode : (typeof raw.persona_mode === 'string' ? raw.persona_mode : undefined),
+					subagentControl,
+					loadProjectInstructions,
+					timeoutMs,
+					enabled: raw.enabled !== false,
+				},
+			}
+		}
+
+		function cardNormalizeTeam(raw, title, idx) {
+			const rawMembers = Array.isArray(raw.members) ? raw.members.filter(cardIsPlainObject) : []
+			if (rawMembers.length === 0) return null
+			const mode = raw.mode === 'staged' ? 'staged' : 'parallel'
+			const name = typeof raw.name === 'string' && raw.name.trim() !== ''
+				? raw.name.trim()
+				: (title || ('Team ' + (idx + 1)))
+			const description = typeof raw.description === 'string' && raw.description.trim() !== ''
+				? raw.description.trim()
+				: (title || name)
+			const id = cardSlugify(raw.id, name, title, 'team')
+			let strippedExtraPlugins = cardHasExtraPlugins(raw)
+			const droppedSet = new Set()
+			const usedIds = new Set()
+			const members = []
+			for (let i = 0; i < rawMembers.length; i++) {
+				const m = rawMembers[i]
+				if (cardHasExtraPlugins(m)) strippedExtraPlugins = true
+				const rawMid = typeof m.memberId === 'string' ? m.memberId.trim() : (typeof m.member_id === 'string' ? m.member_id.trim() : '')
+				let memberId = ACTION_CARD_MEMBER_ID_RE.test(rawMid) ? rawMid : ('m' + (i + 1))
+				if (usedIds.has(memberId)) {
+					let seq = i + 1
+					while (usedIds.has('m' + seq)) seq++
+					memberId = 'm' + seq
+				}
+				usedIds.add(memberId)
+				const tf = cardFilterTools(m.tools)
+				for (let j = 0; j < tf.droppedTools.length; j++) droppedSet.add(tf.droppedTools[j])
+				const mc = cardNormalizeMcp(m)
+				const eff = m.reasoningEffort !== undefined ? m.reasoningEffort : m.reasoning_effort
+				const tcRaw = m.timeContext !== undefined ? m.timeContext : m.time_context
+				const timeContext = tcRaw === true || tcRaw === 'true' ? true : (tcRaw === false || tcRaw === 'false' ? false : undefined)
+				const scRaw = m.subagentControl !== undefined ? m.subagentControl : m.subagent_control
+				const subagentControl = scRaw === true || scRaw === 'true' ? true : (scRaw === false || scRaw === 'false' ? false : undefined)
+				const lpiRaw = m.loadProjectInstructions !== undefined ? m.loadProjectInstructions : m.load_project_instructions
+				const loadProjectInstructions = lpiRaw === 'auto' || lpiRaw === true || lpiRaw === false ? lpiRaw : undefined
+				const tmsRaw = m.timeoutMs !== undefined ? m.timeoutMs : m.timeout_ms
+				const timeoutNum = Number(tmsRaw)
+				const timeoutMs = Number.isInteger(timeoutNum) && timeoutNum > 0 && timeoutNum <= ACTION_CARD_MAX_TIMEOUT_MS ? timeoutNum : undefined
+				const st = Number(m.stage)
+				const stage = mode === 'staged' && Number.isInteger(st) && st >= 1 && st <= 20 ? st : 1
+				members.push({
+					memberId,
+					name: typeof m.name === 'string' && m.name.trim() !== '' ? m.name.trim() : (typeof m.alias === 'string' && m.alias.trim() !== '' ? m.alias.trim() : ('Member ' + (i + 1))),
+					description: typeof m.description === 'string' ? m.description.trim() : '',
+					systemPrompt: typeof m.systemPrompt === 'string' ? m.systemPrompt : (typeof m.system_prompt === 'string' ? m.system_prompt : ''),
+					tools: tf.tools,
+					model: typeof m.model === 'string' ? m.model.trim() : '',
+					reasoningEffort: typeof eff === 'string' ? eff.trim() : '',
+					mcpMode: mc.mcpMode,
+					mcp: mc.mcp,
+					skills: cardStringList(m.skills),
+					skillsMode: m.skillsMode === 'progressive' || m.skills_mode === 'progressive' ? 'progressive' : ((m.skillsMode === 'inline' || m.skills_mode === 'inline') ? 'inline' : undefined),
+					runtimeContext: typeof m.runtimeContext === 'string' ? m.runtimeContext : (typeof m.runtime_context === 'string' ? m.runtime_context : undefined),
+					personaMode: typeof m.personaMode === 'string' ? m.personaMode : (typeof m.persona_mode === 'string' ? m.persona_mode : undefined),
+					compaction: m.compaction === 'auto' || m.compaction === 'off' ? m.compaction : undefined,
+					timeContext,
+					subagentControl,
+					loadProjectInstructions,
+					timeoutMs,
+					enabled: m.enabled !== false,
+					stage,
+					alias: typeof m.alias === 'string' ? m.alias.trim() : '',
+					roleInTeam: typeof m.roleInTeam === 'string' ? m.roleInTeam.trim() : (typeof m.role_in_team === 'string' ? m.role_in_team.trim() : ''),
+				})
+			}
+			return {
+				kind: 'team',
+				droppedTools: [...droppedSet],
+				strippedExtraPlugins,
+				team: {
+					id,
+					name,
+					description,
+					mode,
+					notes: typeof raw.notes === 'string' ? raw.notes : '',
+					enabled: raw.enabled !== false,
+					members,
+				},
+			}
+		}
+
+		const ACTION_CARD_SOURCE_META_KINDS = new Set(['bundled', 'custom'])
+
+		function cardExtractSourceMeta(entry) {
+			if (!cardIsPlainObject(entry) || !cardIsPlainObject(entry.sourceMeta)) return undefined
+			const raw = entry.sourceMeta
+			const kind = typeof raw.kind === 'string' && ACTION_CARD_SOURCE_META_KINDS.has(raw.kind) ? raw.kind : null
+			if (!kind) return undefined
+			const meta = { kind }
+			if (typeof raw.templateId === 'string' && raw.templateId.trim() !== '') meta.templateId = raw.templateId.trim()
+			return meta
+		}
+
+		function cardSourceBadgeLabel(sourceMeta, tr) {
+			if (!sourceMeta || !sourceMeta.kind) return ''
+			if (sourceMeta.kind === 'bundled') return tr('sourceBundled')
+			if (sourceMeta.kind === 'custom') return tr('sourceCustom')
+			return ''
+		}
+
+		/** 同构纯 JS 归一化 `proposal.details`（供 Client 初始化表单与单测使用）。 */
+		function normalizeCardDraftForClient(rawDetails, fallbackTitle) {
+			if (!cardIsPlainObject(rawDetails)) {
+				return { candidates: [], truncated: false, totalCandidates: 0 }
+			}
+			const title = typeof fallbackTitle === 'string' ? fallbackTitle.trim() : ''
+			const rawList = Array.isArray(rawDetails.candidates) ? rawDetails.candidates : [rawDetails]
+			const totalCandidates = rawList.length
+			const truncated = totalCandidates > ACTION_CARD_MAX_CANDIDATES
+			const candidates = []
+			for (let i = 0; i < rawList.length && candidates.length < ACTION_CARD_MAX_CANDIDATES; i++) {
+				const entry = rawList[i]
+				if (!cardIsPlainObject(entry)) continue
+				const sourceMeta = cardExtractSourceMeta(entry)
+				let norm = null
+				if (entry.kind === 'team' || cardIsPlainObject(entry.team)) {
+					norm = cardNormalizeTeam(cardIsPlainObject(entry.team) ? entry.team : entry, title, i)
+				} else if (entry.kind === 'preset' || cardIsPlainObject(entry.preset)) {
+					const target = cardIsPlainObject(entry.preset) ? entry.preset : entry
+					if (cardHasAnyPresetKey(target)) norm = cardNormalizePreset(target, title, i)
+				} else if (Array.isArray(entry.members)) {
+					norm = cardNormalizeTeam(entry, title, i)
+				} else if (cardHasAnyPresetKey(entry)) {
+					norm = cardNormalizePreset(entry, title, i)
+				}
+				if (norm) {
+					if (sourceMeta) norm.sourceMeta = sourceMeta
+					candidates.push(norm)
+				}
+			}
+			return { candidates, truncated, totalCandidates }
+		}
+
+		function buildDraftPayloadFromCandidate(candidate) {
+			if (!candidate) return null
+			if (candidate.kind === 'team') {
+				const tm = candidate.team
+				return stripUndefinedForJson({
+					kind: 'team',
+					team: {
+						id: tm.id.trim(),
+						name: tm.name.trim(),
+						description: tm.description.trim(),
+						mode: tm.mode === 'staged' ? 'staged' : 'parallel',
+						notes: tm.notes && tm.notes.trim() !== '' ? tm.notes.trim() : undefined,
+						enabled: tm.enabled !== false,
+						members: (tm.members || []).map((m) => ({
+							memberId: m.memberId,
+							name: m.name.trim(),
+							description: m.description && m.description.trim() !== '' ? m.description.trim() : undefined,
+							systemPrompt: m.systemPrompt,
+							tools: Array.isArray(m.tools) ? m.tools : [],
+							model: m.model && m.model.trim() !== '' ? m.model.trim() : undefined,
+							reasoningEffort: m.reasoningEffort && m.reasoningEffort.trim() !== '' ? m.reasoningEffort.trim() : undefined,
+							mcpMode: m.mcpMode || 'none',
+							mcp: m.mcpMode === 'allowlist' && Array.isArray(m.mcp) && m.mcp.length > 0 ? m.mcp : undefined,
+							skills: Array.isArray(m.skills) && m.skills.length > 0 ? m.skills : undefined,
+							skillsMode: m.skillsMode === 'progressive' ? 'progressive' : undefined,
+							runtimeContext: m.runtimeContext || undefined,
+							personaMode: m.personaMode || undefined,
+							compaction: m.compaction || undefined,
+							timeContext: typeof m.timeContext === 'boolean' ? m.timeContext : undefined,
+							subagentControl: typeof m.subagentControl === 'boolean' ? m.subagentControl : undefined,
+							loadProjectInstructions: m.loadProjectInstructions !== undefined ? m.loadProjectInstructions : undefined,
+							timeoutMs: m.timeoutMs || undefined,
+							enabled: m.enabled !== false,
+							stage: tm.mode === 'staged' ? (m.stage || 1) : 1,
+							alias: m.alias && m.alias.trim() !== '' ? m.alias.trim() : undefined,
+							roleInTeam: m.roleInTeam && m.roleInTeam.trim() !== '' ? m.roleInTeam.trim() : undefined,
+						})),
+					},
+				})
+			}
+			const p = candidate.preset
+			const mcpList = cardStringList(p.mcpText)
+			return stripUndefinedForJson({
+				kind: 'preset',
+				preset: {
+					id: p.id.trim(),
+					name: p.name.trim(),
+					description: p.description.trim(),
+					systemPrompt: p.systemPrompt,
+					model: p.model && p.model.trim() !== '' ? p.model.trim() : undefined,
+					reasoningEffort: p.reasoningEffort && p.reasoningEffort.trim() !== '' ? p.reasoningEffort.trim() : undefined,
+					tools: Array.isArray(p.tools) ? p.tools : [],
+					mcpMode: p.mcpMode || 'none',
+					mcp: p.mcpMode === 'allowlist' && mcpList.length > 0 ? mcpList : undefined,
+					skills: Array.isArray(p.skills) && p.skills.length > 0 ? p.skills : undefined,
+					skillsMode: p.skillsMode === 'progressive' ? 'progressive' : undefined,
+					tags: Array.isArray(p.tags) && p.tags.length > 0 ? p.tags : undefined,
+					runtimeContext: p.runtimeContext || undefined,
+					personaMode: p.personaMode || undefined,
+					compaction: p.compaction === 'auto' || p.compaction === 'off' ? p.compaction : undefined,
+					timeContext: p.timeContext === 'true' ? true : (p.timeContext === 'false' ? false : undefined),
+					subagentControl: typeof p.subagentControl === 'boolean' ? p.subagentControl : undefined,
+					loadProjectInstructions: p.loadProjectInstructions !== undefined ? p.loadProjectInstructions : undefined,
+					timeoutMs: p.timeoutMs || undefined,
+					enabled: p.enabled !== false,
+				},
+			})
+		}
+
+		function candidateHasLocalHighRisk(candidate) {
+			if (!candidate) return false
+			const checkOne = (tools, mcp) => {
+				const list = Array.isArray(tools) ? tools : []
+				if (list.some((x) => ACTION_CARD_HIGH_TOOLS.has(x))) return true
+				const mList = Array.isArray(mcp) ? mcp : cardStringList(mcp)
+				return mList.some((m) => ACTION_CARD_WILDCARD_MCP.has(String(m).trim()))
+			}
+			if (candidate.kind === 'team') {
+				return (candidate.team.members || []).some((m) => checkOne(m.tools, m.mcpMode === 'allowlist' ? m.mcp : []))
+			}
+			return checkOne(candidate.preset.tools, candidate.preset.mcpMode === 'allowlist' ? candidate.preset.mcpText : '')
+		}
+
+		function cardTranslate(injectedT, key, vars) {
+			const lang = getLang()
+			const fallbackDict = ACTION_CARD_LOCALE_DICTS[lang] || ACTION_CARD_LOCALE_DICTS.zh
+			let raw = typeof injectedT === 'function' ? injectedT(key, vars) : key
+			if (!raw || raw === key) {
+				raw = fallbackDict[key] !== undefined ? fallbackDict[key] : (ACTION_CARD_LOCALE_DICTS.zh[key] || key)
+				if (!vars) return raw
+				return raw.replace(/\{(\w+)\}/g, (m, k) => (Object.prototype.hasOwnProperty.call(vars, k) ? String(vars[k]) : m))
+			}
+			return raw
+		}
+
+		function formatCardRefusalMessage(reason, tr) {
+			switch (reason) {
+				case 'id-conflict': return tr('idConflictMsg')
+				case 'high-risk-review-required': return tr('highRiskServerMsg')
+				case 'validation-failed': return tr('errValidation')
+				case 'payload-too-large': return tr('errPayloadTooLarge')
+				case 'access-denied': return tr('errAccessDenied')
+				case 'read-only': return tr('errReadOnly')
+				case 'modified-after-create': return tr('errModifiedAfterCreate')
+				case 'not-created': return tr('errNotCreated')
+				case 'unavailable':
+				case 'closing':
+				case 'not-live-root':
+				case 'unknown':
+					return tr('errUnavailable')
+				default:
+					return tr('errUnknown', { reason: reason || 'unknown' })
+			}
+		}
+
+		/** 对话内原生 action-card 正文组件（严禁提前 return 后再调用 hook）。 */
+		function PresetActionCardBody(props) {
+			useStyle()
+			const proposal = props.proposal || {}
+			const parsed = useMemo(
+				() => normalizeCardDraftForClient(proposal.details, proposal.title),
+				[proposal.cardId, proposal.details, proposal.title],
+			)
+			const [drafts, setDrafts] = useState(() => parsed.candidates)
+			const [activeIdx, setActiveIdx] = useState(0)
+			const [overwrite, setOverwrite] = useState(false)
+			const [confirmHighRisk, setConfirmHighRisk] = useState(false)
+			const [needsConflictBox, setNeedsConflictBox] = useState(false)
+			const [needsHighRiskBox, setNeedsHighRiskBox] = useState(false)
+			const [busyVerb, setBusyVerb] = useState('')
+			const [errorMsg, setErrorMsg] = useState('')
+			const [copyState, setCopyState] = useState('')
+			const [models, setModels] = useState(() => (Array.isArray(cachedCardModels) ? cachedCardModels : []))
+			const [localDecision, setLocalDecision] = useState(null)
+
+			useEffect(() => {
+				setDrafts(parsed.candidates)
+				setActiveIdx(0)
+				setOverwrite(false)
+				setConfirmHighRisk(false)
+				setNeedsConflictBox(false)
+				setNeedsHighRiskBox(false)
+				setErrorMsg('')
+				setLocalDecision(null)
+			}, [proposal.cardId])
+
+			const effectiveDecision = props.decision || localDecision
+			const phase = effectiveDecision && effectiveDecision.phase ? effectiveDecision.phase : ''
+
+			useEffect(() => {
+				if (phase || parsed.candidates.length === 0 || models.length > 0) return
+				let alive = true
+				loadCardModelsOnce().then((list) => {
+					if (alive && Array.isArray(list) && list.length > 0) setModels(list)
+				})
+				return () => { alive = false }
+			}, [phase, parsed.candidates.length, models.length])
+
+			const tr = useCallback((key, vars) => cardTranslate(props.t, key, vars), [props.t])
+
+			const activeCandidate = drafts[activeIdx] || drafts[0] || null
+			const hasLocalHighRisk = useMemo(() => candidateHasLocalHighRisk(activeCandidate), [activeCandidate])
+			const modelOptions = useMemo(() => {
+				const opts = [{ value: '', label: tr('fieldEffortDefault'), sub: '' }]
+				for (let i = 0; i < models.length; i++) {
+					const m = models[i]
+					if (m && m.value) opts.push({ value: m.value, label: m.label || m.value, sub: m.value })
+				}
+				return opts
+			}, [models, tr])
+
+			const effortOptions = useMemo(() => {
+				const base = ['low', 'medium', 'high', 'max']
+				const opts = [{ value: '', label: tr('fieldEffortDefault'), sub: '' }]
+				const seen = new Set()
+				const selModel = activeCandidate && activeCandidate.kind === 'preset' && activeCandidate.preset.model
+					? models.find((m) => m && m.value === activeCandidate.preset.model)
+					: null
+				const list = selModel && Array.isArray(selModel.reasoningEfforts) && selModel.reasoningEfforts.length > 0
+					? selModel.reasoningEfforts
+					: base
+				for (let i = 0; i < list.length; i++) {
+					const item = list[i]
+					const id = typeof item === 'string' ? item : (item && item.id ? item.id : '')
+					if (!id || seen.has(id)) continue
+					seen.add(id)
+					opts.push({ value: id, label: typeof item === 'object' && item.name ? item.name : id, sub: '' })
+				}
+				return opts
+			}, [activeCandidate, models, tr])
+
+			const updateActivePreset = useCallback((patch) => {
+				setDrafts((old) => old.map((cand, idx) => (
+					idx === activeIdx && cand.kind === 'preset'
+						? { ...cand, preset: { ...cand.preset, ...patch } }
+						: cand
+				)))
+				if (Object.prototype.hasOwnProperty.call(patch, 'id')) {
+					setOverwrite(false)
+					setNeedsConflictBox(false)
+				}
+				setErrorMsg('')
+			}, [activeIdx])
+
+			const updateActiveTeam = useCallback((patch) => {
+				setDrafts((old) => old.map((cand, idx) => (
+					idx === activeIdx && cand.kind === 'team'
+						? { ...cand, team: { ...cand.team, ...patch } }
+						: cand
+				)))
+				if (Object.prototype.hasOwnProperty.call(patch, 'id')) {
+					setOverwrite(false)
+					setNeedsConflictBox(false)
+				}
+				setErrorMsg('')
+			}, [activeIdx])
+
+			const updateActiveMember = useCallback((memberIdx, patch) => {
+				setDrafts((old) => old.map((cand, idx) => {
+					if (idx !== activeIdx || cand.kind !== 'team') return cand
+					const nextMembers = cand.team.members.map((m, mi) => (mi === memberIdx ? { ...m, ...patch } : m))
+					return { ...cand, team: { ...cand.team, members: nextMembers } }
+				}))
+				setErrorMsg('')
+			}, [activeIdx])
+
+			const runVerb = useCallback(async (verb, payload) => {
+				if (busyVerb || typeof props.act !== 'function') return
+				setBusyVerb(verb)
+				setErrorMsg('')
+				try {
+					const cleanPayload = payload === undefined ? undefined : stripUndefinedForJson(payload)
+					const res = await props.act(verb, cleanPayload)
+					if (!res) {
+						setErrorMsg(tr('errTransport'))
+						return
+					}
+					if (res.status === 'settled' && res.decision) {
+						setLocalDecision(res.decision)
+						setNeedsConflictBox(false)
+						setNeedsHighRiskBox(false)
+						return
+					}
+					if (res.status === 'refused') {
+						if (res.reason === 'id-conflict') setNeedsConflictBox(true)
+						if (res.reason === 'high-risk-review-required') setNeedsHighRiskBox(true)
+						setErrorMsg(formatCardRefusalMessage(res.reason, tr))
+						return
+					}
+					if (res.status === 'unconfirmed') {
+						setErrorMsg(tr('errTransport'))
+					}
+				} catch {
+					setErrorMsg(tr('errTransport'))
+				} finally {
+					setBusyVerb('')
+				}
+			}, [busyVerb, props.act, tr])
+
+			const handleConfirm = useCallback(() => {
+				const draftPayload = buildDraftPayloadFromCandidate(activeCandidate)
+				if (!draftPayload) {
+					setErrorMsg(tr('errValidation'))
+					return
+				}
+				const payload = { draft: draftPayload }
+				if (overwrite) payload.overwrite = true
+				if (confirmHighRisk) payload.confirmHighRisk = true
+				void runVerb('confirm', payload)
+			}, [activeCandidate, overwrite, confirmHighRisk, runVerb, tr])
+
+			const handleCopyRaw = useCallback(async () => {
+				let text = ''
+				try { text = JSON.stringify(proposal.details, null, 2) } catch { text = String(proposal.details) }
+				const ok = await copyText(text)
+				setCopyState(ok ? tr('copiedJson') : tr('saveCopyFail'))
+			}, [proposal.details, tr])
+
+			// 1. 已创建态
+			if (phase === 'created') {
+				const data = effectiveDecision.data || {}
+				const isTeam = data.entryType === 'team'
+				return h('div', { className: 'af-card' },
+					props.summary ? h('div', { className: 'af-card-summary' }, props.summary) : null,
+					h('div', { className: 'af-card-status af-card-status-created', role: 'status' },
+						h('div', { className: 'af-card-status-main' },
+							h(Icon, { name: 'check', size: 15 }),
+							h('span', { className: 'af-card-status-title' }, tr('createdTitle')),
+							h('span', { className: 'af-card-badge' }, isTeam ? tr('typeTeam') : tr('typePreset')),
+							h('span', { className: 'af-card-status-name' }, data.name || data.presetId || ''),
+							data.presetId ? h('span', { className: 'af-row-slug' }, data.presetId) : null,
+						),
+						h(Button, {
+							small: true,
+							outline: true,
+							disabled: Boolean(busyVerb),
+							ariaBusy: busyVerb === 'undo',
+							onClick: () => runVerb('undo'),
+						}, busyVerb === 'undo' ? tr('undoing') : tr('undo')),
+					),
+					errorMsg ? h('div', { className: 'af-inline-error', role: 'alert' }, errorMsg) : null,
+				)
+			}
+
+			// 2. 已忽略 / 已撤销态
+			if (phase === 'dismissed' || phase === 'undone') {
+				const data = effectiveDecision.data || {}
+				const text = phase === 'dismissed'
+					? tr('dismissedStatus')
+					: (data.reason === 'deleted-external' ? tr('undoneExternalStatus') : tr('undoneStatus'))
+				return h('div', { className: 'af-card' },
+					props.summary ? h('div', { className: 'af-card-summary' }, props.summary) : null,
+					h('div', { className: 'af-card-status af-card-status-muted', role: 'status' },
+						h('span', null, text),
+						data.presetId ? h('span', { className: 'af-row-slug' }, data.presetId) : null,
+					),
+				)
+			}
+
+			// 3. 坏数据兜底（绝不白屏且不只返回空 fallback）
+			if (!activeCandidate) {
+				let prettyJson = ''
+				try { prettyJson = JSON.stringify(proposal.details, null, 2) } catch { prettyJson = String(proposal.details) }
+				return h('div', { className: 'af-card' },
+					props.summary ? h('div', { className: 'af-card-summary' }, props.summary) : null,
+					h('div', { className: 'af-card-error-box', role: 'alert' },
+						h('div', { className: 'af-card-error-title' }, tr('badDataTitle')),
+						h('p', { className: 'af-card-error-desc' }, tr('badDataDesc')),
+						h('details', { className: 'af-card-details' },
+							h('summary', { className: 'af-card-details-summary' }, tr('rawJsonSummary')),
+							h('div', { className: 'af-card-raw-wrap' },
+								h('pre', { className: 'af-card-raw-pre' }, prettyJson),
+								h(Button, { small: true, outline: true, onClick: handleCopyRaw }, copyState || tr('copyJson')),
+							),
+						),
+					),
+					errorMsg ? h('div', { className: 'af-inline-error', role: 'alert' }, errorMsg) : null,
+					h('div', { className: 'af-card-footer' },
+						h(Button, {
+							small: true,
+							outline: true,
+							disabled: Boolean(busyVerb),
+							onClick: () => runVerb('dismiss'),
+						}, tr('dismiss')),
+					),
+				)
+			}
+
+			// 4. 待确认可编辑态
+			const toggleTool = (tools, toolName, applyFn) => {
+				const has = tools.includes(toolName)
+				const next = has ? tools.filter((x) => x !== toolName) : [...tools, toolName]
+				applyFn(next)
+			}
+
+			const renderToolGrid = (tools, disabled, onUpdateTools) => h('div', { className: 'af-card-tools' },
+				ACTION_CARD_KNOWN_TOOLS.map((tool) => {
+					const checked = tools.includes(tool)
+					const isHigh = ACTION_CARD_HIGH_TOOLS.has(tool)
+					const isWrite = ACTION_CARD_WRITE_TOOLS.has(tool)
+					return h('label', {
+						key: tool,
+						className: 'af-card-tool-chip' + (checked ? ' af-card-tool-chip-on' : ''),
+					},
+						h(Checkbox, {
+							checked,
+							disabled,
+							label: tool,
+							onChange: () => toggleTool(tools, tool, onUpdateTools),
+						}),
+						h('span', { className: 'af-card-tool-name' }, tool === 'edit' ? tr('toolEditLabel') : tool),
+						isHigh ? h('span', { className: 'af-card-risk af-card-risk-high' }, tr('riskHigh')) : null,
+						!isHigh && isWrite ? h('span', { className: 'af-card-risk af-card-risk-write' }, tr('riskWrite')) : null,
+					)
+				}),
+			)
+
+			const isBusy = Boolean(busyVerb)
+			const showHighRiskBanner = hasLocalHighRisk || needsHighRiskBox
+
+			return h('div', { className: 'af-card' },
+				props.summary ? h('div', { className: 'af-card-summary' }, props.summary) : null,
+				drafts.length > 1 ? h('div', { className: 'af-card-candidates' },
+					h(SegmentedControl, {
+						value: String(activeIdx),
+						ariaLabel: tr('candidateLabel'),
+						disabled: isBusy,
+						options: drafts.map((c, idx) => ({
+							value: String(idx),
+							label: (c.kind === 'team' ? c.team.name : c.preset.name) || tr('candidateN', { n: idx + 1 }),
+						})),
+						onChange: (val) => {
+							setActiveIdx(Number(val))
+							setOverwrite(false)
+							setNeedsConflictBox(false)
+							setNeedsHighRiskBox(false)
+							setErrorMsg('')
+						},
+					}),
+				) : null,
+				parsed.truncated ? h('div', { className: 'af-warn-banner', role: 'status' }, tr('truncatedWarn', { max: ACTION_CARD_MAX_CANDIDATES })) : null,
+				activeCandidate.strippedExtraPlugins ? h('div', { className: 'af-warn-banner', role: 'status' }, tr('strippedExtraPluginsWarn')) : null,
+				activeCandidate.droppedTools && activeCandidate.droppedTools.length > 0
+					? h('div', { className: 'af-warn-banner', role: 'status' }, tr('droppedToolsWarn', { tools: activeCandidate.droppedTools.join(', ') }))
+					: null,
+				activeCandidate.kind === 'preset'
+					? h('div', { className: 'af-card-form' },
+						h('div', { className: 'af-card-row-head' },
+							h('span', { className: 'af-card-badge' }, tr('typePreset')),
+							activeCandidate.sourceMeta ? h('span', { className: 'af-card-badge af-card-source-badge' }, cardSourceBadgeLabel(activeCandidate.sourceMeta, tr)) : null,
+						),
+						h('div', { className: 'af-grid-2' },
+							h(Field, { label: tr('fieldName') },
+								h('input', {
+									className: 'af-input',
+									value: activeCandidate.preset.name,
+									disabled: isBusy,
+									onChange: (e) => updateActivePreset({ name: e.target.value }),
+								}),
+							),
+							h(Field, { label: tr('fieldId') },
+								h('div', { className: 'af-card-id-row' },
+									h('input', {
+										className: 'af-input af-input-mono',
+										value: activeCandidate.preset.id,
+										disabled: isBusy,
+										onChange: (e) => updateActivePreset({ id: e.target.value }),
+									}),
+									h(Button, {
+										small: true,
+										outline: true,
+										disabled: isBusy,
+										onClick: () => updateActivePreset({ id: cardSlugify('', activeCandidate.preset.name, proposal.title, 'preset') }),
+									}, tr('slugify')),
+								),
+							),
+						),
+						h(Field, { label: tr('fieldDesc') },
+							h('input', {
+								className: 'af-input',
+								value: activeCandidate.preset.description,
+								disabled: isBusy,
+								onChange: (e) => updateActivePreset({ description: e.target.value }),
+							}),
+						),
+						h('div', { className: 'af-grid-2' },
+							h(Field, { label: tr('fieldModel') },
+								h('div', { className: 'af-card-model-box' },
+									h('input', {
+										className: 'af-input af-input-mono',
+										value: activeCandidate.preset.model,
+										disabled: isBusy,
+										placeholder: tr('fieldModelPh'),
+										onChange: (e) => updateActivePreset({ model: e.target.value }),
+									}),
+									models.length > 0 ? h(OptionSelect, {
+										value: activeCandidate.preset.model,
+										options: modelOptions,
+										disabled: isBusy,
+										searchable: modelOptions.length > 6,
+										ariaLabel: tr('fieldModelPick'),
+										onChange: (val) => updateActivePreset({ model: val }),
+									}) : null,
+								),
+							),
+							h(Field, { label: tr('fieldEffort') },
+								h(OptionSelect, {
+									value: activeCandidate.preset.reasoningEffort,
+									options: effortOptions,
+									disabled: isBusy,
+									ariaLabel: tr('fieldEffort'),
+									onChange: (val) => updateActivePreset({ reasoningEffort: val }),
+								}),
+							),
+						),
+						h(Field, { label: tr('fieldTools') },
+							renderToolGrid(activeCandidate.preset.tools, isBusy, (next) => updateActivePreset({ tools: next })),
+						),
+						h('div', { className: 'af-card-toggles' },
+							h(Field, { label: tr('fieldMcpMode') },
+								h(SegmentedControl, {
+									value: activeCandidate.preset.mcpMode,
+									ariaLabel: tr('fieldMcpMode'),
+									disabled: isBusy,
+									options: [
+										{ value: 'none', label: tr('mcpNone') },
+										{ value: 'allowlist', label: tr('mcpAllowlist') },
+										{ value: 'unrestricted', label: tr('mcpUnrestricted') },
+									],
+									onChange: (val) => updateActivePreset({ mcpMode: val }),
+								}),
+							),
+							h(Field, { label: tr('fieldCompaction') },
+								h(SegmentedControl, {
+									value: activeCandidate.preset.compaction || '',
+									ariaLabel: tr('fieldCompaction'),
+									disabled: isBusy,
+									options: [
+										{ value: '', label: tr('optGlobal') },
+										{ value: 'auto', label: tr('optOn') },
+										{ value: 'off', label: tr('optOff') },
+									],
+									onChange: (val) => updateActivePreset({ compaction: val }),
+								}),
+							),
+							h(Field, { label: tr('fieldTimeContext') },
+								h(SegmentedControl, {
+									value: activeCandidate.preset.timeContext || '',
+									ariaLabel: tr('fieldTimeContext'),
+									disabled: isBusy,
+									options: [
+										{ value: '', label: tr('optGlobal') },
+										{ value: 'true', label: tr('optOn') },
+										{ value: 'false', label: tr('optOff') },
+									],
+									onChange: (val) => updateActivePreset({ timeContext: val }),
+								}),
+							),
+						),
+						activeCandidate.preset.mcpMode === 'allowlist'
+							? h(Field, { label: tr('fieldMcpList') },
+								h('input', {
+									className: 'af-input af-input-mono',
+									value: activeCandidate.preset.mcpText,
+									disabled: isBusy,
+									placeholder: 'github, context7',
+									onChange: (e) => updateActivePreset({ mcpText: e.target.value }),
+								}),
+							)
+							: null,
+						h('details', { className: 'af-card-details' },
+							h('summary', { className: 'af-card-details-summary' }, tr('promptSummary', { n: activeCandidate.preset.systemPrompt.length })),
+							h('textarea', {
+								className: 'af-textarea af-textarea-sm',
+								value: activeCandidate.preset.systemPrompt,
+								disabled: isBusy,
+								onChange: (e) => updateActivePreset({ systemPrompt: e.target.value }),
+							}),
+						),
+					)
+					: h('div', { className: 'af-card-form' },
+						h('div', { className: 'af-card-row-head' },
+							h('span', { className: 'af-card-badge' }, tr('typeTeam')),
+							activeCandidate.sourceMeta ? h('span', { className: 'af-card-badge af-card-source-badge' }, cardSourceBadgeLabel(activeCandidate.sourceMeta, tr)) : null,
+						),
+						h('div', { className: 'af-grid-2' },
+							h(Field, { label: tr('fieldName') },
+								h('input', {
+									className: 'af-input',
+									value: activeCandidate.team.name,
+									disabled: isBusy,
+									onChange: (e) => updateActiveTeam({ name: e.target.value }),
+								}),
+							),
+							h(Field, { label: tr('fieldId') },
+								h('div', { className: 'af-card-id-row' },
+									h('input', {
+										className: 'af-input af-input-mono',
+										value: activeCandidate.team.id,
+										disabled: isBusy,
+										onChange: (e) => updateActiveTeam({ id: e.target.value }),
+									}),
+									h(Button, {
+										small: true,
+										outline: true,
+										disabled: isBusy,
+										onClick: () => updateActiveTeam({ id: cardSlugify('', activeCandidate.team.name, proposal.title, 'team') }),
+									}, tr('slugify')),
+								),
+							),
+						),
+						h(Field, { label: tr('fieldDesc') },
+							h('input', {
+								className: 'af-input',
+								value: activeCandidate.team.description,
+								disabled: isBusy,
+								onChange: (e) => updateActiveTeam({ description: e.target.value }),
+							}),
+						),
+						h(Field, { label: tr('teamModeLabel') },
+							h(SegmentedControl, {
+								value: activeCandidate.team.mode,
+								ariaLabel: tr('teamModeLabel'),
+								disabled: isBusy,
+								options: [
+									{ value: 'parallel', label: tr('teamParallel') },
+									{ value: 'staged', label: tr('teamStaged') },
+								],
+								onChange: (val) => updateActiveTeam({ mode: val }),
+							}),
+						),
+						h(Field, { label: tr('teamNotesLabel') },
+							h('input', {
+								className: 'af-input',
+								value: activeCandidate.team.notes,
+								disabled: isBusy,
+								onChange: (e) => updateActiveTeam({ notes: e.target.value }),
+							}),
+						),
+						h('div', { className: 'af-card-members' },
+							h('div', { className: 'af-field-label' }, tr('teamMembersTitle', { n: activeCandidate.team.members.length })),
+							activeCandidate.team.members.map((m, mi) => {
+								const hasHigh = m.tools.some((x) => ACTION_CARD_HIGH_TOOLS.has(x))
+								const hasWrite = m.tools.some((x) => ACTION_CARD_WRITE_TOOLS.has(x))
+								return h('div', { key: m.memberId + '-' + mi, className: 'af-card-member' },
+									h('div', { className: 'af-card-member-head' },
+										h('span', { className: 'af-row-slug' }, m.memberId),
+										hasHigh ? h('span', { className: 'af-card-risk af-card-risk-high' }, tr('riskHigh')) : null,
+										!hasHigh && hasWrite ? h('span', { className: 'af-card-risk af-card-risk-write' }, tr('riskWrite')) : null,
+									),
+									h('div', { className: 'af-grid-2' },
+										h(Field, { label: tr('memberNameLabel') },
+											h('input', {
+												className: 'af-input',
+												value: m.name,
+												disabled: isBusy,
+												onChange: (e) => updateActiveMember(mi, { name: e.target.value }),
+											}),
+										),
+										activeCandidate.team.mode === 'staged'
+											? h(Field, { label: tr('memberStageLabel') },
+												h('input', {
+													type: 'number',
+													min: 1,
+													max: 20,
+													className: 'af-input af-num',
+													value: String(m.stage || 1),
+													disabled: isBusy,
+													onChange: (e) => updateActiveMember(mi, { stage: Math.max(1, Math.min(20, Number(e.target.value) || 1)) }),
+												}),
+											)
+											: h(Field, { label: tr('memberRoleLabel') },
+												h('input', {
+													className: 'af-input',
+													value: m.roleInTeam || '',
+													disabled: isBusy,
+													onChange: (e) => updateActiveMember(mi, { roleInTeam: e.target.value }),
+												}),
+											),
+									),
+									activeCandidate.team.mode === 'staged'
+										? h(Field, { label: tr('memberRoleLabel') },
+											h('input', {
+												className: 'af-input',
+												value: m.roleInTeam || '',
+												disabled: isBusy,
+												onChange: (e) => updateActiveMember(mi, { roleInTeam: e.target.value }),
+											}),
+										)
+										: null,
+									renderToolGrid(m.tools, isBusy, (next) => updateActiveMember(mi, { tools: next })),
+									h('details', { className: 'af-card-details' },
+										h('summary', { className: 'af-card-details-summary' }, tr('memberPromptSummary', { n: m.systemPrompt.length })),
+										h('textarea', {
+											className: 'af-textarea af-textarea-sm',
+											value: m.systemPrompt,
+											disabled: isBusy,
+											onChange: (e) => updateActiveMember(mi, { systemPrompt: e.target.value }),
+										}),
+									),
+								)
+							}),
+						),
+					),
+				showHighRiskBanner ? h('div', { className: 'af-warn-banner', role: 'status' },
+					h('div', null, needsHighRiskBox ? tr('highRiskServerMsg') : tr('highRiskWarn')),
+					h('label', { className: 'af-card-check-row' },
+						h(Checkbox, {
+							checked: confirmHighRisk,
+							disabled: isBusy,
+							label: tr('confirmHighRiskLabel'),
+							onChange: () => setConfirmHighRisk((v) => !v),
+						}),
+						h('span', null, tr('confirmHighRiskLabel')),
+					),
+				) : null,
+				needsConflictBox ? h('div', { className: 'af-warn-banner', role: 'status' },
+					h('div', null, tr('idConflictMsg')),
+					h('label', { className: 'af-card-check-row' },
+						h(Checkbox, {
+							checked: overwrite,
+							disabled: isBusy,
+							label: tr('overwriteLabel'),
+							onChange: () => setOverwrite((v) => !v),
+						}),
+						h('span', null, tr('overwriteLabel')),
+					),
+				) : null,
+				errorMsg ? h('div', { className: 'af-inline-error', role: 'alert' }, errorMsg) : null,
+				h('div', { className: 'af-card-footer' },
+					h(Button, {
+						small: true,
+						outline: true,
+						disabled: isBusy,
+						onClick: () => runVerb('dismiss'),
+					}, tr('dismiss')),
+					h(Button, {
+						small: true,
+						primary: true,
+						disabled: isBusy,
+						ariaBusy: busyVerb === 'confirm',
+						onClick: handleConfirm,
+					}, busyVerb === 'confirm'
+						? tr('confirming')
+						: (activeCandidate.sourceMeta && activeCandidate.sourceMeta.kind === 'bundled'
+							? tr('confirmImport')
+							: tr('confirm'))),
+				),
+			)
+		}
+
 		// ── panel.js ─────────────────────────────────────────────
 		/** 精简子智能体列表行（4.1 纯排版，零胶囊风暴，桌面悬停显操作 / 触屏常显）。 */
 		function PresetRow(props) {
@@ -5602,9 +7668,15 @@ window.__ModuleLoader__.load({
 					h('p', { className: 'af-row-desc' }, p.description),
 					h('div', { className: 'af-row-meta', title: toolsTip },
 						fullMetaLine,
+						usage && usage.settled > 0 && typeof usage.completionRate === 'number'
+							? h('span', { className: usage.completionRate < 70 ? 'af-usage-warn' : 'af-usage-stale' }, t('usageCompletionRate', { r: usage.completionRate }))
+							: null,
+						usage && usage.maxTokensCount > 0
+							? h('span', { className: 'af-usage-warn' }, t('usageTruncated', { n: usage.maxTokensCount }))
+							: null,
 						usage && usage.stale ? h('span', { className: 'af-usage-stale' }, t('usageStale')) : null,
-						usage && typeof usage.successRate === 'number' && usage.dispatches >= 3 && usage.successRate < 70
-							? h('span', { className: 'af-usage-warn' }, t('usageLowRate', { r: usage.successRate }))
+						usage && !(usage.settled > 0) && typeof usage.launchSuccessRate === 'number' && usage.dispatches >= 3 && usage.launchSuccessRate < 70
+							? h('span', { className: 'af-usage-warn' }, t('usageLaunchRate', { r: usage.launchSuccessRate }))
 							: null,
 					),
 				),
@@ -5938,7 +8010,7 @@ window.__ModuleLoader__.load({
 				staged ? t('starterTeamModeStaged') : t('starterTeamModeParallel'))
 		}
 
-		/** 模板库（Starter Gallery）：子智能体 / 预设团队双 Tab，筛选 + 多选 + 右侧只读预览 + 批量导入。 */
+		/** 模板库（Starter Gallery）：精选预设 / 预设团队双 Tab，按分类筛选 + 预览 + 多选导入。 */
 		function StarterGalleryDialog(props) {
 			const [tab, setTab] = useState(props.initialTab === 'teams' ? 'teams' : 'presets')
 			const [query, setQuery] = useState('')
@@ -5964,13 +8036,12 @@ window.__ModuleLoader__.load({
 				? teamsByLang[lang]
 				: (Array.isArray(teamsByLang.zh) ? teamsByLang.zh : [])
 			const isTeams = tab === 'teams'
+
 			const items = isTeams ? starterTeams : starters
 			const importedIds = useMemo(
 				() => new Set(isTeams ? (props.existingTeamIds || []) : (props.existingIds || [])),
 				[isTeams, props.existingTeamIds, props.existingIds],
 			)
-			const existingPresetIds = useMemo(() => new Set(props.existingIds || []), [props.existingIds])
-			const workspaceAvailable = props.workspaceAvailable === true
 
 			const categoryOptions = useMemo(() => {
 				const categories = []
@@ -5983,12 +8054,15 @@ window.__ModuleLoader__.load({
 					}
 				}
 				return [{ value: STARTER_CATEGORY_ALL, label: t('starterCatAll'), sub: '' }, ...categories]
-			}, [items, lang])
+			}, [items])
+
 			const activeCategory = categoryOptions.some((o) => o.value === category) ? category : STARTER_CATEGORY_ALL
 
 			const keyword = query.trim().toLowerCase()
 			const visible = useMemo(() => items.filter((s) => {
-				if (activeCategory !== STARTER_CATEGORY_ALL && (s.category || '') !== activeCategory) return false
+				if (activeCategory !== STARTER_CATEGORY_ALL && (s.category || '') !== activeCategory) {
+					return false
+				}
 				if (hideImported && importedIds.has(s.id)) return false
 				if (keyword !== '') {
 					const fields = isTeams
@@ -6001,6 +8075,7 @@ window.__ModuleLoader__.load({
 				return true
 			}), [items, activeCategory, hideImported, importedIds, keyword, isTeams])
 			const active = items.find((s) => s.id === activeId) || visible[0] || null
+
 			const selectedSet = isTeams ? selectedTeams : selected
 			const setSelectedSet = isTeams ? setSelectedTeams : setSelected
 			const selectedIds = items.filter((s) => selectedSet.has(s.id)).map((s) => s.id)
@@ -6035,10 +8110,12 @@ window.__ModuleLoader__.load({
 				setBusy(true)
 				setError('')
 				try {
+					const rev = props.meta && Number.isInteger(props.meta.catalogRevision) && props.meta.catalogRevision > 0 ? props.meta.catalogRevision : undefined
 					const common = {
 						lang,
 						conflictMode,
 						inheritReasoningEffort: inheritEffort,
+						...(rev !== undefined ? { expectedRevision: rev } : {}),
 						returnState: true,
 					}
 					let res
@@ -6062,6 +8139,10 @@ window.__ModuleLoader__.load({
 						const dropped = [...new Set(warnings.flatMap((w) => w.droppedTools))]
 						props.onToast?.(t('starterToolCompatWarning', { tools: dropped.join(', ') }))
 					}
+					if (Array.isArray(res.ignoredMcp) && res.ignoredMcp.length > 0) {
+						const ignoredItems = res.ignoredMcp.map((x) => x.id + '(' + (x.mcp || []).join('/') + ')').join(', ')
+						props.onToast?.(t('starterIgnoredMcpWarning', { items: ignoredItems }))
+					}
 					props.onClose?.()
 				} catch (err) {
 					setError(String(err.message || err))
@@ -6076,12 +8157,13 @@ window.__ModuleLoader__.load({
 				const effortText = s.reasoningEffort
 					? s.reasoningEffort + (inheritEffort ? ' · ' + t('starterEffortCleared') : '')
 					: t('fieldEffortDefault')
+				const promptContent = s.systemPrompt || ''
 				return h(React.Fragment, null,
 					h('div', { className: 'af-starter-preview-head' },
 						h('div', { className: 'af-starter-preview-title' }, s.name),
 						h('div', { className: 'af-starter-card-head' },
 							h('span', { className: 'af-row-slug' }, s.id),
-							h(StarterRiskBadge, { tools: s.tools }),
+							s.tools !== undefined ? h(StarterRiskBadge, { tools: s.tools }) : null,
 							importedIds.has(s.id) ? h('span', { className: 'af-status-muted' }, t('starterImportedTag')) : null,
 						),
 						h('p', { className: 'af-starter-preview-desc' }, s.description),
@@ -6092,7 +8174,7 @@ window.__ModuleLoader__.load({
 					h('dl', { className: 'af-starter-meta' },
 						h('div', { className: 'af-starter-meta-row' },
 							h('dt', null, t('starterToolsLabel')),
-							h('dd', null, tools.length > 0 ? tools.join(', ') : t('pureReasoningMeta')),
+							h('dd', null, s.tools === undefined ? '…' : (tools.length > 0 ? tools.join(', ') : t('pureReasoningMeta'))),
 						),
 						h('div', { className: 'af-starter-meta-row' },
 							h('dt', null, t('fieldEffort')),
@@ -6104,7 +8186,7 @@ window.__ModuleLoader__.load({
 						),
 					),
 					h('div', { className: 'af-field-label' }, t('fieldPrompt')),
-					h('pre', { className: 'af-starter-pre' }, s.systemPrompt || ''),
+					h('pre', { className: 'af-starter-pre' }, promptContent),
 				)
 			}
 
@@ -6186,15 +8268,6 @@ window.__ModuleLoader__.load({
 							onChange: switchTab,
 						}),
 					),
-					h('div', { className: 'af-starter-sync' },
-						h('span', { className: 'af-starter-sync-time' }, props.meta && props.meta.syncedAt ? t('starterSyncTime', { time: new Date(props.meta.syncedAt).toLocaleString() }) : t('starterSyncNever')),
-						h(Button, { small: true, outline: true, disabled: busy || props.loading, onClick: () => props.onRefreshStarters?.() },
-							h(Icon, { name: 'refresh', size: 12 }), t('starterRefresh')),
-					),
-					props.cloudError ? h('div', { className: 'af-alert', role: 'alert' },
-						h('div', { className: 'af-alert-body' }, h(Icon, { name: 'alert', size: 15 }), h('span', null, t('starterCloudError', { msg: props.cloudError }))),
-						h(Button, { outline: true, small: true, disabled: busy || props.loading, onClick: () => props.onRetryStarters?.() }, t('starterRetry')),
-					) : null,
 					h('div', { className: 'af-starter-filters' },
 						h('div', { className: 'af-search af-starter-search' },
 							h(Icon, { name: 'search', size: 13 }),
@@ -6221,7 +8294,7 @@ window.__ModuleLoader__.load({
 								value: activeCategory,
 								options: categoryOptions,
 								ariaLabel: t('starterCatLabel'),
-								onChange: setCategory,
+								onChange: (val) => setCategory(val),
 							}),
 						),
 						h('label', { className: 'af-starter-switch' },
@@ -6273,7 +8346,9 @@ window.__ModuleLoader__.load({
 													disabled: busy,
 													onClick: () => setActiveId(s.id),
 												}, s.name),
-												isTeams ? h(StarterModeBadge, { mode: s.mode }) : h(StarterRiskBadge, { tools: s.tools }),
+												isTeams
+													? h(StarterModeBadge, { mode: s.mode })
+													: (s.tools !== undefined ? h(StarterRiskBadge, { tools: s.tools }) : null),
 												importedIds.has(s.id) ? h('span', { className: 'af-status-muted' }, t('starterImportedTag')) : null,
 											),
 											h('span', { className: 'af-row-slug' }, s.id),
@@ -6458,7 +8533,14 @@ window.__ModuleLoader__.load({
 			const [defaultEffort, setDefaultEffort] = useState(init.defaultReasoningEffort || '')
 			const [showUsageStats, setShowUsageStats] = useState(init.showUsageStats !== false)
 			const [projectScopedRecent, setProjectScopedRecent] = useState(init.projectScopedRecent !== false)
-			const [templateSourceUrl, setTemplateSourceUrl] = useState(init.templateSourceUrl || '')
+			const [compactionEnabled, setCompactionEnabled] = useState(init.compactionEnabled !== false)
+			const [compactionThresholdRatio, setCompactionThresholdRatio] = useState(
+				typeof init.compactionThresholdRatio === 'number' && Number.isFinite(init.compactionThresholdRatio)
+					? Math.min(0.9, Math.max(0.5, init.compactionThresholdRatio))
+					: 0.9,
+			)
+			const [timeContextEnabled, setTimeContextEnabled] = useState(init.timeContextEnabled === true)
+			const [keepPresetsRegisteredOnStartup, setKeepPresetsRegisteredOnStartup] = useState(init.keepPresetsRegisteredOnStartup === true)
 			const [busy, setBusy] = useState(false)
 			const [clearing, setClearing] = useState(false)
 			const [error, setError] = useState('')
@@ -6506,7 +8588,10 @@ window.__ModuleLoader__.load({
 							defaultReasoningEffort: defaultEffort,
 							showUsageStats,
 							projectScopedRecent,
-							templateSourceUrl,
+							compactionEnabled,
+							compactionThresholdRatio: Math.round(compactionThresholdRatio * 100) / 100,
+							timeContextEnabled,
+							keepPresetsRegisteredOnStartup,
 						},
 						returnState: true,
 					})
@@ -6554,14 +8639,14 @@ window.__ModuleLoader__.load({
 							h('span', { className: 'af-settings-row-title' }, t('orchLabel')),
 							h('span', { className: 'af-settings-row-desc' }, t('orchTooltip')),
 						),
-						h(Switch, { checked: orchestration, disabled: busy, label: t('orchLabel'), onChange: setOrchestration }),
+						h(Switch, { checked: orchestration, disabled: busy, label: t('orchLabel'), onChange: () => setOrchestration((v) => !v) }),
 					),
 					h('div', { className: 'af-settings-row' },
 						h('div', { className: 'af-settings-row-info' },
 							h('span', { className: 'af-settings-row-title' }, t('settingsProjectRecent')),
 							h('span', { className: 'af-settings-row-desc' }, t('settingsProjectRecentHint')),
 						),
-						h(Switch, { checked: projectScopedRecent, disabled: busy, label: t('settingsProjectRecent'), onChange: setProjectScopedRecent }),
+						h(Switch, { checked: projectScopedRecent, disabled: busy, label: t('settingsProjectRecent'), onChange: () => setProjectScopedRecent((v) => !v) }),
 					),
 				),
 				h('div', { className: 'af-settings-section' },
@@ -6595,7 +8680,7 @@ window.__ModuleLoader__.load({
 							h('span', { className: 'af-settings-row-title' }, t('settingsShowUsage')),
 							h('span', { className: 'af-settings-row-desc' }, t('settingsShowUsageHint')),
 						),
-						h(Switch, { checked: showUsageStats, disabled: busy, label: t('settingsShowUsage'), onChange: setShowUsageStats }),
+						h(Switch, { checked: showUsageStats, disabled: busy, label: t('settingsShowUsage'), onChange: () => setShowUsageStats((v) => !v) }),
 					),
 					h('div', { className: 'af-settings-row' },
 						h('span', { className: 'af-settings-row-desc' }, t('settingsStatsSummary', { n: totalDispatches })),
@@ -6605,6 +8690,52 @@ window.__ModuleLoader__.load({
 							ariaBusy: clearing,
 							onClick: clearStats,
 						}, t('settingsStatsClear')),
+					),
+				),
+				h('div', { className: 'af-settings-section' },
+					h('h3', { className: 'af-settings-section-title' }, t('settingsSectionRuntime')),
+					h('div', { className: 'af-settings-row' },
+						h('div', { className: 'af-settings-row-info' },
+							h('span', { className: 'af-settings-row-title' }, t('settingsCompactionEnabled')),
+							h('span', { className: 'af-settings-row-desc' }, t('settingsCompactionEnabledHint')),
+						),
+						h(Switch, { checked: compactionEnabled, disabled: busy, label: t('settingsCompactionEnabled'), onChange: () => setCompactionEnabled((v) => !v) }),
+					),
+					h(Field, {
+						label: t('settingsCompactionThreshold', { p: Math.round(compactionThresholdRatio * 100) }),
+						hint: t('settingsCompactionThresholdHint'),
+					},
+						h('div', { className: 'af-range-row' },
+							h('input', {
+								type: 'range',
+								className: 'af-range-input',
+								min: 0.5,
+								max: 0.9,
+								step: 0.05,
+								value: compactionThresholdRatio,
+								disabled: busy || !compactionEnabled,
+								'aria-label': t('settingsCompactionThreshold', { p: Math.round(compactionThresholdRatio * 100) }),
+								onChange: (e) => setCompactionThresholdRatio(Number(e.target.value)),
+							}),
+							h('span', { className: 'af-range-value af-num' }, Math.round(compactionThresholdRatio * 100) + '%'),
+						),
+					),
+					h('div', { className: 'af-settings-row' },
+						h('div', { className: 'af-settings-row-info' },
+							h('span', { className: 'af-settings-row-title' }, t('settingsTimeContextEnabled')),
+							h('span', { className: 'af-settings-row-desc' }, t('settingsTimeContextEnabledHint')),
+						),
+						h(Switch, { checked: timeContextEnabled, disabled: busy, label: t('settingsTimeContextEnabled'), onChange: () => setTimeContextEnabled((v) => !v) }),
+					),
+				),
+				h('div', { className: 'af-settings-section' },
+					h('h3', { className: 'af-settings-section-title' }, t('settingsSectionAdvanced')),
+					h('div', { className: 'af-settings-row' },
+						h('div', { className: 'af-settings-row-info' },
+							h('span', { className: 'af-settings-row-title' }, t('settingsKeepRegistered')),
+							h('span', { className: 'af-settings-row-desc' }, t('settingsKeepRegisteredHint')),
+						),
+						h(Switch, { checked: keepPresetsRegisteredOnStartup, disabled: busy, label: t('settingsKeepRegistered'), onChange: () => setKeepPresetsRegisteredOnStartup((v) => !v) }),
 					),
 				),
 				h('div', { className: 'af-settings-section' },
@@ -6635,15 +8766,6 @@ window.__ModuleLoader__.load({
 							},
 						}, t('settingsCopyPath')) : null,
 					),
-					h(Field, { label: t('settingsTemplateSourceLabel'), hint: t('settingsTemplateSourceHint') },
-						h('input', {
-							className: 'af-input',
-							value: templateSourceUrl,
-							placeholder: t('settingsTemplateSourcePh'),
-							disabled: busy,
-							onChange: (e) => setTemplateSourceUrl(e.target.value),
-						}),
-					),
 				),
 			)
 		}
@@ -6656,6 +8778,8 @@ window.__ModuleLoader__.load({
 				settings: {
 					orchestration: false, defaultScope: 'user', defaultModel: '',
 					defaultReasoningEffort: '', showUsageStats: true, projectScopedRecent: true,
+					compactionEnabled: true, compactionThresholdRatio: 0.9,
+					timeContextEnabled: false, keepPresetsRegisteredOnStartup: false,
 				},
 				usageSummary: { totalDispatches: 0, byPreset: {}, byTeam: {} },
 				storageInfo: { storageMode: 'config', userDir: '', workspaceDir: '' },
@@ -6699,6 +8823,7 @@ window.__ModuleLoader__.load({
 			const searchInputRef = useRef(null)
 			const loadedRef = useRef(false)
 			const startersLoadingRef = useRef(false)
+			const sourceHashByIdRef = useRef({})
 			const stateRef = useRef({ presetMeta: {}, teamMeta: {}, existingPresetIds: [] })
 
 			const showToast = useCallback((text) => {
@@ -6710,6 +8835,7 @@ window.__ModuleLoader__.load({
 
 			const applyStatePatch = useCallback((patch) => {
 				if (!patch || typeof patch !== 'object') return
+				if (Array.isArray(patch.presets)) sourceHashByIdRef.current = {}
 				setState((old) => ({
 					...old,
 					loading: false,
@@ -6746,6 +8872,7 @@ window.__ModuleLoader__.load({
 					}
 					const data = await api(undefined, { query: 'view=panel' })
 					loadedRef.current = true
+					sourceHashByIdRef.current = {}
 					if (data.startersByLang && ((data.startersByLang.zh && data.startersByLang.zh.length > 0) || (data.startersByLang.en && data.startersByLang.en.length > 0))) {
 						cachedStartersData = {
 							startersByLang: data.startersByLang,
@@ -6988,10 +9115,14 @@ window.__ModuleLoader__.load({
 			stateRef.current = { presetMeta: state.presetMeta, teamMeta: state.teamMeta, existingPresetIds, existingTeamIds }
 
 			const loadFullPreset = useCallback(async (preset) => {
-				if (typeof preset.systemPrompt === 'string') return preset
+				if (typeof preset.systemPrompt === 'string' && sourceHashByIdRef.current[preset.id]) return preset
 				const data = await api(undefined, { query: 'view=preset&id=' + encodeURIComponent(preset.id) })
+				if (data && typeof data.sourceHash === 'string' && data.sourceHash) {
+					sourceHashByIdRef.current[preset.id] = data.sourceHash
+				}
 				return data.preset || preset
 			}, [])
+			const getSourceHash = useCallback((id) => sourceHashByIdRef.current[id] || '', [])
 			const handleEditPreset = useCallback(async (preset) => {
 				try {
 					const full = await loadFullPreset(preset)
@@ -7066,9 +9197,12 @@ window.__ModuleLoader__.load({
 						initial: editingTeam,
 						existingTeamIds,
 						presets: state.presets,
+						health: state.teamHealth[editingTeam.id],
 						knownTools: state.knownTools,
 						availableModels: state.availableModels,
 						onLoadFullPreset: loadFullPreset,
+						getSourceHash,
+						onStatePatch: syncAfterMutation,
 						onSaveMemberAsPreset: async (member) => {
 							const res = await api({ action: 'saveMemberAsPreset', member, returnState: true })
 							if (res.state) await syncAfterMutation(res.state)
@@ -7505,6 +9639,32 @@ window.__ModuleLoader__.load({
 						ctx.slots.register({ name: 'conversation.input.left', id: 'agent-presets-picker', order: 40 }, ComposerPicker))
 				} catch {
 					// 旧版宿主无此槽位时静默忽略，不影响主面板
+				}
+				try {
+					ctx.inject(['actionCards'], (scope) => {
+						scope.effect(() => {
+							const offs = []
+							try {
+								const loc = (typeof scope.get === 'function' ? scope.get('locale') : null)
+									|| (typeof ctx.get === 'function' ? ctx.get('locale') : null)
+								if (loc && typeof loc.register === 'function') {
+									offs.push(loc.register(ACTION_CARD_LOCALE_NS, ACTION_CARD_LOCALE_DICTS))
+								}
+							} catch { /* ignore if locale unavailable */ }
+							offs.push(scope.actionCards.register({
+								action: PRESET_ACTION_CARD_ACTION,
+								locale: ACTION_CARD_LOCALE_NS,
+								Body: PresetActionCardBody,
+							}))
+							return () => {
+								for (const off of offs.reverse()) {
+									try { off && off() } catch { /* ignore */ }
+								}
+							}
+						}, 'agent-presets: action card ui')
+					})
+				} catch {
+					// 旧版宿主无 actionCards 服务时静默忽略
 				}
 			},
 		}

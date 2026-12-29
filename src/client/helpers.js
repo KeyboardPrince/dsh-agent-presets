@@ -8,7 +8,26 @@ function getToolGroups() {
 	]
 }
 
-/** 空白子智能体草稿（新建用）。 */
+function formatToolChipLabel(tool) {
+	return tool === 'edit' ? t('toolEditLabel') : tool
+}
+
+function triBoolToDraft(val) {
+	return val === true ? 'true' : (val === false ? 'false' : '')
+}
+
+function draftToTriBool(val) {
+	return val === 'true' ? true : (val === 'false' ? false : undefined)
+}
+
+function inferPresetMcpMode(preset) {
+	if (preset && (preset.mcpMode === 'none' || preset.mcpMode === 'allowlist' || preset.mcpMode === 'unrestricted')) {
+		return preset.mcpMode
+	}
+	return Array.isArray(preset && preset.mcp) && preset.mcp.length > 0 ? 'allowlist' : 'unrestricted'
+}
+
+/** 空白子智能体草稿（新建默认 mcpMode='none' 引导最小权限）。 */
 function blankDraft(existingIds) {
 	const taken = new Set(existingIds || [])
 	let id
@@ -18,8 +37,10 @@ function blankDraft(existingIds) {
 	return {
 		id, name: '', description: '', systemPrompt: '',
 		model: '', reasoningEffort: '',
-		mcpText: '', skills: [],
+		mcpMode: 'none', mcpText: '', skills: [], skillsMode: 'inline',
 		tools: ['read', 'glob', 'grep'], enabled: true, isNew: true,
+		compaction: '', timeContext: '', subagentControl: '',
+		loadProjectInstructions: '', timeoutMs: '',
 		_legacy: {},
 	}
 }
@@ -39,10 +60,21 @@ function presetToDraft(preset, meta) {
 		systemPrompt: preset.systemPrompt || '',
 		model: preset.model || '',
 		reasoningEffort: preset.reasoningEffort || '',
+		mcpMode: inferPresetMcpMode(preset),
 		mcpText: Array.isArray(preset.mcp) ? preset.mcp.join(', ') : '',
 		skills: Array.isArray(preset.skills) ? preset.skills.slice() : [],
+		skillsMode: preset.skillsMode === 'progressive' ? 'progressive' : 'inline',
 		tools: Array.isArray(preset.tools) ? preset.tools.slice() : [],
 		enabled: preset.enabled !== false,
+		compaction: preset.compaction === 'auto' || preset.compaction === 'off' ? preset.compaction : '',
+		timeContext: triBoolToDraft(preset.timeContext),
+		subagentControl: triBoolToDraft(preset.subagentControl),
+		loadProjectInstructions: preset.loadProjectInstructions === true
+			? 'true'
+			: (preset.loadProjectInstructions === false
+				? 'false'
+				: (preset.loadProjectInstructions === 'auto' ? 'auto' : '')),
+		timeoutMs: Number.isInteger(preset.timeoutMs) && preset.timeoutMs > 0 ? String(preset.timeoutMs) : '',
 		isNew: false,
 		_legacy: legacy,
 	}
@@ -92,12 +124,25 @@ function teamMemberToDraft(m) {
 		model: m.model || '',
 		reasoningEffort: m.reasoningEffort || '',
 		skills: Array.isArray(m.skills) ? m.skills.slice() : [],
+		skillsMode: m.skillsMode === 'progressive' ? 'progressive' : 'inline',
 		mcp: Array.isArray(m.mcp) ? m.mcp.slice() : [],
+		mcpMode: m.mcpMode === 'none' || m.mcpMode === 'allowlist' || m.mcpMode === 'unrestricted' ? m.mcpMode : '',
 		runtimeContext: m.runtimeContext || '',
 		personaMode: m.personaMode || '',
+		compaction: m.compaction === 'auto' || m.compaction === 'off' ? m.compaction : '',
+		timeContext: triBoolToDraft(m.timeContext),
+		subagentControl: triBoolToDraft(m.subagentControl),
+		loadProjectInstructions: m.loadProjectInstructions === true
+			? 'true'
+			: (m.loadProjectInstructions === false
+				? 'false'
+				: (m.loadProjectInstructions === 'auto' ? 'auto' : '')),
+		timeoutMs: Number.isInteger(m.timeoutMs) && m.timeoutMs > 0 ? String(m.timeoutMs) : '',
 		enabled: m.enabled !== false,
 		extraPlugins: Array.isArray(m.extraPlugins) ? m.extraPlugins : [],
 		sourcePresetId: m.sourcePresetId || m.presetId || '',
+		sourcePresetHash: m.sourcePresetHash || '',
+		writeScopesText: Array.isArray(m.writeScopes) ? m.writeScopes.join(', ') : '',
 		degraded: m.degraded === true,
 		alias: m.alias || '',
 		roleInTeam: m.roleInTeam || '',
@@ -190,6 +235,19 @@ function slugifyName(name, existingIds, prefix) {
 	return candidate
 }
 
+function parseWriteScopesText(text) {
+	if (typeof text !== 'string') return []
+	const seen = new Set()
+	const result = []
+	for (const part of text.split(/[,，、\r\n]+/)) {
+		const item = part.trim()
+		if (!item || seen.has(item)) continue
+		seen.add(item)
+		result.push(item)
+	}
+	return result
+}
+
 function parseMcpText(text) {
 	if (typeof text !== 'string') return []
 	const seen = new Set()
@@ -242,10 +300,17 @@ function isDraftDirty(draft, initial) {
 	if (draft.systemPrompt !== initial.systemPrompt) return true
 	if ((draft.model || '') !== (initial.model || '')) return true
 	if ((draft.reasoningEffort || '') !== (initial.reasoningEffort || '')) return true
+	if ((draft.mcpMode || '') !== (initial.mcpMode || '')) return true
+	if ((draft.compaction || '') !== (initial.compaction || '')) return true
+	if ((draft.timeContext || '') !== (initial.timeContext || '')) return true
+	if ((draft.subagentControl || '') !== (initial.subagentControl || '')) return true
+	if ((draft.loadProjectInstructions || '') !== (initial.loadProjectInstructions || '')) return true
+	if (String(draft.timeoutMs || '') !== String(initial.timeoutMs || '')) return true
 	if (Boolean(draft.enabled) !== Boolean(initial.enabled)) return true
 	if ((draft.mcpText || '') !== (initial.mcpText || '')
 		&& !sameOrderedStrings(parseMcpText(draft.mcpText || ''), parseMcpText(initial.mcpText || ''))) return true
 	if (!sameUnorderedStrings(draft.skills, initial.skills)) return true
+	if ((draft.skillsMode || 'inline') !== (initial.skillsMode || 'inline')) return true
 	return !sameUnorderedStrings(draft.tools, initial.tools)
 }
 

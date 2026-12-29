@@ -39,9 +39,15 @@ function PresetRow(props) {
 			h('p', { className: 'af-row-desc' }, p.description),
 			h('div', { className: 'af-row-meta', title: toolsTip },
 				fullMetaLine,
+				usage && usage.settled > 0 && typeof usage.completionRate === 'number'
+					? h('span', { className: usage.completionRate < 70 ? 'af-usage-warn' : 'af-usage-stale' }, t('usageCompletionRate', { r: usage.completionRate }))
+					: null,
+				usage && usage.maxTokensCount > 0
+					? h('span', { className: 'af-usage-warn' }, t('usageTruncated', { n: usage.maxTokensCount }))
+					: null,
 				usage && usage.stale ? h('span', { className: 'af-usage-stale' }, t('usageStale')) : null,
-				usage && typeof usage.successRate === 'number' && usage.dispatches >= 3 && usage.successRate < 70
-					? h('span', { className: 'af-usage-warn' }, t('usageLowRate', { r: usage.successRate }))
+				usage && !(usage.settled > 0) && typeof usage.launchSuccessRate === 'number' && usage.dispatches >= 3 && usage.launchSuccessRate < 70
+					? h('span', { className: 'af-usage-warn' }, t('usageLaunchRate', { r: usage.launchSuccessRate }))
 					: null,
 			),
 		),
@@ -375,7 +381,7 @@ function StarterModeBadge(props) {
 		staged ? t('starterTeamModeStaged') : t('starterTeamModeParallel'))
 }
 
-/** 模板库（Starter Gallery）：子智能体 / 预设团队双 Tab，筛选 + 多选 + 右侧只读预览 + 批量导入。 */
+/** 模板库（Starter Gallery）：精选预设 / 预设团队双 Tab，按分类筛选 + 预览 + 多选导入。 */
 function StarterGalleryDialog(props) {
 	const [tab, setTab] = useState(props.initialTab === 'teams' ? 'teams' : 'presets')
 	const [query, setQuery] = useState('')
@@ -401,13 +407,12 @@ function StarterGalleryDialog(props) {
 		? teamsByLang[lang]
 		: (Array.isArray(teamsByLang.zh) ? teamsByLang.zh : [])
 	const isTeams = tab === 'teams'
+
 	const items = isTeams ? starterTeams : starters
 	const importedIds = useMemo(
 		() => new Set(isTeams ? (props.existingTeamIds || []) : (props.existingIds || [])),
 		[isTeams, props.existingTeamIds, props.existingIds],
 	)
-	const existingPresetIds = useMemo(() => new Set(props.existingIds || []), [props.existingIds])
-	const workspaceAvailable = props.workspaceAvailable === true
 
 	const categoryOptions = useMemo(() => {
 		const categories = []
@@ -420,12 +425,15 @@ function StarterGalleryDialog(props) {
 			}
 		}
 		return [{ value: STARTER_CATEGORY_ALL, label: t('starterCatAll'), sub: '' }, ...categories]
-	}, [items, lang])
+	}, [items])
+
 	const activeCategory = categoryOptions.some((o) => o.value === category) ? category : STARTER_CATEGORY_ALL
 
 	const keyword = query.trim().toLowerCase()
 	const visible = useMemo(() => items.filter((s) => {
-		if (activeCategory !== STARTER_CATEGORY_ALL && (s.category || '') !== activeCategory) return false
+		if (activeCategory !== STARTER_CATEGORY_ALL && (s.category || '') !== activeCategory) {
+			return false
+		}
 		if (hideImported && importedIds.has(s.id)) return false
 		if (keyword !== '') {
 			const fields = isTeams
@@ -438,6 +446,7 @@ function StarterGalleryDialog(props) {
 		return true
 	}), [items, activeCategory, hideImported, importedIds, keyword, isTeams])
 	const active = items.find((s) => s.id === activeId) || visible[0] || null
+
 	const selectedSet = isTeams ? selectedTeams : selected
 	const setSelectedSet = isTeams ? setSelectedTeams : setSelected
 	const selectedIds = items.filter((s) => selectedSet.has(s.id)).map((s) => s.id)
@@ -472,10 +481,12 @@ function StarterGalleryDialog(props) {
 		setBusy(true)
 		setError('')
 		try {
+			const rev = props.meta && Number.isInteger(props.meta.catalogRevision) && props.meta.catalogRevision > 0 ? props.meta.catalogRevision : undefined
 			const common = {
 				lang,
 				conflictMode,
 				inheritReasoningEffort: inheritEffort,
+				...(rev !== undefined ? { expectedRevision: rev } : {}),
 				returnState: true,
 			}
 			let res
@@ -499,6 +510,10 @@ function StarterGalleryDialog(props) {
 				const dropped = [...new Set(warnings.flatMap((w) => w.droppedTools))]
 				props.onToast?.(t('starterToolCompatWarning', { tools: dropped.join(', ') }))
 			}
+			if (Array.isArray(res.ignoredMcp) && res.ignoredMcp.length > 0) {
+				const ignoredItems = res.ignoredMcp.map((x) => x.id + '(' + (x.mcp || []).join('/') + ')').join(', ')
+				props.onToast?.(t('starterIgnoredMcpWarning', { items: ignoredItems }))
+			}
 			props.onClose?.()
 		} catch (err) {
 			setError(String(err.message || err))
@@ -513,12 +528,13 @@ function StarterGalleryDialog(props) {
 		const effortText = s.reasoningEffort
 			? s.reasoningEffort + (inheritEffort ? ' · ' + t('starterEffortCleared') : '')
 			: t('fieldEffortDefault')
+		const promptContent = s.systemPrompt || ''
 		return h(React.Fragment, null,
 			h('div', { className: 'af-starter-preview-head' },
 				h('div', { className: 'af-starter-preview-title' }, s.name),
 				h('div', { className: 'af-starter-card-head' },
 					h('span', { className: 'af-row-slug' }, s.id),
-					h(StarterRiskBadge, { tools: s.tools }),
+					s.tools !== undefined ? h(StarterRiskBadge, { tools: s.tools }) : null,
 					importedIds.has(s.id) ? h('span', { className: 'af-status-muted' }, t('starterImportedTag')) : null,
 				),
 				h('p', { className: 'af-starter-preview-desc' }, s.description),
@@ -529,7 +545,7 @@ function StarterGalleryDialog(props) {
 			h('dl', { className: 'af-starter-meta' },
 				h('div', { className: 'af-starter-meta-row' },
 					h('dt', null, t('starterToolsLabel')),
-					h('dd', null, tools.length > 0 ? tools.join(', ') : t('pureReasoningMeta')),
+					h('dd', null, s.tools === undefined ? '…' : (tools.length > 0 ? tools.join(', ') : t('pureReasoningMeta'))),
 				),
 				h('div', { className: 'af-starter-meta-row' },
 					h('dt', null, t('fieldEffort')),
@@ -541,7 +557,7 @@ function StarterGalleryDialog(props) {
 				),
 			),
 			h('div', { className: 'af-field-label' }, t('fieldPrompt')),
-			h('pre', { className: 'af-starter-pre' }, s.systemPrompt || ''),
+			h('pre', { className: 'af-starter-pre' }, promptContent),
 		)
 	}
 
@@ -623,15 +639,6 @@ function StarterGalleryDialog(props) {
 					onChange: switchTab,
 				}),
 			),
-			h('div', { className: 'af-starter-sync' },
-				h('span', { className: 'af-starter-sync-time' }, props.meta && props.meta.syncedAt ? t('starterSyncTime', { time: new Date(props.meta.syncedAt).toLocaleString() }) : t('starterSyncNever')),
-				h(Button, { small: true, outline: true, disabled: busy || props.loading, onClick: () => props.onRefreshStarters?.() },
-					h(Icon, { name: 'refresh', size: 12 }), t('starterRefresh')),
-			),
-			props.cloudError ? h('div', { className: 'af-alert', role: 'alert' },
-				h('div', { className: 'af-alert-body' }, h(Icon, { name: 'alert', size: 15 }), h('span', null, t('starterCloudError', { msg: props.cloudError }))),
-				h(Button, { outline: true, small: true, disabled: busy || props.loading, onClick: () => props.onRetryStarters?.() }, t('starterRetry')),
-			) : null,
 			h('div', { className: 'af-starter-filters' },
 				h('div', { className: 'af-search af-starter-search' },
 					h(Icon, { name: 'search', size: 13 }),
@@ -658,7 +665,7 @@ function StarterGalleryDialog(props) {
 						value: activeCategory,
 						options: categoryOptions,
 						ariaLabel: t('starterCatLabel'),
-						onChange: setCategory,
+						onChange: (val) => setCategory(val),
 					}),
 				),
 				h('label', { className: 'af-starter-switch' },
@@ -710,7 +717,9 @@ function StarterGalleryDialog(props) {
 											disabled: busy,
 											onClick: () => setActiveId(s.id),
 										}, s.name),
-										isTeams ? h(StarterModeBadge, { mode: s.mode }) : h(StarterRiskBadge, { tools: s.tools }),
+										isTeams
+											? h(StarterModeBadge, { mode: s.mode })
+											: (s.tools !== undefined ? h(StarterRiskBadge, { tools: s.tools }) : null),
 										importedIds.has(s.id) ? h('span', { className: 'af-status-muted' }, t('starterImportedTag')) : null,
 									),
 									h('span', { className: 'af-row-slug' }, s.id),
@@ -895,7 +904,14 @@ function SettingsDialog(props) {
 	const [defaultEffort, setDefaultEffort] = useState(init.defaultReasoningEffort || '')
 	const [showUsageStats, setShowUsageStats] = useState(init.showUsageStats !== false)
 	const [projectScopedRecent, setProjectScopedRecent] = useState(init.projectScopedRecent !== false)
-	const [templateSourceUrl, setTemplateSourceUrl] = useState(init.templateSourceUrl || '')
+	const [compactionEnabled, setCompactionEnabled] = useState(init.compactionEnabled !== false)
+	const [compactionThresholdRatio, setCompactionThresholdRatio] = useState(
+		typeof init.compactionThresholdRatio === 'number' && Number.isFinite(init.compactionThresholdRatio)
+			? Math.min(0.9, Math.max(0.5, init.compactionThresholdRatio))
+			: 0.9,
+	)
+	const [timeContextEnabled, setTimeContextEnabled] = useState(init.timeContextEnabled === true)
+	const [keepPresetsRegisteredOnStartup, setKeepPresetsRegisteredOnStartup] = useState(init.keepPresetsRegisteredOnStartup === true)
 	const [busy, setBusy] = useState(false)
 	const [clearing, setClearing] = useState(false)
 	const [error, setError] = useState('')
@@ -943,7 +959,10 @@ function SettingsDialog(props) {
 					defaultReasoningEffort: defaultEffort,
 					showUsageStats,
 					projectScopedRecent,
-					templateSourceUrl,
+					compactionEnabled,
+					compactionThresholdRatio: Math.round(compactionThresholdRatio * 100) / 100,
+					timeContextEnabled,
+					keepPresetsRegisteredOnStartup,
 				},
 				returnState: true,
 			})
@@ -991,14 +1010,14 @@ function SettingsDialog(props) {
 					h('span', { className: 'af-settings-row-title' }, t('orchLabel')),
 					h('span', { className: 'af-settings-row-desc' }, t('orchTooltip')),
 				),
-				h(Switch, { checked: orchestration, disabled: busy, label: t('orchLabel'), onChange: setOrchestration }),
+				h(Switch, { checked: orchestration, disabled: busy, label: t('orchLabel'), onChange: () => setOrchestration((v) => !v) }),
 			),
 			h('div', { className: 'af-settings-row' },
 				h('div', { className: 'af-settings-row-info' },
 					h('span', { className: 'af-settings-row-title' }, t('settingsProjectRecent')),
 					h('span', { className: 'af-settings-row-desc' }, t('settingsProjectRecentHint')),
 				),
-				h(Switch, { checked: projectScopedRecent, disabled: busy, label: t('settingsProjectRecent'), onChange: setProjectScopedRecent }),
+				h(Switch, { checked: projectScopedRecent, disabled: busy, label: t('settingsProjectRecent'), onChange: () => setProjectScopedRecent((v) => !v) }),
 			),
 		),
 		h('div', { className: 'af-settings-section' },
@@ -1032,7 +1051,7 @@ function SettingsDialog(props) {
 					h('span', { className: 'af-settings-row-title' }, t('settingsShowUsage')),
 					h('span', { className: 'af-settings-row-desc' }, t('settingsShowUsageHint')),
 				),
-				h(Switch, { checked: showUsageStats, disabled: busy, label: t('settingsShowUsage'), onChange: setShowUsageStats }),
+				h(Switch, { checked: showUsageStats, disabled: busy, label: t('settingsShowUsage'), onChange: () => setShowUsageStats((v) => !v) }),
 			),
 			h('div', { className: 'af-settings-row' },
 				h('span', { className: 'af-settings-row-desc' }, t('settingsStatsSummary', { n: totalDispatches })),
@@ -1042,6 +1061,52 @@ function SettingsDialog(props) {
 					ariaBusy: clearing,
 					onClick: clearStats,
 				}, t('settingsStatsClear')),
+			),
+		),
+		h('div', { className: 'af-settings-section' },
+			h('h3', { className: 'af-settings-section-title' }, t('settingsSectionRuntime')),
+			h('div', { className: 'af-settings-row' },
+				h('div', { className: 'af-settings-row-info' },
+					h('span', { className: 'af-settings-row-title' }, t('settingsCompactionEnabled')),
+					h('span', { className: 'af-settings-row-desc' }, t('settingsCompactionEnabledHint')),
+				),
+				h(Switch, { checked: compactionEnabled, disabled: busy, label: t('settingsCompactionEnabled'), onChange: () => setCompactionEnabled((v) => !v) }),
+			),
+			h(Field, {
+				label: t('settingsCompactionThreshold', { p: Math.round(compactionThresholdRatio * 100) }),
+				hint: t('settingsCompactionThresholdHint'),
+			},
+				h('div', { className: 'af-range-row' },
+					h('input', {
+						type: 'range',
+						className: 'af-range-input',
+						min: 0.5,
+						max: 0.9,
+						step: 0.05,
+						value: compactionThresholdRatio,
+						disabled: busy || !compactionEnabled,
+						'aria-label': t('settingsCompactionThreshold', { p: Math.round(compactionThresholdRatio * 100) }),
+						onChange: (e) => setCompactionThresholdRatio(Number(e.target.value)),
+					}),
+					h('span', { className: 'af-range-value af-num' }, Math.round(compactionThresholdRatio * 100) + '%'),
+				),
+			),
+			h('div', { className: 'af-settings-row' },
+				h('div', { className: 'af-settings-row-info' },
+					h('span', { className: 'af-settings-row-title' }, t('settingsTimeContextEnabled')),
+					h('span', { className: 'af-settings-row-desc' }, t('settingsTimeContextEnabledHint')),
+				),
+				h(Switch, { checked: timeContextEnabled, disabled: busy, label: t('settingsTimeContextEnabled'), onChange: () => setTimeContextEnabled((v) => !v) }),
+			),
+		),
+		h('div', { className: 'af-settings-section' },
+			h('h3', { className: 'af-settings-section-title' }, t('settingsSectionAdvanced')),
+			h('div', { className: 'af-settings-row' },
+				h('div', { className: 'af-settings-row-info' },
+					h('span', { className: 'af-settings-row-title' }, t('settingsKeepRegistered')),
+					h('span', { className: 'af-settings-row-desc' }, t('settingsKeepRegisteredHint')),
+				),
+				h(Switch, { checked: keepPresetsRegisteredOnStartup, disabled: busy, label: t('settingsKeepRegistered'), onChange: () => setKeepPresetsRegisteredOnStartup((v) => !v) }),
 			),
 		),
 		h('div', { className: 'af-settings-section' },
@@ -1072,15 +1137,6 @@ function SettingsDialog(props) {
 					},
 				}, t('settingsCopyPath')) : null,
 			),
-			h(Field, { label: t('settingsTemplateSourceLabel'), hint: t('settingsTemplateSourceHint') },
-				h('input', {
-					className: 'af-input',
-					value: templateSourceUrl,
-					placeholder: t('settingsTemplateSourcePh'),
-					disabled: busy,
-					onChange: (e) => setTemplateSourceUrl(e.target.value),
-				}),
-			),
 		),
 	)
 }
@@ -1093,6 +1149,8 @@ function Panel() {
 		settings: {
 			orchestration: false, defaultScope: 'user', defaultModel: '',
 			defaultReasoningEffort: '', showUsageStats: true, projectScopedRecent: true,
+			compactionEnabled: true, compactionThresholdRatio: 0.9,
+			timeContextEnabled: false, keepPresetsRegisteredOnStartup: false,
 		},
 		usageSummary: { totalDispatches: 0, byPreset: {}, byTeam: {} },
 		storageInfo: { storageMode: 'config', userDir: '', workspaceDir: '' },
@@ -1136,6 +1194,7 @@ function Panel() {
 	const searchInputRef = useRef(null)
 	const loadedRef = useRef(false)
 	const startersLoadingRef = useRef(false)
+	const sourceHashByIdRef = useRef({})
 	const stateRef = useRef({ presetMeta: {}, teamMeta: {}, existingPresetIds: [] })
 
 	const showToast = useCallback((text) => {
@@ -1147,6 +1206,7 @@ function Panel() {
 
 	const applyStatePatch = useCallback((patch) => {
 		if (!patch || typeof patch !== 'object') return
+		if (Array.isArray(patch.presets)) sourceHashByIdRef.current = {}
 		setState((old) => ({
 			...old,
 			loading: false,
@@ -1183,6 +1243,7 @@ function Panel() {
 			}
 			const data = await api(undefined, { query: 'view=panel' })
 			loadedRef.current = true
+			sourceHashByIdRef.current = {}
 			if (data.startersByLang && ((data.startersByLang.zh && data.startersByLang.zh.length > 0) || (data.startersByLang.en && data.startersByLang.en.length > 0))) {
 				cachedStartersData = {
 					startersByLang: data.startersByLang,
@@ -1425,10 +1486,14 @@ function Panel() {
 	stateRef.current = { presetMeta: state.presetMeta, teamMeta: state.teamMeta, existingPresetIds, existingTeamIds }
 
 	const loadFullPreset = useCallback(async (preset) => {
-		if (typeof preset.systemPrompt === 'string') return preset
+		if (typeof preset.systemPrompt === 'string' && sourceHashByIdRef.current[preset.id]) return preset
 		const data = await api(undefined, { query: 'view=preset&id=' + encodeURIComponent(preset.id) })
+		if (data && typeof data.sourceHash === 'string' && data.sourceHash) {
+			sourceHashByIdRef.current[preset.id] = data.sourceHash
+		}
 		return data.preset || preset
 	}, [])
+	const getSourceHash = useCallback((id) => sourceHashByIdRef.current[id] || '', [])
 	const handleEditPreset = useCallback(async (preset) => {
 		try {
 			const full = await loadFullPreset(preset)
@@ -1503,9 +1568,12 @@ function Panel() {
 				initial: editingTeam,
 				existingTeamIds,
 				presets: state.presets,
+				health: state.teamHealth[editingTeam.id],
 				knownTools: state.knownTools,
 				availableModels: state.availableModels,
 				onLoadFullPreset: loadFullPreset,
+				getSourceHash,
+				onStatePatch: syncAfterMutation,
 				onSaveMemberAsPreset: async (member) => {
 					const res = await api({ action: 'saveMemberAsPreset', member, returnState: true })
 					if (res.state) await syncAfterMutation(res.state)
@@ -1942,6 +2010,32 @@ return {
 				ctx.slots.register({ name: 'conversation.input.left', id: 'agent-presets-picker', order: 40 }, ComposerPicker))
 		} catch {
 			// 旧版宿主无此槽位时静默忽略，不影响主面板
+		}
+		try {
+			ctx.inject(['actionCards'], (scope) => {
+				scope.effect(() => {
+					const offs = []
+					try {
+						const loc = (typeof scope.get === 'function' ? scope.get('locale') : null)
+							|| (typeof ctx.get === 'function' ? ctx.get('locale') : null)
+						if (loc && typeof loc.register === 'function') {
+							offs.push(loc.register(ACTION_CARD_LOCALE_NS, ACTION_CARD_LOCALE_DICTS))
+						}
+					} catch { /* ignore if locale unavailable */ }
+					offs.push(scope.actionCards.register({
+						action: PRESET_ACTION_CARD_ACTION,
+						locale: ACTION_CARD_LOCALE_NS,
+						Body: PresetActionCardBody,
+					}))
+					return () => {
+						for (const off of offs.reverse()) {
+							try { off && off() } catch { /* ignore */ }
+						}
+					}
+				}, 'agent-presets: action card ui')
+			})
+		} catch {
+			// 旧版宿主无 actionCards 服务时静默忽略
 		}
 	},
 }

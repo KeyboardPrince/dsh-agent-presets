@@ -24,6 +24,7 @@ const MODULES = [
 	'editor.js',
 	'teams.js',
 	'composer-picker.js',
+	'action-card.js',
 	'panel.js',
 ]
 

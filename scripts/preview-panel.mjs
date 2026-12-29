@@ -9,21 +9,23 @@
 import { readFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { dirname, join } from 'node:path'
-import { getStarterTeams, getStarterTemplates } from '../src/starters.js'
+import { createCloudStartersManager } from '../src/cloud-starters.js'
 import { fileURLToPath } from 'node:url'
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..')
 const port = Number(process.env.PORT || 4173)
 
 /** 预览壳直接用真实模板库数据，保证模板库弹窗与线上一致。 */
+const starterMgr = createCloudStartersManager({ cacheDir: null, getPlatform: () => 'win32' })
+const localCatalog = starterMgr.getLocalCatalog().catalog
 const STARTER_DATA = {
 	zh: {
-		starters: getStarterTemplates({ platform: 'win32', lang: 'zh' }),
-		teams: getStarterTeams({ lang: 'zh' }),
+		starters: starterMgr.getPresetTemplates('zh', localCatalog),
+		teams: starterMgr.getTeamTemplates('zh', localCatalog),
 	},
 	en: {
-		starters: getStarterTemplates({ platform: 'win32', lang: 'en' }),
-		teams: getStarterTeams({ lang: 'en' }),
+		starters: starterMgr.getPresetTemplates('en', localCatalog),
+		teams: starterMgr.getTeamTemplates('en', localCatalog),
 	},
 }
 
@@ -84,10 +86,12 @@ const HTML = `<!doctype html>
     --dsw-menu-surface-fill: #303136a3;
     --dsw-elevation-prominent: 0 0 0 .5px #ffffff24, 0 8px 24px #00000066;
   }
-  html, body { margin: 0; height: 100%; background: var(--dsw-alias-bg-base); color: var(--dsw-alias-label-primary); font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", sans-serif; }
+  html, body { margin: 0; min-height: 100%; background: var(--dsw-alias-bg-base); color: var(--dsw-alias-label-primary); font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", sans-serif; }
   .preview-bar { display: flex; align-items: center; gap: 10px; padding: 8px 16px; border-bottom: .5px solid var(--dsw-alias-border-l2); font-size: 12px; }
   .preview-bar button { padding: 4px 10px; border-radius: 8px; border: .5px solid var(--dsw-alias-border-l3); background: transparent; color: inherit; cursor: pointer; }
-  #stage { height: calc(100vh - 41px); margin: 0 auto; transition: width .15s ease; }
+  body.clean-mode .preview-bar { display: none; }
+  #stage { min-height: calc(100vh - 41px); margin: 0 auto; transition: width .15s ease; }
+  body.clean-mode #stage { min-height: 100vh; }
 </style>
 </head>
 <body data-ds-dark-theme>
@@ -103,12 +107,42 @@ const HTML = `<!doctype html>
   <script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
   <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
   <script>
+    if (new URLSearchParams(window.location.search).get('clean') === '1') {
+      document.body.classList.add('clean-mode');
+    }
     const STARTER_DATA = ${JSON.stringify(STARTER_DATA)};
     const mockState = {
-      orchestration: true,
+      orchestration: false,
       storageMode: 'files',
-      workspaceAvailable: true,
+      workspaceAvailable: false,
       platform: 'win32',
+      settings: {
+        orchestration: false,
+        defaultScope: 'user',
+        defaultModel: '',
+        defaultReasoningEffort: '',
+        showUsageStats: true,
+        projectScopedRecent: true,
+        compactionEnabled: true,
+        compactionThresholdRatio: 0.9,
+        timeContextEnabled: false,
+        keepPresetsRegisteredOnStartup: false,
+      },
+      storageInfo: {
+        userDir: 'C:\\\\Users\\\\Administrator\\\\.dsh\\\\agent-presets',
+        workspaceDir: null,
+      },
+      usageSummary: {
+        totalDispatches: 37,
+        byPreset: {
+          reviewer: { dispatches: 14, successRate: 93, completionRate: 86, lastUsedAt: '2026-12-28T10:00:00.000Z', stale: false },
+          coder: { dispatches: 16, successRate: 94, completionRate: 88, lastUsedAt: '2026-12-29T09:00:00.000Z', stale: false },
+          researcher: { dispatches: 7, successRate: 100, completionRate: 100, lastUsedAt: '2026-12-27T08:00:00.000Z', stale: false },
+        },
+        byTeam: {
+          'deep-research-panel': { dispatches: 5, successRate: 100, lastUsedAt: '2026-12-28T12:00:00.000Z' },
+        },
+      },
       knownTools: ['read','read_image','write','edit','glob','grep','web_search','web_fetch','pwsh','bash','todo_write'],
       availableModels: [
         { value: 'anthropic/claude-sonnet-4-5', label: 'Claude Sonnet 4.5', providerId: 'anthropic', providerName: 'Anthropic', reasoningEfforts: [{ id: 'low', name: '低' }, { id: 'high', name: '高' }] },
@@ -125,9 +159,9 @@ const HTML = `<!doctype html>
         { id: 'researcher', name: '资料搜集员', description: '围绕主题搜集一手资料并输出带出处的要点摘要', systemPrompt: '你是资料搜集员。', tools: ['read','web_search','web_fetch'], enabled: false },
       ],
       teams: [
-        { id: 'release-review', name: '发版评审团', description: '发版前并行排查代码逻辑、安全漏洞与测试缺口', enabled: true, mode: 'parallel', members: [{ memberId: 'm1', presetId: 'reviewer', roleInTeam: '只读审逻辑', stage: 1 }, { memberId: 'm2', presetId: 'coder', roleInTeam: '补充上下文', stage: 1 }] },
-        { id: 'feature-delivery', name: '标准研发交付队', description: '需求实现与独立审查分阶段推进', enabled: true, mode: 'staged', members: [{ memberId: 'm1', presetId: 'coder', roleInTeam: '完成实现', stage: 1 }, { memberId: 'm2', presetId: 'reviewer', roleInTeam: '独立验收', stage: 2 }] },
-      ],
+        STARTER_DATA.zh.teams.find((t) => t.id === 'deep-research-panel') || STARTER_DATA.zh.teams[0],
+        STARTER_DATA.zh.teams.find((t) => t.id === 'feature-delivery-squad') || STARTER_DATA.zh.teams[1],
+      ].filter(Boolean).map((t) => ({ ...t, enabled: true })),
       starters: STARTER_DATA.zh.starters,
       startersByLang: { zh: STARTER_DATA.zh.starters, en: STARTER_DATA.en.starters },
       starterTeams: STARTER_DATA.zh.teams,
@@ -168,6 +202,11 @@ const HTML = `<!doctype html>
         const parsed = new URL(url, window.location.origin);
         const view = parsed.searchParams.get('view') || '';
         const ifRev = parsed.searchParams.get('ifRev');
+        if (view === 'preset') {
+          const pid = parsed.searchParams.get('id') || '';
+          const p = mockState.presets.find((x) => x.id === pid) || null;
+          return jsonRes({ ok: Boolean(p), preset: p });
+        }
         if (view === 'starters') {
           return jsonRes({ ok: true, startersByLang: mockState.startersByLang, starterTeamsByLang: mockState.starterTeamsByLang });
         }
@@ -185,6 +224,9 @@ const HTML = `<!doctype html>
           return jsonRes({
             ok: true,
             ...mutable,
+            settings: mockState.settings,
+            storageInfo: mockState.storageInfo,
+            usageSummary: mockState.usageSummary,
             knownTools: mockState.knownTools,
             availableModels: mockState.availableModels,
             platform: mockState.platform,

@@ -184,9 +184,29 @@ function Editor(props) {
 			if (draft.model && draft.model.trim()) preset.model = draft.model.trim()
 			if (draft.reasoningEffort && draft.reasoningEffort.trim()) preset.reasoningEffort = draft.reasoningEffort.trim()
 			if (draft.tools.length > 0) preset.tools = draft.tools
+			const mcpMode = draft.mcpMode === 'none' || draft.mcpMode === 'allowlist' || draft.mcpMode === 'unrestricted'
+				? draft.mcpMode
+				: 'unrestricted'
+			preset.mcpMode = mcpMode
 			const parsedMcp = parseMcpText(draft.mcpText || '')
-			if (parsedMcp.length > 0) preset.mcp = parsedMcp
+			if (mcpMode === 'allowlist' && parsedMcp.length > 0) preset.mcp = parsedMcp
+			if (draft.compaction === 'auto' || draft.compaction === 'off') preset.compaction = draft.compaction
+			const tc = draftToTriBool(draft.timeContext)
+			if (tc !== undefined) preset.timeContext = tc
+			const sc = draftToTriBool(draft.subagentControl)
+			if (sc !== undefined) preset.subagentControl = sc
+			if (draft.loadProjectInstructions === 'auto') preset.loadProjectInstructions = 'auto'
+			else if (draft.loadProjectInstructions === 'true') preset.loadProjectInstructions = true
+			else if (draft.loadProjectInstructions === 'false') preset.loadProjectInstructions = false
+			const rawTimeout = String(draft.timeoutMs || '').trim()
+			if (rawTimeout !== '') {
+				const parsedTimeout = Number(rawTimeout)
+				if (Number.isInteger(parsedTimeout) && parsedTimeout > 0 && parsedTimeout <= 3600000) {
+					preset.timeoutMs = parsedTimeout
+				}
+			}
 			if (Array.isArray(draft.skills) && draft.skills.length > 0) preset.skills = draft.skills
+			if (draft.skillsMode === 'progressive') preset.skillsMode = 'progressive'
 			if (legacy.runtimeContext) preset.runtimeContext = legacy.runtimeContext
 			if (legacy.personaMode) preset.personaMode = legacy.personaMode
 			if (Array.isArray(legacy.tags) && legacy.tags.length > 0) preset.tags = legacy.tags
@@ -353,14 +373,32 @@ function Editor(props) {
 										disabled: busy,
 										'aria-pressed': pressed,
 										onClick: () => toggleTool(tool),
-									}, pressed ? h(Icon, { name: 'check', size: 12 }) : null, tool)
+									}, pressed ? h(Icon, { name: 'check', size: 12 }) : null, formatToolChipLabel(tool))
 								}),
 							),
 						)),
 					),
 					h('div', { className: 'af-field-hint' }, t('globGrepHint')),
 				),
-				h(Field, { label: t('fieldMcp'), hint: t('fieldMcpHint') },
+				h(Field, {
+					label: t('mcpModeLabel'),
+					hint: draft.mcpMode === 'none'
+						? t('mcpModeNoneHint')
+						: (draft.mcpMode === 'unrestricted' ? t('mcpModeUnrestrictedHint') : t('mcpModeHint')),
+				},
+					h(SegmentedControl, {
+						value: draft.mcpMode || 'unrestricted',
+						ariaLabel: t('mcpModeLabel'),
+						disabled: busy,
+						options: [
+							{ value: 'none', label: t('mcpModeNone') },
+							{ value: 'allowlist', label: t('mcpModeAllowlist') },
+							{ value: 'unrestricted', label: t('mcpModeUnrestricted') },
+						],
+						onChange: (val) => set('mcpMode', val),
+					}),
+				),
+				draft.mcpMode === 'allowlist' ? h(Field, { label: t('fieldMcp'), hint: t('fieldMcpHint') },
 					h('input', {
 						className: 'af-input',
 						value: draft.mcpText || '',
@@ -391,14 +429,113 @@ function Editor(props) {
 							)
 						}),
 					) : h('div', { className: 'af-field-hint', style: { marginTop: 6 } }, t('fieldMcpEmpty')),
+				) : null,
+				h('details', { className: 'af-advanced-details' },
+					h('summary', { className: 'af-advanced-summary' }, t('advancedRuntimeTitle')),
+					h('div', { className: 'af-advanced-body' },
+						h('div', { className: 'af-field-hint', style: { marginTop: 0 } }, t('advancedRuntimeHint')),
+						h('div', { className: 'af-grid-2' },
+							h(Field, { label: t('fieldCompaction'), hint: t('fieldCompactionHint') },
+								h(OptionSelect, {
+									value: draft.compaction || '',
+									searchable: false,
+									disabled: busy,
+									ariaLabel: t('fieldCompaction'),
+									options: [
+										{ value: '', label: t('optFollowGlobal'), sub: '' },
+										{ value: 'auto', label: t('optEnable'), sub: '' },
+										{ value: 'off', label: t('optDisable'), sub: '' },
+									],
+									onChange: (val) => set('compaction', val),
+								}),
+							),
+							h(Field, { label: t('fieldTimeContext'), hint: t('fieldTimeContextHint') },
+								h(OptionSelect, {
+									value: draft.timeContext || '',
+									searchable: false,
+									disabled: busy,
+									ariaLabel: t('fieldTimeContext'),
+									options: [
+										{ value: '', label: t('optFollowGlobal'), sub: '' },
+										{ value: 'true', label: t('optEnable'), sub: '' },
+										{ value: 'false', label: t('optDisable'), sub: '' },
+									],
+									onChange: (val) => set('timeContext', val),
+								}),
+							),
+						),
+						h('div', { className: 'af-grid-2' },
+							h(Field, { label: t('fieldSubagentControl'), hint: t('fieldSubagentControlHint') },
+								h(OptionSelect, {
+									value: draft.subagentControl || '',
+									searchable: false,
+									disabled: busy,
+									ariaLabel: t('fieldSubagentControl'),
+									options: [
+										{ value: '', label: t('optFollowDefault'), sub: '' },
+										{ value: 'true', label: t('optEnable'), sub: '' },
+										{ value: 'false', label: t('optDisable'), sub: '' },
+									],
+									onChange: (val) => set('subagentControl', val),
+								}),
+							),
+							h(Field, { label: t('fieldLoadProjectInstructions'), hint: t('fieldLoadProjectInstructionsHint') },
+								h(OptionSelect, {
+									value: draft.loadProjectInstructions || '',
+									searchable: false,
+									disabled: busy,
+									ariaLabel: t('fieldLoadProjectInstructions'),
+									options: [
+										{ value: '', label: t('optAuto'), sub: '' },
+										{ value: 'true', label: t('optEnable'), sub: '' },
+										{ value: 'false', label: t('optDisable'), sub: '' },
+									],
+									onChange: (val) => set('loadProjectInstructions', val),
+								}),
+							),
+						),
+						h(Field, { label: t('fieldTimeoutMs'), hint: t('fieldTimeoutMsHint') },
+							h('input', {
+								type: 'number',
+								min: 1,
+								max: 3600000,
+								step: 1000,
+								className: 'af-input',
+								value: draft.timeoutMs || '',
+								placeholder: t('fieldTimeoutMsPh'),
+								disabled: busy,
+								onChange: (e) => set('timeoutMs', e.target.value),
+							}),
+						),
+					),
 				),
 				h(Field, { label: t('fieldSkills'), hint: t('fieldSkillsHint') },
+					(availableSkills.length > 0 || missingSkills.length > 0 || draft.skillsMode === 'progressive')
+						? h('div', { style: { marginBottom: 8 } },
+							h(SegmentedControl, {
+								value: draft.skillsMode === 'progressive' ? 'progressive' : 'inline',
+								ariaLabel: t('skillsModeLabel'),
+								disabled: busy,
+								options: [
+									{ value: 'inline', label: t('skillsModeInline') },
+									{ value: 'progressive', label: t('skillsModeProgressive') },
+								],
+								onChange: (val) => set('skillsMode', val),
+							}),
+							h('div', { className: 'af-field-hint', style: { marginTop: 4 } },
+								draft.skillsMode === 'progressive' ? t('skillsModeHintProgressive') : t('skillsModeHintInline')),
+						)
+						: null,
 					availableSkills.length === 0 && missingSkills.length === 0
 						? h('div', { className: 'af-field-hint', style: { marginTop: 0 } }, t('fieldSkillsEmpty'))
 						: h('div', { className: 'af-skill-list' },
 							availableSkills.map((sk) => {
 								const checked = selectedSkillSet.has(sk.id)
 								const showSlug = Boolean(sk.name && sk.name !== sk.id)
+								const resDirs = []
+								if (sk.resources && sk.resources.hasScripts) resDirs.push('scripts')
+								if (sk.resources && sk.resources.hasReferences) resDirs.push('references')
+								if (sk.resources && sk.resources.hasAssets) resDirs.push('assets')
 								return h('div', {
 									key: sk.id,
 									className: 'af-skill-item' + (checked ? ' af-skill-item-checked' : ''),
@@ -419,6 +556,9 @@ function Editor(props) {
 											showSlug ? h('span', { className: 'af-row-slug' }, sk.id) : null,
 											sk.scope === 'workspace'
 												? h('span', { className: 'af-status-muted' }, sk.overridesUser ? t('workspaceOverrideMeta') : t('workspaceMeta'))
+												: null,
+											resDirs.length > 0
+												? h('span', { className: 'af-status-muted' }, resDirs.join(' · '))
 												: null,
 										),
 										sk.description ? h('span', { className: 'af-skill-desc', title: sk.description }, sk.description) : null,
