@@ -198,9 +198,14 @@ try {
 			compHit.ok === true && compHit.unchanged === true && compHit.presets === undefined)
 
 		const startersRes = await getJson('?view=starters')
-		assert('GET ?view=starters 走 cloudStarters 缓存契约返回双语模板与内嵌团队模板',
+		assert('GET ?view=starters 首屏零网络秒开内置快照并返回双语模板与 catalogRevision',
 			startersRes.ok === true && startersRes.startersByLang.zh.length >= 20 && startersRes.starterTeamsByLang.en.length >= 8 &&
-			Boolean(startersRes.meta?.syncedAt) && typeof startersRes.meta?.fromCache === 'boolean' && startersRes.starterTeamsByLang.en[0].members.every((m) => typeof m.systemPrompt === 'string'), JSON.stringify({ok:startersRes.ok,a:startersRes.startersByLang?.zh?.length,b:startersRes.starterTeamsByLang?.en?.length,meta:startersRes.meta,sp:startersRes.starterTeamsByLang?.en?.[0]?.members?.[0]?.systemPrompt?.length, err:startersRes.error, keys:Object.keys(startersRes)}))
+			startersRes.meta?.source === 'bundled' && startersRes.meta?.catalogRevision >= 1 && startersRes.meta?.fromCache === true &&
+			startersRes.starterTeamsByLang.en[0].members.every((m) => typeof m.systemPrompt === 'string'), JSON.stringify({ok:startersRes.ok,a:startersRes.startersByLang?.zh?.length,b:startersRes.starterTeamsByLang?.en?.length,meta:startersRes.meta}))
+
+		const startersRefreshRes = await getJson('?view=starters&refresh=1')
+		assert('GET ?view=starters&refresh=1 纯本地内置零网络并返回 bundled 快照',
+			startersRefreshRes.ok === true && startersRefreshRes.meta?.source === 'bundled' && startersRefreshRes.startersByLang.zh.length === 24)
 
 		const panelRes = await getJson('?view=panel')
 		assert('GET ?view=panel 不携带静态模板、未消费载荷与大段 systemPrompt',
@@ -328,29 +333,62 @@ try {
 		await registrar.disposeAll()
 	}
 
-	// ── 7. systemPrompt.section.text 版本缓存与自动失效 ─────────────────────
+	// ── 7. systemPrompt.section 会话级冻结（P0-3）与规则/目录拆分 ─────────────
 	{
 		const dir = join(rootTmp, 'prompt-cache')
-		let sectionDef = null
+		const sections = []
 		const cleanups = []
+		let storePresets = [makePreset('x1')]
+		let toolsMap = new Map()
 		const fakeCtx = {
 			profile: { dir },
 			workspace: null,
 			logger: { warn: () => {}, info: () => {} },
 			agentPresets: { register: async () => async () => {} },
-			systemPrompt: { section: (sec) => { sectionDef = sec; return () => {} } },
-			tools: { register: () => () => {}, list: () => [] },
+			systemPrompt: { section: (sec) => { sections.push(sec); return () => {} } },
+			tools: { register: (tool) => { toolsMap.set(tool.name, tool); return () => {} }, list: () => [] },
 			agents: { list: () => [] },
-			inject: (deps, fn) => { if (Array.isArray(deps) && deps.every((d) => Boolean(fakeCtx[d]))) fn(fakeCtx) },
+			inject: (deps, fn) => {
+				if (Array.isArray(deps) && deps.every((d) => Boolean(fakeCtx[d]))) {
+					fn({ ...fakeCtx, effect: (f) => cleanups.push(f()) })
+				}
+			},
 			on: () => () => {},
 			effect: (fn) => cleanups.push(fn()),
 			get: () => undefined,
 		}
-		applyPlugin(fakeCtx, { storageMode: 'files', storageDir: dir, presets: [makePreset('x1')] })
-		const text1 = sectionDef.text()
-		const text2 = sectionDef.text()
+		applyPlugin(fakeCtx, { storageMode: 'files', storageDir: dir, presets: storePresets })
+		const rulesSec = sections.find((s) => s.name === 'agent-presets:rules')
+		const catalogSec = sections.find((s) => s.name === 'agent-presets:catalog')
+		assert('主会话拆分为 agent-presets:rules 与 agent-presets:catalog 两段且规则段提示 lookup_preset 实时查询',
+			Boolean(rulesSec && catalogSec) &&
+			rulesSec.text().includes('lookup_preset') &&
+			!catalogSec.text().includes('## 主动派单'))
+
+		const text1 = catalogSec.text()
+		const text2 = catalogSec.text()
 		assert('systemPrompt.section.text 未变更时命中同字符串引用缓存',
 			typeof text1 === 'string' && text1.includes('x1') && text1 === text2)
+
+		// 会话级冻结：会话 A 首次渲染后，新增预设不会修改会话 A 的目录文本（消除 surfaceOp: append）；新会话 B 拿到最新目录。
+		const sessionA = { header: {} }
+		const sessionB = { header: {} }
+		const aBefore = catalogSec.text({ agent: { id: 'a', session: sessionA } })
+		const aRulesBefore = rulesSec.text({ agent: { id: 'a', session: sessionA } })
+		await toolsMap.get('manage_presets').execute({
+			action: 'save',
+			id: 'x2',
+			data: { name: '新增 X2', description: '会话中新增', system_prompt: '你是 X2' },
+		})
+		const aAfter = catalogSec.text({ agent: { id: 'a', session: sessionA } })
+		const aRulesAfter = rulesSec.text({ agent: { id: 'a', session: sessionA } })
+		const bAfter = catalogSec.text({ agent: { id: 'b', session: sessionB } })
+		assert('同会话多次组装目录与规则文本完全冻结不追加，新会话拿到最新目录',
+			aBefore.includes('x1') && !aBefore.includes('x2') &&
+			aAfter === aBefore &&
+			aRulesAfter === aRulesBefore &&
+			bAfter.includes('x1') && bAfter.includes('x2'))
+
 		for (const fn of cleanups) { if (typeof fn === 'function') fn() }
 	}
 
@@ -549,6 +587,94 @@ try {
 		await new Promise((r) => setTimeout(r, 15))
 		assert('主会话保活租约：会话期间复用 1 次注册保障续聊，主会话关闭后自动注销归零',
 			aliveDuringSession && activeSet.size === 0 && jitDisposes === 2 && jitReg.leaseIds().length === 0)
+
+		// ── 10b. A3 并发死锁回归：A/B 共享租约 -> 热编辑 -> A 再派发不阻塞且 B 不受影响 ──
+		{
+			const activeKeys = new Map()
+			let regSeq = 0
+			let disposeSeq = 0
+			const multiReg = createHotRegistrar({
+				agentPresets: {
+					register: async (def) => {
+						if (activeKeys.has(def.id)) throw new Error('Duplicate ' + def.id)
+						regSeq++
+						activeKeys.set(def.id, def.plugins[0].config.prefix)
+						return async () => {
+							disposeSeq++
+							activeKeys.delete(def.id)
+						}
+					},
+				},
+				logger: { warn: () => {} },
+			}, { maxVariantsPerOwner: 2 })
+			let cleanupA = null
+			let cleanupB = null
+			const ownerA = { id: 'owner-A', ctx: { effect: (fn) => { const d = fn(); cleanupA = d; return d } } }
+			const ownerB = { id: 'owner-B', ctx: { effect: (fn) => { const d = fn(); cleanupB = d; return d } } }
+
+			const v1 = makePreset('hot-edit', { systemPrompt: 'version 1' })
+			const v2 = makePreset('hot-edit', { systemPrompt: 'version 2' })
+			let keyA1; let keyB1; let keyA2
+			await multiReg.withRegistered(v1, async (k) => { keyA1 = k }, ownerA)
+			await multiReg.withRegistered(v1, async (k) => { keyB1 = k }, ownerB)
+			// 热编辑为 v2 后，A 立即再派发：绝不等待 B 释放，自动派生 ~<hash12> 并与 B 共存
+			const a2Done = await Promise.race([
+				multiReg.withRegistered(v2, async (k) => { keyA2 = k; return 'ok' }, ownerA),
+				new Promise((_, rej) => setTimeout(() => rej(new Error('DEADLOCK')), 500)),
+			])
+			assert('双主会话共享租约热编辑后 A 再次派发不阻塞且 B 租约不受影响',
+				a2Done === 'ok' &&
+				keyA1 === 'agent-presets-hot-edit' &&
+				keyB1 === 'agent-presets-hot-edit' &&
+				/^agent-presets-hot-edit~[0-9a-f]{12}$/.test(keyA2) &&
+				activeKeys.get(keyB1)?.includes('version 1') &&
+				activeKeys.get(keyA2)?.includes('version 2'))
+
+			await cleanupA?.()
+			await new Promise((r) => setTimeout(r, 15))
+			assert('A 关闭仅释放自身变体与自身引用，B 持有的 steady 租约仍在线',
+				!activeKeys.has(keyA2) && activeKeys.has(keyB1))
+			await cleanupB?.()
+			await new Promise((r) => setTimeout(r, 15))
+			assert('B 关闭后全部租约清零', activeKeys.size === 0 && multiReg.leaseIds().length === 0)
+
+			// 同预设不同 vars 并发派发互不干扰
+			const varKeys = await Promise.all([
+				multiReg.withRegistered(makePreset('var-p', { systemPrompt: 'lang=Rust' }), async (k) => k, ownerA, { forceVariant: true }),
+				multiReg.withRegistered(makePreset('var-p', { systemPrompt: 'lang=Go' }), async (k) => k, ownerA, { forceVariant: true }),
+				multiReg.withRegistered(makePreset('var-p', { systemPrompt: 'lang=TS' }), async (k) => k, ownerA, { forceVariant: true }),
+			])
+			assert('同预设不同 vars 并发派发生成独立 ~<hash12> 键且触发软上限淘汰最旧闲置变体',
+				new Set(varKeys).size === 3 &&
+				varKeys.every((k) => /^agent-presets-var-p~[0-9a-f]{12}$/.test(k)) &&
+				multiReg.ownerLeaseIds('owner-A').length === 2 &&
+				!activeKeys.has(varKeys[0]) &&
+				activeKeys.has(varKeys[1]) &&
+				activeKeys.has(varKeys[2]))
+
+			// 活跃引用中的变体租约绝不被软上限提前注销
+			let inflightRelease
+			const inflightPromise = multiReg.withRegistered(
+				makePreset('var-p', { systemPrompt: 'lang=Go' }),
+				async (k) => {
+					await new Promise((r) => { inflightRelease = r })
+					return k
+				},
+				ownerA,
+				{ forceVariant: true },
+			)
+			await new Promise((r) => setTimeout(r, 5))
+			await multiReg.withRegistered(makePreset('var-p', { systemPrompt: 'lang=Py' }), async (k) => k, ownerA, { forceVariant: true })
+			await multiReg.withRegistered(makePreset('var-p', { systemPrompt: 'lang=Zig' }), async (k) => k, ownerA, { forceVariant: true })
+			const goAliveWhileActive = activeKeys.has(varKeys[1])
+			inflightRelease()
+			await inflightPromise
+			await new Promise((r) => setTimeout(r, 15))
+			assert('软上限淘汰跳过活跃引用变体，待结束后才按上限回收',
+				goAliveWhileActive && multiReg.ownerLeaseIds('owner-A').length === 2)
+			await cleanupA?.()
+			await multiReg.disposeAll()
+		}
 
 		for (const fn of cleanups) { if (typeof fn === 'function') fn() }
 	}

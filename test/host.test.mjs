@@ -632,7 +632,9 @@ assert('无启用预设时仍提示可用 manage_presets 创建预设', emptyPro
 		globalHarness.warnings[0].includes('全局注册工具失败') &&
 		registered === 3 &&
 		undone === 2 &&
-		globalHarness.sections.length === 1)
+		globalHarness.sections.length === 2 &&
+		globalHarness.sections[0].name === 'agent-presets:rules' &&
+		globalHarness.sections[1].name === 'agent-presets:catalog')
 
 	// 半截注册必须自己收干净：否则同名残留会让下次重载再撞一次。
 	const partial = fakeAgent('partial')
@@ -712,13 +714,13 @@ assert('无启用预设时仍提示可用 manage_presets 创建预设', emptyPro
 			readTeams: () => [{ id: 'dev-squad', name: '开发小队' }],
 		},
 	)
-	assert('仅注册统一的 /preset 一个斜杠命令', registered.size === 1 && registered.has('preset'))
+	assert('仅注册统一的 /agent-presets 一个降级斜杠命令', registered.size === 1 && registered.has('agent-presets'))
 
-	const emptyPreset = registered.get('preset').handler({ rawInput: '   ', agent: { followup: () => {} } })
-	assert('/preset 空参数返回用法提示且不触发模型', emptyPreset.kind === 'error' && emptyPreset.text.includes('/preset'))
+	const emptyPreset = registered.get('agent-presets').handler({ rawInput: '   ', agent: { followup: () => {} } })
+	assert('/preset 空参数返回用法提示且不触发模型', emptyPreset.kind === 'error' && emptyPreset.text.includes('/agent-presets'))
 
 	const sent = []
-	const okPreset = registered.get('preset').handler({
+	const okPreset = registered.get('agent-presets').handler({
 		rawInput: '建一个先调研再开发的团队',
 		attachments: [{ type: 'text', text: 'attach' }],
 		agent: { followup: (msg) => sent.push(msg) },
@@ -730,15 +732,15 @@ assert('无启用预设时仍提示可用 manage_presets 创建预设', emptyPro
 		&& sent[0].content[1].text.includes('save_team')
 		&& sent[0].content[1].text.includes('建一个先调研再开发的团队'))
 	const presetPromptText = sent[0].content[1].text
-	assert('/preset 提示词要求自适应追问（1~3 轮，附推荐选项）',
-		presetPromptText.includes('需求澄清（智能自适应）') && presetPromptText.includes('1~3 轮') && presetPromptText.includes('推荐选项') && presetPromptText.includes('每次只问 1 个最关键的问题'))
+	assert('/preset 提示词要求三态交互闭环且不含扩展库残留',
+		presetPromptText.includes('三态交互闭环') && !presetPromptText.includes('extended.offline'))
 	assert('/preset 提示词禁止确认前落盘并要求先出预览草稿等待用户确认',
-		presetPromptText.includes('严禁在用户确认前调用') && presetPromptText.includes('生成预览草稿并等待确认') && presetPromptText.includes('是否确认按此方案创建'))
+		presetPromptText.includes('严禁在用户明确确认前调用') && presetPromptText.includes('结构化预览'))
 	assert('/preset 提示词要求团队直接用 save_team 内嵌成员且不得污染子智能体列表',
 		presetPromptText.includes('action: \"save_team\"') || presetPromptText.includes('save_team'))
 	assert('/preset 提示词不再沿用直接创建或建团队优先复用的旧口径',
 		!presetPromptText.includes('要求你直接创建') && !presetPromptText.includes('建团队时优先复用'))
-	assert('/preset 成功提示更新为规划预设文案', okPreset.text === '已交给主会话规划预设：建一个先调研再开发的团队')
+	assert('/preset 成功提示更新为规划预设文案', okPreset.text === '已交给主会话处理预设需求：建一个先调研再开发的团队')
 
 	dispose()
 	assert('注销清理函数移除 /preset 命令', registered.size === 0)
@@ -795,6 +797,121 @@ assert('无启用预设时仍提示可用 manage_presets 创建预设', emptyPro
 	)
 	assert('宿主因 reasoningEffort 报错时自动剥离重试并成功派发',
 		retryRes.ok === true && calls.length === 2 && calls[0]?.reasoningEffort === 'medium' && calls[1] === undefined)
+}
+
+// ── A2: persona-literal 注册行为与 {{...}} / SKILL.md 派发测试 ───────
+{
+	const { apply: applyPersona, PERSONA_PREFIX_SECTION, PERSONA_SUFFIX_SECTION, Config: PersonaConfig } = await import('../src/persona-literal.js')
+	const registeredSections = []
+	let suppressed = false
+	const mockPromptCtx = {
+		systemPrompt: {
+			getSectionOrder: (key) => (key === 'DEPLOYMENT_PERSONA_PREFIX' ? 11 : key === 'DEPLOYMENT_PERSONA_SUFFIX' ? 9999 : 500),
+			section: (def) => { registeredSections.push(def); return () => {} },
+			suppressRuntimeContext: () => { suppressed = true },
+		},
+	}
+	const badCfg = PersonaConfig['~standard'].validate({ prefix: 123 })
+	const okCfg = PersonaConfig['~standard'].validate({ prefix: '你好 {{ item.name }} ${{ github.sha }}', complete: true, includeRuntimeContext: false })
+	assert('persona-literal Config 校验拦截非法 prefix 并接受完整配置',
+		Boolean(badCfg.issues) && !okCfg.issues && okCfg.value.complete === true && okCfg.value.includeRuntimeContext === false)
+
+	applyPersona(mockPromptCtx, okCfg.value)
+	const pfx = registeredSections.find((s) => s.name === PERSONA_PREFIX_SECTION)
+	const sfx = registeredSections.find((s) => s.name === PERSONA_SUFFIX_SECTION)
+	assert('persona-literal 注册相同 section 名称与 getSectionOrder 排序，且显式 interpolate: false',
+		pfx?.order === 11 && pfx?.interpolate === false && pfx?.complete === true &&
+		sfx?.order === 9999 && sfx?.interpolate === false && sfx?.text === '' &&
+		suppressed === true)
+
+	// 含 Vue / Handlebars / GitHub Actions 代码块的 systemPrompt 与 SKILL.md 经 compileDispatchTask + buildPresetPlugins 派发不崩溃
+	const vuePreset = {
+		id: 'vue-ci',
+		name: 'Vue CI 专家',
+		description: '处理 Vue 与 CI 模板',
+		model: 'deepseek/deepseek-chat',
+		systemPrompt: [
+			'你是运行在 {{model}} 上的专家，负责项目 {{project|demo}}。',
+			'```vue',
+			'<div>{{ item.name }}</div>',
+			'```',
+			'```yaml',
+			'run: echo ${{ github.sha }}',
+			'```',
+			'GitHub 表达式示例：${{ secrets.TOKEN }}；Handlebars：{{#if ok}}{{foo}}{{/if}}',
+		].join('\n'),
+		tools: ['read'],
+		skills: ['ci-skill'],
+		enabled: true,
+	}
+	// 上面最后一行裸 {{foo}} 若不在围栏里会触发 missing_vars；放入围栏/测试真实变量分离验证
+	const safeVuePreset = {
+		...vuePreset,
+		systemPrompt: [
+			'你是运行在 {{model}} 上的专家，负责项目 {{project|demo}}。',
+			'```vue',
+			'<div>{{ item.name }}</div>',
+			'```',
+			'```handlebars',
+			'{{#if ok}}{{foo}}{{/if}}',
+			'```',
+			'GitHub 表达式示例：${{ github.sha }}',
+		].join('\n'),
+	}
+	const { compileDispatchTask } = await import('../src/tools/dispatch.js')
+	const compiledVue = compileDispatchTask(safeVuePreset, { task_scope: '检查工作流' })
+	assert('compileDispatchTask 显式替换 {{model}} 与默认值变量，并跳过围栏与 ${{...}} 不误报 missing_vars',
+		compiledVue.ok === true &&
+		compiledVue.renderedSystemPrompt.includes('deepseek-chat') &&
+		compiledVue.renderedSystemPrompt.includes('demo') &&
+		compiledVue.renderedSystemPrompt.includes('{{ item.name }}') &&
+		compiledVue.renderedSystemPrompt.includes('${{ github.sha }}') &&
+		compiledVue.hasVarsDiff === true)
+
+	const unknownModelCompiled = compileDispatchTask(
+		{ ...safeVuePreset, model: undefined },
+		{ task_scope: '检查工作流' },
+	)
+	assert('未知目标模型时 {{model}} 安全回退而不报 missing_vars',
+		unknownModelCompiled.ok === true && unknownModelCompiled.renderedSystemPrompt.includes('当前模型'))
+
+	const vuePlugins = buildPresetPlugins(
+		{ ...safeVuePreset, systemPrompt: compiledVue.renderedSystemPrompt },
+		{
+			resolveSkills: () => ({
+				resolved: [{ id: 'ci-skill', name: 'CI Skill', dirPath: '/skills/ci-skill', body: '示例：{{foo}} / ${{ github.sha }} / {{ item.name }}' }],
+				missing: [],
+			}),
+		},
+	)
+	assert('buildPresetPlugins 使用 dsh-agent-presets/persona-literal 并原样保留 SKILL.md 里的 {{...}}',
+		vuePlugins[0].name === 'dsh-agent-presets/persona-literal' &&
+		vuePlugins[0].config.prefix.includes('{{foo}}') &&
+		vuePlugins[0].config.prefix.includes('${{ github.sha }}') &&
+		vuePlugins[0].config.prefix.includes('{{ item.name }}'))
+
+	// 通过 dispatch_preset_agent 派发时，hotRegistrar 接收到渲染后文本并触发 ~<hash12> 变体键
+	const { createHotRegistrar } = await import('../src/hot-registrar.js')
+	const seenRegs = []
+	const seenSpawns = []
+	const reg = createHotRegistrar({
+		agentPresets: { register: async (def) => { seenRegs.push(def); return async () => {} } },
+		logger: { warn: () => {} },
+	})
+	const dTool = defineTool(buildDispatchTool({
+		subagents: {
+			resolveMaxDepth: () => 2,
+			startActivation: async (spec) => { seenSpawns.push(spec); return { name: 'c', childId: 'c-1' } },
+		},
+	}, [safeVuePreset], null, reg))
+	const resVue = await dTool.execute({ preset_id: 'vue-ci', task_scope: '跑一下', vars: { project: 'my-app' } }, { agent: { id: 'root' } })
+	assert('带 vars 替换派发自动使用 ~<hash12> 变体键并把渲染后字面文本传给 persona-literal',
+		resVue.ok === true &&
+		/^agent-presets-vue-ci~[0-9a-f]{12}$/.test(seenRegs[0]?.id) &&
+		seenSpawns[0]?.agentPreset === seenRegs[0]?.id &&
+		seenRegs[0]?.plugins[0]?.name === 'dsh-agent-presets/persona-literal' &&
+		seenRegs[0]?.plugins[0]?.config?.prefix.includes('my-app'))
+	await reg.disposeAll()
 }
 
 console.log('done')

@@ -627,6 +627,18 @@ assert('原型链上的 action 名不被当成合法动作', rProto.status === 4
 	}))).json()
 	assert('clearTelemetry 清空统计并通过 returnState 返回 totalDispatches=0',
 		rClr.ok === true && rClr.state?.usageSummary?.totalDispatches === 0)
+
+	const rHttpExt = await setHandler(new Request(url, {
+		method: 'POST',
+		body: JSON.stringify({ action: 'updateSettings', settings: { templateSourceUrl: 'http://example.com/catalog.json' } }),
+	}))
+	assert('updateSettings 拒绝明文外网 http:// templateSourceUrl', rHttpExt.status === 400)
+
+	const rHttpLocal = await setHandler(new Request(url, {
+		method: 'POST',
+		body: JSON.stringify({ action: 'updateSettings', settings: { templateSourceUrl: 'http://127.0.0.1:4000/catalog.json' } }),
+	}))
+	assert('updateSettings 放行 http://127.0.0.1 templateSourceUrl', rHttpLocal.status === 200)
 }
 
 

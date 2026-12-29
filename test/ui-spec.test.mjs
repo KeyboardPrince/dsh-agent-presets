@@ -133,10 +133,10 @@ assert('下拉菜单限高常量仍在生效（防长列表顶满视口盖住对
 	assert('TeamRow 支持批量选择、使用次数与复制团队', teamsSrc7.includes('onToggleSelect') && teamsSrc7.includes('usageCount') && teamsSrc7.includes("icon: 'copy'") && teamsSrc7.includes('teamCloneBtn'))
 	assert('STARTER_TOOLS_HIGH 已加入 shell 逻辑工具', /const STARTER_TOOLS_HIGH = \[[^\]]*'shell'/.test(panelSrc7))
 	assert('团队模板预览与搜索读取内嵌成员字段', panelSrc7.includes('m.sourcePresetId') && panelSrc7.includes('m.roleInTeam') && panelSrc7.includes('m.tools'))
-	assert('云端模板同步条与错误重试 UI 已接入', panelSrc7.includes('starterSyncTime') && panelSrc7.includes('onRefreshStarters') && panelSrc7.includes('starterCloudError') && panelSrc7.includes('starterRetry'))
+	assert('纯本地内置模板库不渲染云端同步条与重试按钮', !panelSrc7.includes('af-starter-sync') && !panelSrc7.includes('starterCloudError'))
 	assert('模板预览提供立即导入按钮并清理旧自动补齐提示', panelSrc7.includes('starterImportNowBtn') && !panelSrc7.includes('starterTeamAutoFill') && !panelSrc7.includes('autoImportedPresets'))
 	assert('工具兼容性降级给出非阻塞提示并校验 warnings.droppedTools', panelSrc7.includes('starterToolCompatWarning') && panelSrc7.includes('droppedTools'))
-	assert('SettingsDialog 含云端模板源 URL 输入并保存', panelSrc7.includes('settingsTemplateSourceLabel') && panelSrc7.includes('templateSourceUrl'))
+	assert('SettingsDialog 已移除云端模板源 URL 输入（纯本地内置模板库）', !panelSrc7.includes('settingsTemplateSourceLabel'))
 }
 
 console.log('done')

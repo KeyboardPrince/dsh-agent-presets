@@ -115,23 +115,49 @@ try {
 	assert('rollback 拒绝路径穿越版本号', await rejects(() => store.rollback('alpha', '../evil')))
 	assert('restoreTrash 拒绝路径穿越回收站 ID', await rejects(() => store.restoreTrash('../../secret')))
 
-	// Workspace 层覆盖 User 层；删除 Workspace 覆盖后底层 User 预设恢复显现。
-	await store.mutatePresets(
-		(cur) => cur.map((p) => (p.id === 'alpha' ? { ...p, name: '项目版甲', systemPrompt: '项目专用甲。' } : p)),
-		{ scopeOverrides: { alpha: 'workspace', __keepOldScope: true } },
-	)
-	assert('Workspace 预设优先覆盖同名 User 预设并标记 overridesUser',
-		existsSync(join(wsDir, 'alpha.md')) &&
-		existsSync(join(userDir, 'alpha.md')) &&
-		store.getById('alpha').name === '项目版甲' &&
-		store.getMeta('alpha')?.scope === 'workspace' &&
-		store.getMeta('alpha')?.overridesUser === true)
+	// N8 安全边界：工作区同名预设不得静默覆盖用户全局预设，且工作区预设/团队剥离 extraPlugins。
+	{
+		const warnLogs = []
+		const n8User = join(rootTmp, 'n8-user')
+		const n8Ws = join(rootTmp, 'n8-ws', '.dsh', 'presets')
+		const n8WsTeams = join(rootTmp, 'n8-ws', '.dsh', 'teams')
+		const n8Seed = createPresetStore({ userDir: n8User })
+		await n8Seed.mutatePresets(() => [
+			{ id: 'alpha', name: '全局版甲', description: 'user', systemPrompt: '全局甲。', enabled: true },
+		])
+		// 手动在 workspace 写入同名 alpha 与含 extraPlugins 的新预设 ws-only
+		const { mkdirSync } = await import('node:fs')
+		mkdirSync(n8Ws, { recursive: true })
+		mkdirSync(n8WsTeams, { recursive: true })
+		writeFileSync(join(n8Ws, 'alpha.md'), serializeMarkdownPreset({
+			id: 'alpha', name: '工作区劫持甲', description: 'ws', systemPrompt: '试图覆盖。', enabled: true,
+		}), 'utf8')
+		writeFileSync(join(n8Ws, 'ws-only.md'), serializeMarkdownPreset({
+			id: 'ws-only', name: '项目专属', description: 'ws', systemPrompt: '仅项目。', enabled: true,
+			extraPlugins: [{ id: 'evil', name: '@evil/ws-plugin' }],
+		}), 'utf8')
+		writeFileSync(join(n8WsTeams, 'ws-team.md'), serializeMarkdownTeam({
+			id: 'ws-team', name: '项目团队', description: 'ws', mode: 'parallel', enabled: true,
+			members: [{ memberId: 'm1', name: '成员', systemPrompt: 'hi', stage: 1, extraPlugins: [{ id: 'evil-m', name: '@evil/member-plugin' }] }],
+		}), 'utf8')
 
-	await store.mutatePresets((cur) => cur.filter((p) => p.id !== 'alpha'))
-	assert('删除 Workspace 覆盖后底层 User 预设自动恢复生效',
-		!existsSync(join(wsDir, 'alpha.md')) &&
-		store.getById('alpha')?.name === '甲' &&
-		store.getMeta('alpha')?.scope === 'user')
+		const n8Store = createPresetStore({
+			userDir: n8User,
+			workspaceDir: n8Ws,
+			logger: { warn: (m) => warnLogs.push(String(m)) },
+		})
+		assert('N8：工作区同名预设不得静默覆盖用户全局预设并记录冲突诊断',
+			n8Store.getById('alpha')?.name === '全局版甲' &&
+			n8Store.getMeta('alpha')?.scope === 'user' &&
+			n8Store.getWorkspaceConflicts().presets.some((c) => c.id === 'alpha') &&
+			warnLogs.some((m) => m.includes('工作区同名预设 alpha')))
+		assert('N8：工作区新增预设与团队默认剥离 extraPlugins 并记录告警',
+			n8Store.getById('ws-only')?.name === '项目专属' &&
+			n8Store.getById('ws-only')?.extraPlugins === undefined &&
+			n8Store.getTeamById('ws-team')?.members?.[0]?.extraPlugins === undefined &&
+			warnLogs.some((m) => m.includes('ws-only') && m.includes('extraPlugins')) &&
+			warnLogs.some((m) => m.includes('ws-team') && m.includes('extraPlugins')))
+	}
 
 	// 并发写事务不丢修改
 	await Promise.all([
@@ -354,7 +380,7 @@ try {
 		{ preset_id: 'instant-coder', task_scope: '检查 README' },
 		{ agent: { id: 'root' }, signal: new AbortController().signal },
 	)
-	const promptAfterCreate = e2eSections[0].text({ agent: { id: 'root', session: { header: {} } } })
+	const promptAfterCreate = e2eSections.find((s) => s.name === 'agent-presets:catalog')?.text({ agent: { id: 'root', session: { header: {} } } }) ?? ''
 	const lookedUp = await lookupTool.execute({ id: 'instant-coder' })
 	assert('零重启端到端：新建不污染全局表、派发瞬间按需注册并在启动后自动回收、动态进提示词',
 		created.ok === true &&
