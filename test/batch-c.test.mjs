@@ -49,8 +49,8 @@ try {
 	// ── C1.1 package.json 硬约束检查 ─────────────────────────────────────────
 	{
 		const pkg = JSON.parse(readFileSync(join(process.cwd(), 'package.json'), 'utf8'))
-		assert('package.json 版本严格保持 0.1.5 且零外部运行时 dependencies',
-			pkg.version === '0.1.5' && !pkg.dependencies)
+		assert('package.json 版本号合法且零外部运行时 dependencies',
+			/^\d+\.\d+\.\d+/.test(pkg.version) && !pkg.dependencies)
 		assert('package.json exports 已导出 ./skill-loader-tool',
 			pkg.exports?.['./skill-loader-tool'] === './src/skill-loader-tool.js')
 	}

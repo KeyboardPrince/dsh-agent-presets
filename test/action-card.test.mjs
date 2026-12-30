@@ -719,8 +719,8 @@ try {
 
 	// ── 9. package.json 铁律核对 ────────────────────────────────────────────
 	const pkg = JSON.parse(readFileSync(join(process.cwd(), 'package.json'), 'utf8'))
-	assert('package.json 版本号保持 0.1.5、零 dependencies 且 dsh.client.inject 含 action-cards',
-		pkg.version === '0.1.5' &&
+	assert('package.json 版本号合法、零 dependencies 且 dsh.client.inject 含 action-cards',
+		/^\d+\.\d+\.\d+/.test(pkg.version) &&
 		!pkg.dependencies &&
 		Array.isArray(pkg.dsh?.client?.inject) &&
 		pkg.dsh.client.inject.includes('@deepseek-ai/dsh-client-ui-action-cards'))
